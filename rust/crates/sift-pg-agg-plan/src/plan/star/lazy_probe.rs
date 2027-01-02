@@ -57,33 +57,33 @@ const _: () = assert!(size_of::<CLazySharedEnt>() == 424);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CLazyProbeView {
-    pub lz_raw: *mut c_void,
-    pub cx: *mut HostMemCtx,
-    pub dim_cx: *mut HostMemCtx,
+    pub(super) lz_raw: *mut c_void,
+    pub(super) cx: *mut HostMemCtx,
+    pub(super) dim_cx: *mut HostMemCtx,
     pub nkeys: c_int,
     pub npay: c_int,
     pub can_range: bool,
     pub key_cls: [u8; SIFT_STAR_MAX_KEYS],
     pub pay_cls: [u8; SIFT_STAR_MAX_PAY],
     pub col_to_key: [u8; SIFT_STAR_MAX_KEYS],
-    pub memo: *mut *mut CLazyMemoEntry,
-    pub memo_cap: *mut u32,
-    pub memo_used: *mut u32,
-    pub memo_arena: *mut *mut c_char,
-    pub memo_arena_used: *mut u64,
-    pub memo_arena_cap: *mut u64,
+    pub(super) memo: *mut *mut CLazyMemoEntry,
+    pub(super) memo_cap: *mut u32,
+    pub(super) memo_used: *mut u32,
+    pub(super) memo_arena: *mut *mut c_char,
+    pub(super) memo_arena_used: *mut u64,
+    pub(super) memo_arena_cap: *mut u64,
     pub orig_budget: u64,
     pub shared_pay_map: [i8; SIFT_STAR_MAX_PAY],
     pub shared_pay_mask: u32,
     pub sh_present: bool,
     pub _pad1: [u8; 3],
-    pub sh_cx: *mut HostMemCtx,
-    pub sh_ht: *mut *mut CLazySharedEnt,
-    pub sh_cap: *mut u32,
-    pub sh_used: *mut u32,
-    pub sh_arena: *mut *mut c_char,
-    pub sh_arena_used: *mut u64,
-    pub sh_arena_cap: *mut u64,
+    pub(super) sh_cx: *mut HostMemCtx,
+    pub(super) sh_ht: *mut *mut CLazySharedEnt,
+    pub(super) sh_cap: *mut u32,
+    pub(super) sh_used: *mut u32,
+    pub(super) sh_arena: *mut *mut c_char,
+    pub(super) sh_arena_used: *mut u64,
+    pub(super) sh_arena_cap: *mut u64,
     pub sh_budget: u64,
 }
 sift_pg_base::from_zeros!(CLazyProbeView);
@@ -128,7 +128,7 @@ enum Arena {
     Shared,
 }
 impl Arena {
-    unsafe fn put(self, view: &CLazyProbeView, bytes: &[u8]) -> u32 {
+    fn put(self, view: &CLazyProbeView, bytes: &[u8]) -> u32 {
         let (cx, arena, used, cap) = match self {
             Self::Memo => (view.cx, view.memo_arena, view.memo_arena_used, view.memo_arena_cap),
             Self::Shared => (view.sh_cx, view.sh_arena, view.sh_arena_used, view.sh_arena_cap),
@@ -166,7 +166,7 @@ struct OpenTable<'a, E> {
     entries: &'a mut *mut E,
     capacity: &'a mut u32,
 }
-unsafe fn grow_open_table<E: Copy>(
+fn grow_open_table<E: Copy>(
     OpenTable { cx, entries: table_ptr, capacity: cap_ptr }: OpenTable<'_, E>,
     is_used: fn(&E) -> bool,
     hash_of: fn(&E) -> u64,
@@ -193,7 +193,7 @@ unsafe fn grow_open_table<E: Copy>(
         *cap_ptr = ncap;
     }
 }
-unsafe fn memo_reset(v: &CLazyProbeView, d: &mut CSiftStarDim) {
+fn memo_reset(v: &CLazyProbeView, d: &mut CSiftStarDim) {
     unsafe {
         let mut sh = d.shape;
         sh.budget = v.orig_budget;
@@ -227,7 +227,7 @@ unsafe fn memo_reset(v: &CLazyProbeView, d: &mut CSiftStarDim) {
         *v.memo_arena_used = 0;
     }
 }
-unsafe fn probe_open_slot<E>(
+fn probe_open_slot<E>(
     ht: &[E],
     hash: u64,
     nkeys: usize,
@@ -240,53 +240,47 @@ unsafe fn probe_open_slot<E>(
 ) -> u32 {
     let mask = ht.len() as u32 - 1;
     let mut at = (hash as u32) & mask;
-    unsafe {
-        while is_used(&ht[at as usize])
-            && (hash_of(&ht[at as usize]) != hash || !lazy_key_eq(nkeys, kcls, arena, key_of(&ht[at as usize]), keys))
-        {
-            at = (at + 1) & mask;
-        }
+    while is_used(&ht[at as usize])
+        && (hash_of(&ht[at as usize]) != hash || !lazy_key_eq(nkeys, kcls, arena, key_of(&ht[at as usize]), keys))
+    {
+        at = (at + 1) & mask;
     }
     at
 }
 #[inline]
-unsafe fn lazy_key_eq(
+fn lazy_key_eq(
     nkeys: usize,
     kcls: &[u8; SIFT_STAR_MAX_KEYS],
     arena: &[u8],
     mk: &CLazyMemoKey,
     keys: &LazyKeys,
 ) -> bool {
-    unsafe {
-        for k in 0..nkeys {
-            if u32::from(kcls[k]) == SSC_STR {
-                if mk.slen[k] != keys.strs[k].len {
-                    return false;
-                }
-                let len = mk.slen[k] as usize;
-                if len > 0 {
-                    let a = &arena[mk.soff[k] as usize..][..len];
-                    if a != keys.strs[k].as_bytes() {
-                        return false;
-                    }
-                }
-            } else if mk.ival[k] != keys.ints[k] {
+    for k in 0..nkeys {
+        if u32::from(kcls[k]) == SSC_STR {
+            if mk.slen[k] != keys.strs[k].len {
                 return false;
             }
+            let len = mk.slen[k] as usize;
+            if len > 0 {
+                let a = &arena[mk.soff[k] as usize..][..len];
+                if a != unsafe { keys.strs[k].as_bytes() } {
+                    return false;
+                }
+            }
+        } else if mk.ival[k] != keys.ints[k] {
+            return false;
         }
-        true
     }
+    true
 }
 #[inline]
-unsafe fn fill_memo_key(v: &CLazyProbeView, arena: Arena, mk: &mut CLazyMemoKey, keys: &LazyKeys) {
-    unsafe {
-        for k in 0..v.nkeys as usize {
-            if u32::from(v.key_cls[k]) == SSC_STR {
-                mk.soff[k] = arena.put(v, keys.strs[k].as_bytes());
-                mk.slen[k] = keys.strs[k].len;
-            } else {
-                mk.ival[k] = keys.ints[k];
-            }
+fn fill_memo_key(v: &CLazyProbeView, arena: Arena, mk: &mut CLazyMemoKey, keys: &LazyKeys) {
+    for k in 0..v.nkeys as usize {
+        if u32::from(v.key_cls[k]) == SSC_STR {
+            mk.soff[k] = arena.put(v, unsafe { keys.strs[k].as_bytes() });
+            mk.slen[k] = keys.strs[k].len;
+        } else {
+            mk.ival[k] = keys.ints[k];
         }
     }
 }
@@ -344,7 +338,7 @@ fn cmp_miss_slots(
     }
     Ordering::Equal
 }
-pub unsafe fn sift_rs_lazy_maybe_reset(view: &CLazyProbeView, d: &mut CSiftStarDim) {
+pub fn sift_rs_lazy_maybe_reset(view: &CLazyProbeView, d: &mut CSiftStarDim) {
     unsafe {
         let reset = lazy_should_reset_budget(
             d.bytes,
@@ -360,7 +354,7 @@ pub unsafe fn sift_rs_lazy_maybe_reset(view: &CLazyProbeView, d: &mut CSiftStarD
     }
 }
 /// Probes the memo with the rows from `base` on, one for each element of `match_out`.
-pub unsafe fn sift_rs_lazy_probe_chunk(
+pub fn sift_rs_lazy_probe_chunk(
     view: &CLazyProbeView,
     d: &mut CSiftStarDim,
     probe: &CSiftStarProbe,
@@ -477,16 +471,21 @@ pub unsafe fn sift_rs_lazy_probe_chunk(
     }
 }
 /// The hash and the key of memo slot `slot`; the strings stay in the memo arena.
-pub unsafe fn sift_rs_lazy_extract_slot_keys(view: &CLazyProbeView, slot: u32) -> (u64, LazyKeys) {
+pub fn sift_rs_lazy_extract_slot_keys(view: &CLazyProbeView, slot: u32) -> (u64, LazyKeys) {
     unsafe {
-        let ent = &*(*view.memo).add(slot as usize);
-        let arena = *view.memo_arena;
+        let memo = crate::guard::opt_slice(*view.memo, *view.memo_cap as usize);
+        let ent = &memo[slot as usize];
+        let arena = crate::guard::opt_slice((*view.memo_arena).cast::<u8>(), *view.memo_arena_used as usize);
         let mut keys = LazyKeys::default();
         for k in 0..view.nkeys as usize {
             if u32::from(view.key_cls[k]) == SSC_STR {
-                let len = ent.key.slen[k];
-                let ptr_b = if len > 0 { arena.add(ent.key.soff[k] as usize) } else { c"".as_ptr() };
-                keys.strs[k] = crate::hooks::make_strview(crate::guard::opt_slice(ptr_b.cast(), len as usize));
+                let len = ent.key.slen[k] as usize;
+                let bytes = if len > 0 {
+                    arena.get(ent.key.soff[k] as usize..ent.key.soff[k] as usize + len).unwrap_or(&[])
+                } else {
+                    &[]
+                };
+                keys.strs[k] = crate::hooks::make_strview(bytes);
             } else {
                 keys.ints[k] = ent.key.ival[k];
             }
@@ -494,7 +493,7 @@ pub unsafe fn sift_rs_lazy_extract_slot_keys(view: &CLazyProbeView, slot: u32) -
         (ent.hash, keys)
     }
 }
-pub unsafe fn sift_rs_lazy_shared_probe(
+pub fn sift_rs_lazy_shared_probe(
     view: &CLazyProbeView,
     hash: u64,
     keys: &LazyKeys,
@@ -521,7 +520,7 @@ pub unsafe fn sift_rs_lazy_shared_probe(
         LazyShared::Row
     }
 }
-pub unsafe fn sift_rs_lazy_shared_finish_row(
+pub fn sift_rs_lazy_shared_finish_row(
     view: &CLazyProbeView,
     e: &CLazySharedEnt,
     keys: &LazyKeys,
@@ -529,7 +528,7 @@ pub unsafe fn sift_rs_lazy_shared_finish_row(
     row: &mut CSiftStarRow,
 ) {
     unsafe {
-        let arena = *view.sh_arena;
+        let arena = if view.sh_arena.is_null() { ptr::null_mut() } else { *view.sh_arena };
         for k in 0..view.nkeys as usize {
             row.key_null[k] = false;
             if u32::from(view.key_cls[k]) == SSC_STR {
@@ -557,7 +556,7 @@ pub unsafe fn sift_rs_lazy_shared_finish_row(
         }
     }
 }
-pub unsafe fn sift_rs_lazy_shared_put_pay(view: &CLazyProbeView, e: &mut CLazySharedEnt, p: c_int, row: &CSiftStarRow) {
+pub fn sift_rs_lazy_shared_put_pay(view: &CLazyProbeView, e: &mut CLazySharedEnt, p: c_int, row: &CSiftStarRow) {
     unsafe {
         let (r, pi) = (row, p as usize);
         let sp = view.shared_pay_map[pi] as usize;
@@ -575,7 +574,7 @@ pub unsafe fn sift_rs_lazy_shared_put_pay(view: &CLazyProbeView, e: &mut CLazySh
     }
 }
 /// Keeps the outcome of a lookup for the other processes; `found` is the row and its place in the table.
-pub unsafe fn sift_rs_lazy_shared_store(
+pub fn sift_rs_lazy_shared_store(
     view: &CLazyProbeView,
     hash: u64,
     keys: &LazyKeys,
@@ -624,7 +623,7 @@ pub unsafe fn sift_rs_lazy_shared_store(
         }
     }
 }
-pub unsafe fn sift_rs_lazy_range_end(view: &CLazyProbeView, uncached: &[u32], u: u32) -> u32 {
+pub fn sift_rs_lazy_range_end(view: &CLazyProbeView, uncached: &[u32], u: u32) -> u32 {
     let nuncached = uncached.len() as u32;
     if !view.can_range || u + 1 >= nuncached {
         return u + 1;
@@ -670,15 +669,16 @@ pub unsafe fn sift_rs_lazy_range_end(view: &CLazyProbeView, uncached: &[u32], u:
         end + 1
     }
 }
-pub unsafe fn sift_rs_lazy_probe_scatter(
+pub fn sift_rs_lazy_probe_scatter(
     view: &CLazyProbeView,
     chunk: &LazyChunk,
     match_out: &mut [MaybeUninit<u32>],
 ) -> u32 {
     let mut hits = 0u32;
     let n = chunk.npending;
+    let memo = unsafe { crate::guard::opt_slice(*view.memo, *view.memo_cap as usize) };
     for (&row, &slot) in chunk.pending_row[..n].iter().zip(&chunk.pending_slot[..n]) {
-        let row_id = unsafe { (*(*view.memo).add(slot as usize)).row };
+        let row_id = memo[slot as usize].row;
         match_out[row as usize].write(row_id);
         if row_id != 0 {
             hits += 1;
@@ -686,7 +686,7 @@ pub unsafe fn sift_rs_lazy_probe_scatter(
     }
     hits
 }
-unsafe fn shared_slot(view: &CLazyProbeView, hash: u64, keys: &LazyKeys) -> u32 {
+fn shared_slot(view: &CLazyProbeView, hash: u64, keys: &LazyKeys) -> u32 {
     unsafe {
         probe_open_slot(
             crate::guard::opt_slice(*view.sh_ht, *view.sh_cap as usize),

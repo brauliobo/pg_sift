@@ -99,28 +99,26 @@ pub fn sift_star_dense_est(sh: &CSiftStarShape, nrows: f64, span: f64, str_bytes
     })
 }
 fn grow_to(d: &mut CSiftStarDim, cap: u32) {
-    unsafe {
-        let (sh, csz) = (d.shape, cap as usize);
-        for c in 0..ncols_of(&sh) {
-            d.col[c].grow(csz);
-            d.null[c].grow(csz);
-            if cls_of(&sh, c) == SSC_STR {
-                d.len[c].grow(csz);
-            }
+    let (sh, csz) = (d.shape, cap as usize);
+    for c in 0..ncols_of(&sh) {
+        d.col[c].grow(csz);
+        d.null[c].grow(csz);
+        if cls_of(&sh, c) == SSC_STR {
+            d.len[c].grow(csz);
         }
-        if star_period(sh.mode) {
-            d.lo.grow(csz);
-            d.hi.grow(csz);
-            d.period_ok.grow(csz);
-        }
-        d.cap = cap;
     }
+    if star_period(sh.mode) {
+        d.lo.grow(csz);
+        d.hi.grow(csz);
+        d.period_ok.grow(csz);
+    }
+    d.cap = cap;
 }
 trait StarColumn {
-    unsafe fn grow(&mut self, count: usize);
+    fn grow(&mut self, count: usize);
 }
 impl<T> StarColumn for *mut T {
-    unsafe fn grow(&mut self, count: usize) {
+    fn grow(&mut self, count: usize) {
         let bytes = count * size_of::<T>();
         unsafe {
             *self = if self.is_null() {
@@ -132,7 +130,7 @@ impl<T> StarColumn for *mut T {
         }
     }
 }
-unsafe fn arena_put(d: &mut CSiftStarDim, bytes: &[u8]) -> u64 {
+fn arena_put(d: &mut CSiftStarDim, bytes: &[u8]) -> u64 {
     let len = bytes.len() as u32;
     unsafe {
         let off = maxalign(d.arena_used);
@@ -158,7 +156,7 @@ unsafe fn arena_put(d: &mut CSiftStarDim, bytes: &[u8]) -> u64 {
         off
     }
 }
-unsafe fn put_cell(d: &mut CSiftStarDim, c: usize, row: &CSiftStarRow) {
+fn put_cell(d: &mut CSiftStarDim, c: usize, row: &CSiftStarRow) {
     unsafe {
         let idx = d.nrows as usize;
         let nk = d.shape.nkeys as usize;
@@ -308,19 +306,17 @@ pub unsafe extern "C" fn sift_star_dim_add(d_ptr: *mut CSiftStarDim, row_ptr: *c
         hash_add(d, row)
     }
 }
-pub unsafe fn sift_star_row_hash(d: &CSiftStarDim, i: u32) -> u64 {
-    unsafe {
-        if d.dense {
-            return star_mix64(star_mix64(d.dbase.wrapping_add(i64::from(i)) as u64));
-        }
-        let (idx, mut h) = (i as usize, 0u64);
-        for k in 0..(d.shape.nkeys as usize) {
-            let is_null = *d.null[k].add(idx) != 0;
-            let kh = if is_null { SIFT_STAR_NULL_KEY_HASH } else { super::keys::Column::borrow(d, k).key(i).hash() };
-            h = star_mix64(h.wrapping_mul(31).wrapping_add(kh));
-        }
-        h
+pub fn sift_star_row_hash(d: &CSiftStarDim, i: u32) -> u64 {
+    if d.dense {
+        return star_mix64(star_mix64(d.dbase.wrapping_add(i64::from(i)) as u64));
     }
+    let mut h = 0u64;
+    for k in 0..(d.shape.nkeys as usize) {
+        let col = super::keys::Column::borrow(d, k);
+        let kh = if col.is_null(i) { SIFT_STAR_NULL_KEY_HASH } else { col.key(i).hash() };
+        h = star_mix64(h.wrapping_mul(31).wrapping_add(kh));
+    }
+    h
 }
 #[derive(Copy, Clone)]
 struct PeriodEntry {
@@ -436,7 +432,7 @@ fn keep_new_key(d: &mut CSiftStarDim, arena_used: u64) {
         *d.head.add(slot as usize) = i + 1;
     }
 }
-unsafe fn hash_add_key_int1(d: &mut CSiftStarDim, k: i64) -> bool {
+fn hash_add_key_int1(d: &mut CSiftStarDim, k: i64) -> bool {
     unsafe {
         let ku = k as u64;
         let h = star_mix64(star_mix64(ku));
@@ -553,7 +549,7 @@ pub(crate) fn star_dim_add_key(d: &mut CSiftStarDim, row: &CSiftStarRow) -> bool
         added
     }
 }
-pub unsafe fn sift_rs_star_dim_finish(d: &mut CSiftStarDim) -> Result<(), SiftError> {
+pub fn sift_rs_star_dim_finish(d: &mut CSiftStarDim) -> Result<(), SiftError> {
     unsafe {
         if star_preserves_dim(d.shape.mode) {
             let mb = (d.nrows as usize).div_ceil(64) * 8;
@@ -630,7 +626,7 @@ pub unsafe extern "C" fn sift_star_dim_view(
         }
     }
 }
-pub unsafe fn sift_rs_star_dim_free_buffers(d: &mut CSiftStarDim) {
+pub fn sift_rs_star_dim_free_buffers(d: &mut CSiftStarDim) {
     unsafe {
         for c in 0..ncols_of(&d.shape) {
             crate::c::sift_host_free(d.col[c]);

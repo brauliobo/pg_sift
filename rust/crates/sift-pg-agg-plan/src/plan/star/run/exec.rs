@@ -201,7 +201,7 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
         if !added {
             let mut nparts = 1u32;
             dim_mcxt = None;
-            if star_parts_split(rd_shape) && unsafe { sift_star_dim_splits(&r.dim[d], 2) } {
+            if star_parts_split(rd_shape) && sift_star_dim_splits(&r.dim[d], 2) {
                 let pm = star_leaves::aggstarrun_ps_fields(r.as_node(), d as u64)?;
                 let er = f64::from_bits(pm.0).max(f64::from(r.dim[d].nrows));
                 let avs =
@@ -212,7 +212,7 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
                     .unwrap_or(maxp);
             }
             let radix = unsafe { r.radix[d].open(sift_pg_base::pg::McxtRef::from_raw(r.cx.cast())) }?;
-            unsafe { radix.spill(&r.dim[d], nparts) }?;
+            radix.spill(&r.dim[d], nparts)?;
             let _ = star_leaves::star_dim_free((&raw mut r.dim[d]).cast())?;
             if let Some(shared) = share.take() {
                 sift_agg_shared_dim_abort(unsafe { &*shared.as_ptr() });

@@ -141,7 +141,7 @@ pub unsafe extern "C" fn sift_agg_star_open(r: *mut CSiftAggStarRun, pass: u32, 
         })
     }
 }
-pub unsafe fn sift_agg_star_open_deferred(r: &mut CSiftAggStarRun, scans: u32, d: c_int) -> u32 {
+pub fn sift_agg_star_open_deferred(r: &mut CSiftAggStarRun, scans: u32, d: c_int) -> u32 {
     unsafe {
         s1_pg_call(0u32, || {
             (*r).deferred = d;
@@ -369,7 +369,7 @@ pub unsafe extern "C" fn sift_agg_star_elem_pushes(
         })
     }
 }
-pub unsafe fn sift_agg_star_close(r: &mut CSiftAggStarRun) {
+pub fn sift_agg_star_close(r: &mut CSiftAggStarRun) {
     unsafe {
         s1_pg_call((), || {
             let ndims = r.ext().ndims as usize;

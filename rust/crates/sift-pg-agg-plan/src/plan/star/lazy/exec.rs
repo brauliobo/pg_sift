@@ -27,7 +27,7 @@ use sift_pg_base::pg::mcxt::with_current;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const LAZY_PERSIST_MAX: usize = 8;
 #[allow(clippy::too_many_arguments)]
-unsafe fn lazy_persist_bind<'pg>(
+fn lazy_persist_bind<'pg>(
     heap: NodeOpt<'pg>,
     lz_snap: Option<PgRef<'pg, sift_abi::HostSnap>>,
     lz_spec: &SiftRsLazySpecPrefix,
@@ -179,7 +179,7 @@ unsafe fn lazy_persist_bind<'pg>(
     }
 }
 #[allow(clippy::too_many_arguments)]
-unsafe fn finish_lazy_shared_bind(
+fn finish_lazy_shared_bind(
     lz: NodeOpt<'_>,
     lz_spec: &SiftRsLazySpecPrefix,
     pay_map_dst: u64,
@@ -204,7 +204,7 @@ unsafe fn finish_lazy_shared_bind(
         Ok(())
     }
 }
-pub unsafe fn lazy_shared_bind(
+pub fn lazy_shared_bind(
     lz: NodeOpt<'_>,
     estate: NodeOpt<'_>,
     heap: NodeOpt<'_>,
@@ -337,7 +337,7 @@ pub fn lazy_trace_var_att(
         )))
     }
 }
-pub unsafe fn star_lazy_try(
+pub fn star_lazy_try(
     ps: NodeOpt<'_>,
     x_u64: NodeOpt<'_>,
     d: i32,
@@ -768,7 +768,7 @@ pub unsafe extern "C" fn sift_star_lazy_close(lz: *mut c_void) {
     }
 }
 #[cfg(feature = "host-pg")]
-pub unsafe fn sift_star_lazy_same(a: NodeOpt<'_>, b: NodeOpt<'_>) -> bool {
+pub fn sift_star_lazy_same(a: NodeOpt<'_>, b: NodeOpt<'_>) -> bool {
     if a.is_none() || b.is_none() {
         return a.as_ptr().cast_const() == b.as_ptr().cast_const();
     }
@@ -781,7 +781,7 @@ pub unsafe fn sift_star_lazy_same(a: NodeOpt<'_>, b: NodeOpt<'_>) -> bool {
     }
 }
 #[cfg(feature = "host-pg")]
-pub unsafe fn sift_star_lazy_same_pay(a: NodeOpt<'_>, pa: c_int, b: NodeOpt<'_>, pb: c_int) -> bool {
+pub fn sift_star_lazy_same_pay(a: NodeOpt<'_>, pa: c_int, b: NodeOpt<'_>, pb: c_int) -> bool {
     if a.is_none() || b.is_none() {
         return false;
     }

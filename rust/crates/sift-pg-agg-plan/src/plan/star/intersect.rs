@@ -365,14 +365,14 @@ fn build_intersect_ctx(
     let mut ctx = IntersectCtx::new(inp.xdim, inp.dim, inp.have, inp.pushes, inp.has_found, inp.budget);
     for (i, d) in inp.dim.iter().enumerate() {
         if ctx.eligible[i] {
-            ctx.keys[i] = unsafe { Keys::borrow(d) };
+            ctx.keys[i] = Keys::borrow(d);
         }
     }
     let dominated = ctx.find_dominated();
     let subs = [SubsetFilter { dim_idx: 0, map: [0; SIFT_STAR_MAX_KEYS] }; SIFT_STAR_MAX_DIMS];
     (ctx, dominated, subs)
 }
-pub(in crate::plan) unsafe fn sift_rs_star_intersect_pushes(
+pub(in crate::plan) fn sift_rs_star_intersect_pushes(
     inp: StarIntersect<'_>,
     src: u32,
     fit: bool,

@@ -6,6 +6,7 @@ use crate::plan::abi::star::{
 };
 use crate::plan::consts::SSC_INT;
 use crate::plan::star::dense::star_dense_slots;
+use crate::plan::views::StarDimView;
 use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
@@ -24,47 +25,46 @@ pub fn sift_star_coalesce_ranges(ranges: &mut [CSiftStarRange], max_ranges: c_in
     }
     n as i32
 }
-pub(super) unsafe fn sift_star_keep_exact(d: &mut CSiftStarDim) -> Result<(), SiftError> {
-    unsafe {
-        let half = d.shape.budget / 2;
-        let room = if d.shape.budget == 0 {
-            u64::from(SIFT_STAR_EXACT_MAX) * SIFT_STAR_EXACT_KEY_BYTES
-        } else {
-            half.saturating_sub(d.bytes)
-        };
-        if (d.shape.mode != SAGG_J_INNER_EQUI && d.shape.mode != SAGG_J_SEMI_EQUI)
-            || d.shape.nkeys == 0
-            || d.shape.kcls[0] != SSC_INT
-            || d.ndistinct == 0
-            || (d.shape.null_safe & 1) != 0
-            || (d.shape.date_to_ts_mask & 1) != 0
-            || (d.shape.dim_date_to_ts_mask & 1) != 0
-            || u64::from(d.ndistinct) * SIFT_STAR_EXACT_KEY_BYTES > room
-        {
-            return Ok(());
-        }
-        let mut vals: Vec<i64> = Vec::with_capacity(d.ndistinct as usize);
-        if d.dense {
-            for s in star_dense_slots(d) {
-                vals.push(d.dbase.wrapping_add(s as i64));
-            }
-        } else {
-            let keys = crate::guard::opt_slice(d.col[0], d.nrows as usize);
-            for &h in sift_pg_base::guard::opt_slice(d.head, d.ht_cap as usize) {
-                if h != 0 {
-                    vals.push(keys[(h - 1) as usize] as i64);
-                }
-            }
-            vals.sort_unstable();
-        }
-        vals.dedup();
-        let m = vals.len();
-        let alloc_n = m.max(1);
-        d.exact = McxtRef::from_raw(ptr::null_mut()).copy_slice(&vals)?.leak().as_mut_ptr();
-        d.nexact = m as u32;
-        d.bytes += (alloc_n as u64) * 8;
-        Ok(())
+pub(super) fn sift_star_keep_exact(d: &mut CSiftStarDim) -> Result<(), SiftError> {
+    let half = d.shape.budget / 2;
+    let room = if d.shape.budget == 0 {
+        u64::from(SIFT_STAR_EXACT_MAX) * SIFT_STAR_EXACT_KEY_BYTES
+    } else {
+        half.saturating_sub(d.bytes)
+    };
+    if (d.shape.mode != SAGG_J_INNER_EQUI && d.shape.mode != SAGG_J_SEMI_EQUI)
+        || d.shape.nkeys == 0
+        || d.shape.kcls[0] != SSC_INT
+        || d.ndistinct == 0
+        || (d.shape.null_safe & 1) != 0
+        || (d.shape.date_to_ts_mask & 1) != 0
+        || (d.shape.dim_date_to_ts_mask & 1) != 0
+        || u64::from(d.ndistinct) * SIFT_STAR_EXACT_KEY_BYTES > room
+    {
+        return Ok(());
     }
+    let mut vals: Vec<i64> = Vec::with_capacity(d.ndistinct as usize);
+    if d.dense {
+        for s in star_dense_slots(d) {
+            vals.push(d.dbase.wrapping_add(s as i64));
+        }
+    } else {
+        let view = StarDimView::new(d);
+        let keys = view.cols(0);
+        for &h in view.head() {
+            if h != 0 {
+                vals.push(keys[(h - 1) as usize] as i64);
+            }
+        }
+        vals.sort_unstable();
+    }
+    vals.dedup();
+    let m = vals.len();
+    let alloc_n = m.max(1);
+    d.exact = unsafe { McxtRef::from_raw(ptr::null_mut()) }.copy_slice(&vals)?.leak().as_mut_ptr();
+    d.nexact = m as u32;
+    d.bytes += (alloc_n as u64) * 8;
+    Ok(())
 }
 pub(super) fn push_hash_col_with<F>(
     cx: McxtRef<'_>,
@@ -186,48 +186,46 @@ pub unsafe extern "C" fn sift_star_push(d_ptr: *const CSiftStarDim, k: c_int) ->
     }
 }
 
-pub unsafe fn star_push(d: &CSiftStarDim, k: c_int) -> Result<CSiftStarPush, SiftError> {
-    unsafe {
-        let (sh, mut push) = (&d.shape, CSiftStarPush::default());
-        if star_keeps_fact(sh.mode) || star_anti(sh.mode) || sh.nkeys <= k || (star_period(sh.mode) && k > 0) {
-            return Ok(push);
-        }
-        if star_period(sh.mode) {
-            if d.nrng == 0 || d.hull_min > d.hull_max {
-                return period_push(&[]);
-            }
-            let n = d.nrng as usize;
-            return period_push(&star_period_ranges(
-                crate::guard::opt_slice(d.rng_lo, n),
-                crate::guard::opt_slice(d.rng_hi, n),
-                sh.lo_inc,
-                sh.hi_inc,
-                star_range_list_max(sh.budget).max(1) as usize,
-            ));
-        }
-        let ku = k as usize;
-        push.empty = d.ndistinct == 0;
-        if push.empty {
-            push.kind = SSP_EXACT;
-        } else if (((sh.null_safe | sh.date_to_ts_mask | sh.dim_date_to_ts_mask) >> ku) & 1) != 0 {
-            return Ok(push);
-        } else if k == 0 && sh.kcls[0] == SSC_INT && (!d.exact.is_null() || d.dense) {
-            push.kind = if !d.exact.is_null() { SSP_EXACT } else { SSP_RANGE };
-            push.keys = d.exact;
-            push.nkeys = d.nexact;
-            push.lo = d.hull_min;
-            push.hi = d.hull_max;
-        } else if sh.kcls[ku] != SSC_F64 && !d.dense {
-            return push_hash_col_with(
-                McxtRef::from_raw(ptr::null_mut()),
-                &Column::borrow(d, ku),
-                crate::guard::opt_slice(d.head, d.ht_cap as usize),
-                sh.kcls[ku] == SSC_INT,
-                sh.budget,
-                |_, _| true,
-                false,
-            );
-        }
-        Ok(push)
+pub fn star_push(d: &CSiftStarDim, k: c_int) -> Result<CSiftStarPush, SiftError> {
+    let view = StarDimView::new(d);
+    let (sh, mut push) = (&d.shape, CSiftStarPush::default());
+    if star_keeps_fact(sh.mode) || star_anti(sh.mode) || sh.nkeys <= k || (star_period(sh.mode) && k > 0) {
+        return Ok(push);
     }
+    if star_period(sh.mode) {
+        if d.nrng == 0 || d.hull_min > d.hull_max {
+            return period_push(&[]);
+        }
+        return period_push(&star_period_ranges(
+            view.rng_lo(),
+            view.rng_hi(),
+            sh.lo_inc,
+            sh.hi_inc,
+            star_range_list_max(sh.budget).max(1) as usize,
+        ));
+    }
+    let ku = k as usize;
+    push.empty = d.ndistinct == 0;
+    if push.empty {
+        push.kind = SSP_EXACT;
+    } else if (((sh.null_safe | sh.date_to_ts_mask | sh.dim_date_to_ts_mask) >> ku) & 1) != 0 {
+        return Ok(push);
+    } else if k == 0 && sh.kcls[0] == SSC_INT && (!d.exact.is_null() || d.dense) {
+        push.kind = if !d.exact.is_null() { SSP_EXACT } else { SSP_RANGE };
+        push.keys = d.exact;
+        push.nkeys = d.nexact;
+        push.lo = d.hull_min;
+        push.hi = d.hull_max;
+    } else if sh.kcls[ku] != SSC_F64 && !d.dense {
+        return push_hash_col_with(
+            unsafe { McxtRef::from_raw(ptr::null_mut()) },
+            &Column::borrow(d, ku),
+            view.head(),
+            sh.kcls[ku] == SSC_INT,
+            sh.budget,
+            |_, _| true,
+            false,
+        );
+    }
+    Ok(push)
 }

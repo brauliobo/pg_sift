@@ -178,7 +178,7 @@ impl StarRadix {
         Ok(())
     }
     fn put_record(&mut self, sh: &CSiftStarShape, row: &CSiftStarRow, record: &[u8]) -> Result<(), SiftError> {
-        let part = if self.nparts > 1 { unsafe { sift_star_row_part(sh, row, self.nparts) } } else { 0 };
+        let part = if self.nparts > 1 { sift_star_row_part(sh, row, self.nparts) } else { 0 };
         self.parts()?.put(part, 0, record)?;
         self.nrows += 1;
         self.bytes += record.len() as u64;
@@ -206,7 +206,7 @@ impl StarRadix {
         Ok(())
     }
     /// Reads a partition into `dim`. Whether it fits, and whether a chunk leaves rows for the next pass.
-    pub unsafe fn load(
+    pub fn load(
         &mut self,
         part: u32,
         sh: &CSiftStarShape,
@@ -243,7 +243,7 @@ impl StarRadix {
         Ok((fits, more))
     }
     /// Reads a partition into `dim`, after a split into more partitions when that makes it fit.
-    pub unsafe fn load_split(
+    pub fn load_split(
         &mut self,
         part: u32,
         sh: &CSiftStarShape,
@@ -265,20 +265,18 @@ impl StarRadix {
             }
         }
         let whole = RadixPass { chunked: false, from_start: true, in_keys: false };
-        unsafe {
-            while !self.load(part, sh, dim, whole)?.0 {
-                if !(splits && *nparts < max_parts && sift_star_dim_splits(dim, *nparts * 2)) {
-                    return Ok(false);
-                }
-                sift_rs_star_dim_free_buffers(dim);
-                *nparts *= 2;
-                self.repartition(sh, *nparts)?;
+        while !self.load(part, sh, dim, whole)?.0 {
+            if !(splits && *nparts < max_parts && sift_star_dim_splits(dim, *nparts * 2)) {
+                return Ok(false);
             }
+            sift_rs_star_dim_free_buffers(dim);
+            *nparts *= 2;
+            self.repartition(sh, *nparts)?;
         }
         Ok(true)
     }
     /// Takes the rows that `dim` has so far.
-    pub unsafe fn spill(&mut self, dim: &CSiftStarDim, nparts: u32) -> Result<(), SiftError> {
+    pub fn spill(&mut self, dim: &CSiftStarDim, nparts: u32) -> Result<(), SiftError> {
         self.begin(nparts)?;
         let sh = &dim.shape;
         unsafe {

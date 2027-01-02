@@ -124,7 +124,7 @@ pub fn slot_better(
     }
     Ok(false)
 }
-pub unsafe fn finish_winner(
+pub fn finish_winner(
     v: &CLazyProbeView,
     lz: NodeOpt<'_>,
     pay_att: &[i16],
@@ -163,7 +163,7 @@ pub unsafe fn finish_winner(
         Ok(row_id)
     }
 }
-pub unsafe fn shared_lookup_host(
+pub fn shared_lookup_host(
     v: &CLazyProbeView,
     lz: NodeOpt<'_>,
     probe_cx: NodeOpt<'_>,
@@ -218,7 +218,7 @@ pub unsafe fn shared_lookup_host(
         Ok(Some(add_star_row(sift_pg_base::pg::McxtRef::from_raw(v.dim_cx), d, &row)?))
     }
 }
-pub unsafe fn lazy_probe(
+pub fn lazy_probe(
     d: &mut CSiftStarDim,
     p: &CSiftStarProbe,
     match_out: &mut [MaybeUninit<u32>],
@@ -458,14 +458,14 @@ pub fn first_row_open(r: &CSiftAggStarRun) -> Result<u64, SiftError> {
     }
     Ok(SSO_EMPTY)
 }
-pub unsafe fn sift_star_lazy_probe(
+pub fn sift_star_lazy_probe(
     d: &mut CSiftStarDim,
     p: &CSiftStarProbe,
     match_out: &mut [MaybeUninit<u32>],
 ) -> u32 {
     unsafe { s1_pg_call(0u32, || lazy_probe(d, p, match_out)) }
 }
-pub unsafe fn sift_agg_star_map(r: &mut CSiftAggStarRun, src: &[core::mem::MaybeUninit<u8>]) {
+pub fn sift_agg_star_map(r: &mut CSiftAggStarRun, src: &[core::mem::MaybeUninit<u8>]) {
     unsafe { s1_pg_call((), || star_map_impl(r, src)) };
 }
 pub fn sift_agg_star_passes(r: &CSiftAggStarRun) -> u32 {

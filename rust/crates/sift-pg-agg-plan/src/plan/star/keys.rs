@@ -1,7 +1,6 @@
 use super::super::abi::star::{SIFT_STAR_MAX_KEYS, SSC_STR, star_hash_bytes64, star_mix64};
-use core::mem::MaybeUninit;
+use crate::plan::views::StarDimView;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
-use sift_pg_base::guard::opt_slice;
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Key<'a> {
@@ -23,19 +22,17 @@ pub(super) struct Column<'a> {
     values: &'a [u64],
     nulls: &'a [u8],
     lengths: Option<&'a [u32]>,
-    arena: &'a [MaybeUninit<u8>],
+    arena: &'a [u8],
 }
 
 impl<'a> Column<'a> {
-    pub(super) unsafe fn borrow(d: &'a CSiftStarDim, k: usize) -> Self {
-        let n = d.nrows as usize;
-        unsafe {
-            Self {
-                values: opt_slice(d.col[k], n),
-                nulls: opt_slice(d.null[k], n),
-                lengths: (d.shape.kcls[k] == SSC_STR).then(|| opt_slice(d.len[k], n)),
-                arena: opt_slice(d.arena.cast(), d.arena_used as usize),
-            }
+    pub(super) fn borrow(d: &'a CSiftStarDim, k: usize) -> Self {
+        let view = StarDimView::new(d);
+        Self {
+            values: view.cols(k),
+            nulls: view.nulls(k),
+            lengths: (d.shape.kcls[k] == SSC_STR).then(|| view.lens(k)),
+            arena: view.arena(),
         }
     }
 
@@ -56,9 +53,7 @@ impl<'a> Column<'a> {
             return Key::Text(0, &[]);
         }
         let offset = self.values[row as usize] as usize;
-        let bytes = &self.arena[offset..][..len];
-        // SAFETY: each stored offset and length names initialized string bytes, excluding arena padding.
-        Key::Text(len, unsafe { opt_slice(bytes.as_ptr().cast(), len) })
+        Key::Text(len, &self.arena[offset..][..len])
     }
 }
 
@@ -75,19 +70,18 @@ pub(super) struct Keys<'a> {
 }
 
 impl<'a> Keys<'a> {
-    pub(super) unsafe fn borrow(d: &'a CSiftStarDim) -> Self {
+    pub(super) fn borrow(d: &'a CSiftStarDim) -> Self {
+        let view = StarDimView::new(d);
         let nkeys = d.shape.nkeys as usize;
         let mut keys = Self { ndistinct: d.ndistinct, nkeys, dense: d.dense, ..Self::default() };
-        unsafe {
-            if d.dense {
-                keys.base = d.dbase;
-                keys.capacity = d.dcap;
-                keys.bitmap = opt_slice(d.dhas, d.dcap.div_ceil(64) as usize);
-            } else {
-                keys.heads = opt_slice(d.head, d.ht_cap as usize);
-                for (k, col) in keys.columns[..nkeys].iter_mut().enumerate() {
-                    *col = Column::borrow(d, k);
-                }
+        if d.dense {
+            keys.base = d.dbase;
+            keys.capacity = d.dcap;
+            keys.bitmap = view.dhas();
+        } else {
+            keys.heads = view.head();
+            for (k, col) in keys.columns[..nkeys].iter_mut().enumerate() {
+                *col = Column::borrow(d, k);
             }
         }
         keys

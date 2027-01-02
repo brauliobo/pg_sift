@@ -388,7 +388,7 @@ impl LeavesHost for S1LeavesHost<'_> {
     }
 }
 
-pub(crate) unsafe fn dim_leaves_open<'pg>(
+pub(crate) fn dim_leaves_open<'pg>(
     ps: NodeOpt<'pg>,
     cx: NodeOpt<'pg>,
 ) -> Result<Option<PgRef<'pg, RustDimLeaves>>, SiftError> {

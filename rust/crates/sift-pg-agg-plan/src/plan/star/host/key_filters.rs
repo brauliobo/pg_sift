@@ -83,7 +83,7 @@ pub fn star_try_scope_probe(r: &mut CSiftAggStarRun, d: i32, budget: u64) -> Res
     r.pass[d as usize].dirty = false;
     Ok(true)
 }
-pub unsafe fn star_map_impl(r: &mut CSiftAggStarRun, src: &[core::mem::MaybeUninit<u8>]) -> Result<(), SiftError> {
+pub fn star_map_impl(r: &mut CSiftAggStarRun, src: &[core::mem::MaybeUninit<u8>]) -> Result<(), SiftError> {
     unsafe {
         let ndims = r.ext().ndims as usize;
         let header = &src[..ndims * size_of::<[u64; 2]>()];
@@ -179,6 +179,6 @@ pub fn sift_agg_star_key_filters(r: &CSiftAggStarRun) -> u32 {
 pub fn sift_agg_star_add_key_filters(r: &mut CSiftAggStarRun, columns: u32) {
     r.key_filters += columns;
 }
-pub unsafe fn sift_agg_star_set_budget(r: &mut CSiftAggStarRun, b: NodeOpt<'_>) {
+pub fn sift_agg_star_set_budget(r: &mut CSiftAggStarRun, b: NodeOpt<'_>) {
     unsafe { r.set_exec_budget(b) };
 }

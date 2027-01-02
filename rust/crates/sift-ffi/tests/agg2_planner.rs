@@ -327,8 +327,6 @@ fn lazy_shared_inline_key_borrows_the_input_view() {
     };
     use sift_pg_base::zero::FromZeros;
     let mut view: CLazyProbeView = FromZeros::new_zeroed();
-    let mut arena = ptr::null_mut();
-    view.sh_arena = &mut arena;
     view.nkeys = 1;
     view.key_cls[0] = SSC_STR as u8;
     let entry = CLazySharedEnt {

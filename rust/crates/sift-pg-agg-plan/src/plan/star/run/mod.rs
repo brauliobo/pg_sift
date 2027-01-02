@@ -198,7 +198,7 @@ pub fn star_free_dim(r: &mut CSiftAggStarRun, d: usize) -> Result<(), SiftError>
     Ok(())
 }
 #[inline]
-unsafe fn star_radix_load_checked(
+fn star_radix_load_checked(
     r: &mut CSiftAggStarRun,
     d: usize,
     sh: &CSiftStarShape,
@@ -207,7 +207,7 @@ unsafe fn star_radix_load_checked(
     let (in_keys, part) = (r.pass[d].in_keys, r.pass[d].part);
     let pass = RadixPass { chunked: !in_keys, from_start, in_keys };
     let fits;
-    (fits, r.pass[d].chunk_more) = unsafe { star_radix_of(&mut r.radix[d])?.load(part, sh, &mut r.dim[d], pass) }?;
+    (fits, r.pass[d].chunk_more) = star_radix_of(&mut r.radix[d])?.load(part, sh, &mut r.dim[d], pass)?;
     if fits {
         Ok(())
     } else {

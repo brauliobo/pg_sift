@@ -1,9 +1,8 @@
 use crate::c::limit_of;
 use crate::plan::abi::star::{
-    CSiftStarRow, MAXIMUM_ALIGNOF, SIFT_STAR_MAX_PAY, SSC_STR, star_bitmap_bytes, star_dense_has, star_dense_row,
-    star_period,
+    CSiftStarRow, MAXIMUM_ALIGNOF, SIFT_STAR_MAX_PAY, SSC_STR, star_bitmap_bytes, star_dense_has, star_period,
 };
-use crate::plan::common::c_slice;
+use crate::plan::views::StarDimView;
 use crate::plan::consts::SSC_INT;
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -109,16 +108,12 @@ fn regrid(d: &mut CSiftStarDim, base: i64, cap: u64) {
         d.dcap = cap as u32;
     }
 }
-pub unsafe fn sift_star_dense_next(d_ptr: &CSiftStarDim, s: u64) -> u64 {
-    let (d, dhas_s) = unsafe {
-        let d = d_ptr;
-        (d, c_slice(d.dhas, u64::from(d.dcap).div_ceil(64) as usize))
-    };
-    star_dense_next_slot(dhas_s, u64::from(d.dcap), s)
+pub fn sift_star_dense_next(d: &CSiftStarDim, s: u64) -> u64 {
+    star_dense_next_slot(StarDimView::new(d).dhas(), u64::from(d.dcap), s)
 }
-pub(crate) unsafe fn star_dense_slots(d: &CSiftStarDim) -> impl Iterator<Item = u64> + '_ {
+pub(crate) fn star_dense_slots(d: &CSiftStarDim) -> impl Iterator<Item = u64> + '_ {
     let dcap = u64::from(d.dcap);
-    let dhas = unsafe { c_slice(d.dhas, dcap.div_ceil(64) as usize) };
+    let dhas = StarDimView::new(d).dhas();
     core::iter::successors(Some(star_dense_next_slot(dhas, dcap, 0)), move |&s| {
         Some(star_dense_next_slot(dhas, dcap, s + 1))
     })
@@ -152,65 +147,63 @@ fn widen_payload(d: &mut CSiftStarDim, shape: &CSiftStarShape) {
         d.peak_bytes = d.peak_bytes.max(d.bytes);
     }
 }
-pub unsafe fn sift_star_dense_reserve(d: &mut CSiftStarDim, row: &CSiftStarRow) -> bool {
-    unsafe {
-        let k = row.key_i[0];
-        if row.key_null[0] || !(-STAR_DENSE_KEY_MAX..=STAR_DENSE_KEY_MAX).contains(&k) {
-            return false;
-        }
-        if star_dense_row(d, k) != 0 {
-            return false;
-        }
-        let mut shape = d.shape;
-        let (npay, mut strs) = (shape.npay as usize, 0u64);
-        for c in 0..npay {
-            if shape.pcls[c] == SSC_INT && !row.pay_null[c] {
-                shape.pwidth[c] = shape.pwidth[c].max(star_payload_width(row.pay_i[c]));
-            } else if shape.pcls[c] == SSC_STR && !row.pay_null[c] {
-                strs += u64::from(row.pay_len[c]) + MAXIMUM_ALIGNOF;
-            }
-        }
-        let grown_arena = if strs == 0 { d.arena_cap } else { arena_grown_of(d, strs) };
-        let slots = star_dense_cap_slots(npay, &shape.pcls, &shape.pwidth, shape.budget, grown_arena);
-        let cap_lim = slots.min(limit_of(c"lookup_dense_max", slots as i64) as u64);
-        let Some(plan) = star_dense_plan_reserve(StarDensePlanReserveArgs {
-            nkeys: shape.nkeys as usize,
-            npay,
-            kcls: &shape.kcls,
-            pcls: &shape.pcls,
-            old_pwidth: &d.shape.pwidth,
-            new_pwidth: &shape.pwidth,
-            is_period: star_period(shape.mode),
-            dense_span: shape.dense_span,
-            est_rows: shape.est_rows,
-            budget: shape.budget,
-            dcap: d.dcap,
-            dbase: d.dbase,
-            nrows: d.nrows,
-            hull_min: d.hull_min,
-            hull_max: d.hull_max,
-            arena_cap: d.arena_cap,
-            grown_arena_cap: grown_arena,
-            strs,
-            k,
-            cap_lim,
-        }) else {
-            return false;
-        };
-        if plan.pay_grows {
-            widen_payload(d, &shape);
-        }
-        if plan.need_widen {
-            if d.dcap > 0 && plan.new_base == d.dbase {
-                extend_grid(d, plan.new_cap);
-            } else {
-                regrid(d, plan.new_base, plan.new_cap);
-            }
-        }
-        true
+pub fn sift_star_dense_reserve(d: &mut CSiftStarDim, row: &CSiftStarRow) -> bool {
+    let k = row.key_i[0];
+    if row.key_null[0] || !(-STAR_DENSE_KEY_MAX..=STAR_DENSE_KEY_MAX).contains(&k) {
+        return false;
     }
+    if StarDimView::new(d).dense_row(k) != 0 {
+        return false;
+    }
+    let mut shape = d.shape;
+    let (npay, mut strs) = (shape.npay as usize, 0u64);
+    for c in 0..npay {
+        if shape.pcls[c] == SSC_INT && !row.pay_null[c] {
+            shape.pwidth[c] = shape.pwidth[c].max(star_payload_width(row.pay_i[c]));
+        } else if shape.pcls[c] == SSC_STR && !row.pay_null[c] {
+            strs += u64::from(row.pay_len[c]) + MAXIMUM_ALIGNOF;
+        }
+    }
+    let grown_arena = if strs == 0 { d.arena_cap } else { arena_grown_of(d, strs) };
+    let slots = star_dense_cap_slots(npay, &shape.pcls, &shape.pwidth, shape.budget, grown_arena);
+    let cap_lim = slots.min(limit_of(c"lookup_dense_max", slots as i64) as u64);
+    let Some(plan) = star_dense_plan_reserve(StarDensePlanReserveArgs {
+        nkeys: shape.nkeys as usize,
+        npay,
+        kcls: &shape.kcls,
+        pcls: &shape.pcls,
+        old_pwidth: &d.shape.pwidth,
+        new_pwidth: &shape.pwidth,
+        is_period: star_period(shape.mode),
+        dense_span: shape.dense_span,
+        est_rows: shape.est_rows,
+        budget: shape.budget,
+        dcap: d.dcap,
+        dbase: d.dbase,
+        nrows: d.nrows,
+        hull_min: d.hull_min,
+        hull_max: d.hull_max,
+        arena_cap: d.arena_cap,
+        grown_arena_cap: grown_arena,
+        strs,
+        k,
+        cap_lim,
+    }) else {
+        return false;
+    };
+    if plan.pay_grows {
+        widen_payload(d, &shape);
+    }
+    if plan.need_widen {
+        if d.dcap > 0 && plan.new_base == d.dbase {
+            extend_grid(d, plan.new_cap);
+        } else {
+            regrid(d, plan.new_base, plan.new_cap);
+        }
+    }
+    true
 }
-pub unsafe fn sift_star_dense_put(d: &mut CSiftStarDim, row: &CSiftStarRow) {
+pub fn sift_star_dense_put(d: &mut CSiftStarDim, row: &CSiftStarRow) {
     unsafe {
         let sh = d.shape;
         let k = row.key_i[0];
@@ -238,7 +231,7 @@ pub unsafe fn sift_star_dense_put(d: &mut CSiftStarDim, row: &CSiftStarRow) {
         d.peak_bytes = d.peak_bytes.max(d.bytes);
     }
 }
-pub unsafe fn sift_star_dense_free(d: &mut CSiftStarDim) {
+pub fn sift_star_dense_free(d: &mut CSiftStarDim) {
     unsafe {
         crate::c::sift_host_free(d.dhas);
         d.dhas = ptr::null_mut();
