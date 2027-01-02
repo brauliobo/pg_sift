@@ -350,8 +350,9 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
         }
         let drv = &ispec.derive[idx as usize];
         let (spec_m, drv_m) = (cr.inner_spec.cast_mut(), ptr::from_ref(drv).cast_mut());
-        let mut pi = custom_scan::AggPgexprItem::new(spec_m.cast(), drv_m.cast(), it_out.cast());
-        pg_try(|eb| pi.call(eb))?;
+        pg_try(|eb| {
+            crate::leaf::pg_req::scan::sift_pg_f2scan_agg_pgexpr_item(spec_m.cast(), drv_m.cast(), it_out.cast(), eb)
+        })?;
         let aux = drv.aux as usize;
         let has_item = if !ispec.exec.is_null() {
             let items = ptr::read_unaligned(ispec.exec.cast::<*mut *mut c_void>().add(3));

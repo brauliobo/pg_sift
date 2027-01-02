@@ -111,9 +111,9 @@ pub(crate) fn sift_pg_map_un_emit_derive<E>(em: &E, k: c_int, is_pg: bool, n: u3
     let em_p = ptr::from_ref(em).cast_mut().cast();
     pg_try(|eb| unsafe {
         if is_pg {
-            preaggregate::un_emit_pg_pairs(em_p, k, eb)
+            crate::leaf::pg_req::scan::sift_pg_f2scan_un_emit_pg_pairs(em_p, k, eb)
         } else {
-            preaggregate::un_emit_arith_pairs(em_p, n, k, eb)
+            crate::leaf::pg_req::scan::sift_pg_f2scan_un_emit_arith_pairs(em_p, n, k, eb)
         }
     })
 }

@@ -17,7 +17,56 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> *mut sift_pg_sys::pg::Const;
     pub(crate) fn sift_f2as_set_param(pli: *mut sift_pg_sys::pg::ParamListInfoData, value: u64);
-    pub(crate) fn sift_f2as_pg_phase(which: c_int);
+}
+#[cfg(feature = "testing")]
+fn f2as_visit_ids() -> &'static [usize; 14] {
+    static IDS: std::sync::OnceLock<[usize; 14]> = std::sync::OnceLock::new();
+    IDS.get_or_init(|| {
+        const SPECS: [(&[u8], &[u8]); 14] = [
+            (b"col.scan.schedule", b"agg_scan_plan_stream.visits"),
+            (b"col.scan.schedule", b"agg_scan_morsel_stream.visits"),
+            (b"table.delta.coverage", b"agg_morsel_set_cdview.visits"),
+            (b"col.scan.schedule", b"agg_scan_plan.visits"),
+            (b"col.scan.schedule", b"agg_scan_morsel_begin.visits"),
+            (b"col.journal.lookup.mvcc", b"mvcc_check_cached.visits"),
+            (b"col.scan.ordered", b"ord_cur_sort.visits"),
+            (b"col.scan.ordered", b"order_inputs.visits"),
+            (b"col.scan.ordered", b"sort_begin.visits"),
+            (b"col.scan.ordered", b"sort_row.visits"),
+            (b"agg.projection.merge", b"open_stream.visits"),
+            (b"agg.projection.merge", b"open_streams.visits"),
+            (b"col.scan.schedule", b"add_part_units.visits"),
+            (b"col.scan.schedule", b"f2_store_par_plan.visits"),
+        ];
+        let (phases, resources) = (sift_pg_base::pg::bounds::phases(), sift_pg_base::pg::bounds::resources());
+        let mut out = [usize::MAX; 14];
+        for (i, res) in resources.iter().enumerate() {
+            let Some(rid) = res.id.get().map(core::ffi::CStr::to_bytes) else { continue };
+            let Some(p) = phases.get(res.phase as usize).and_then(|p| p.id.get()).map(core::ffi::CStr::to_bytes) else {
+                continue;
+            };
+            for (k, &(wp, wr)) in SPECS.iter().enumerate() {
+                if p == wp && rid == wr {
+                    out[k] = i;
+                }
+            }
+        }
+        out
+    })
+}
+pub(crate) fn sift_f2as_pg_phase(which: c_int) {
+    #[cfg(feature = "testing")]
+    if let Ok(idx) = usize::try_from(which)
+        && let Some(&id) = f2as_visit_ids().get(idx)
+        && id < 4096
+    {
+        unsafe {
+            sift_pg_base::pg::bounds::sift_backend_visits[id] =
+                sift_pg_base::pg::bounds::sift_backend_visits[id].wrapping_add(1);
+        }
+    }
+    #[cfg(not(feature = "testing"))]
+    let _ = which;
 }
 sift_pg_base::pg_status! {
     pub(crate) fn sift_f2as_slot_create(r: *mut expr::F2AsSlotCreate);

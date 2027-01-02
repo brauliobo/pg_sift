@@ -1,4 +1,4 @@
-170857
+170929
 +2	bug fix: free the lists of a failed combined publication, and keep the commit flag of a manifest batch in the batch
 +12	align preagg stored read cost with PG cost units
 +1	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -47,3 +47,4 @@
 +3	lint: fix CI red lint gates (conflict-markers, limits, locks, capacity, hygiene, dedup, const-dup, exit-borrow, null-ref, ffi-safety, c-raises, pg-own, portable, selftest)
 +1446	storage: buf_page_pg: port and delete postgres/buf/page/pin.c
 +1	scope-cube, pg-base, storage: fix f2granule fuzz UB on empty leaf slice and missing Rust/C exports
++78	postgres: exec/scan: port column.c to Rust and delete C file

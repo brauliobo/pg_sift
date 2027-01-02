@@ -39,16 +39,10 @@ sift_pg_base::pg_status! {
     pub fn sift_pg_f2store_agg_preagg_try_part(p_0: *mut c_void, p_1: *mut c_void, p_2: *mut c_void, b_0: *mut bool);
     pub fn sift_pg_f2store_ntids(p_0: *mut c_void, p_1: *mut c_void, p_2: *mut *const sift_abi::handles::SiftTidBridge, u_0: *mut u64, b_0: *mut bool);
     pub fn sift_pg_f2store_agg_derive_batch(p_0: *mut c_void, p_1: *mut c_void, p_2: *mut c_void, p_3: *mut *mut sift_abi::handles::SiftVec, s_1: i32);
-    #[link_name = "sift_pg_f2scan_agg_vet_end"]
-    pub fn sift_pg_f2store_agg_vet_end(p_0: *mut c_void);
     pub fn sift_pg_f2store_agg_group_update(p_0: *mut c_void, p_1: *mut c_void, p_2: *mut *mut sift_abi::handles::SiftVec, p_3: *mut *mut sift_abi::handles::SiftVec);
     pub fn sift_pg_f2store_agg_pipe_run(p_0: *mut c_void, p_1: *mut *mut sift_abi::handles::SiftVec, p_2: *mut c_void);
     pub fn sift_pg_f2store_sift_agg_batch_fn(p_0: *mut c_void, p_1: *mut c_void, p_2: *mut c_void, p_3: *mut *mut sift_abi::handles::SiftVec, p_4: *mut *mut sift_abi::handles::SiftVec);
-    #[link_name = "sift_pg_f2scan_agg_star_scan_end"]
-    pub fn sift_pg_f2store_agg_star_scan_end(p_0: *mut c_void, p_1: *mut c_void);
     pub fn sift_pg_f2store_agg_test_wait();
-    #[link_name = "sift_pg_f2scan_agg_preagg_attach"]
-    pub fn sift_pg_f2store_agg_preagg_attach(p_0: *mut c_void, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::HostRel);
     pub fn sift_pg_f2store_agg_preagg_set_group(p_0: *mut c_void, p_1: *mut c_void);
     pub fn sift_pg_f2store_agg_par_end(p_0: *mut c_void);
     pub fn sift_pg_f2store_agg_pinrun_end(p_0: *mut c_void);

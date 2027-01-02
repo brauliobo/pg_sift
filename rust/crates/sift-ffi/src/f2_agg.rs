@@ -33,6 +33,37 @@ static TABLE: F2AggHost = F2AggHost {
     },
     sift_xid_cache_init: sift_pg_runtime::crt::xid_cache::sift_xid_cache_init,
     zone_cover: sift_pg_runtime::root::zoneoff::zone_cover,
+    sift_col_amcanreturn: sift_pg_f1::amscan::pg_scan_itup::sift_col_amcanreturn,
+    sift_tier_pf_enqueue: |pf, raw, n| unsafe {
+        sift_pg_f2_storage_maint::storage::tier::prefetch::sift_tier_pf_enqueue(
+            pf.cast::<sift_pg_f2_storage_maint::storage::tier::prefetch::RustTierPrefetch>().as_mut(),
+            sift_pg_base::pg::borrow::PgRef::from_raw(raw.cast()),
+            n,
+        )
+    },
+    sift_tier_pf_advance: |pf, off| unsafe {
+        sift_pg_f2_storage_maint::storage::tier::prefetch::sift_tier_pf_advance(
+            pf.cast::<sift_pg_f2_storage_maint::storage::tier::prefetch::RustTierPrefetch>().as_mut(),
+            off,
+        )
+    },
+    sift_tier_pf_close: |pf| unsafe {
+        sift_pg_f2_storage_maint::storage::tier::prefetch::sift_tier_pf_close(pf.cast())
+    },
+    sift_f2_scope_member_router: |rel, snap, preds, n, cx| unsafe {
+        crate::f2::scope::store::route_rt::sift_f2_scope_member_router(
+            rel.as_ref(),
+            snap.as_ref(),
+            preds.cast::<sift_pg_f2_storage::storage::abi::base::CColPred>().as_ref(),
+            n,
+            cx.as_ref(),
+        )
+        .cast()
+    },
+    sift_derived_list_mvcc_ok: |dlp, snap| unsafe {
+        crate::f2::preagg::lookup::orch::sift_derived_list_mvcc_ok(&*dlp.cast(), &*snap)
+    },
+    sift_derived_list_unlock: |dlp| unsafe { crate::f2::preagg::lookup::orch::sift_derived_list_unlock(&*dlp.cast()) },
 };
 pub fn register() {
     register_host(&TABLE);

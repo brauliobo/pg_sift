@@ -292,10 +292,10 @@ pub(crate) fn scan_run<'a>(
             sr.preagg = preagg.cast::<sift_abi::handles::SiftAggPreagg>().as_ref();
         }
         pg_try(|eb| {
-            leaf::preaggregate::agg_preagg_attach(
+            crate::leaf::pg_req::scan::sift_pg_f2scan_agg_preagg_attach(
                 sr.preagg.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast(),
-                heap.as_ptr(),
-                index.as_ptr(),
+                heap,
+                index,
                 eb,
             )
         })?;
@@ -377,9 +377,9 @@ pub(crate) fn scan_run<'a>(
         }
         if sr.pipe.is_some() {
             pg_try(|eb| {
-                leaf::preaggregate::agg_star_scan_end(
-                    star,
-                    sr.pipe.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr).cast::<core::ffi::c_void>(),
+                crate::leaf::pg_req::scan::sift_pg_f2scan_agg_star_scan_end(
+                    star.cast(),
+                    sr.pipe.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr).cast(),
                     eb,
                 )
             })?;
@@ -388,7 +388,7 @@ pub(crate) fn scan_run<'a>(
             colstat_end_impl(stat)?;
         }
         sr.vis.close()?;
-        pg_try(|eb| leaf::preaggregate::agg_vet_end(ptr::addr_of_mut!(sr.vet).cast(), eb))?;
+        pg_try(|eb| crate::leaf::pg_req::scan::sift_pg_f2scan_agg_vet_end(ptr::addr_of_mut!(sr.vet).cast(), eb))?;
         pg_try(|eb| {
             leaf::preaggregate::agg_preagg_finish(
                 crate::common::host_arg(sr.spec),

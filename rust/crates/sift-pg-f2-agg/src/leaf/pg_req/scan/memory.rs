@@ -7,9 +7,6 @@ use sift_pg_base::pg_try_status_fns;
 
 sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_f2scan_memory_context_mem_allocated(p_0: *mut *mut sift_abi::HostMemCtx, u64_0: *mut u64);
-    pub(crate) fn sift_pg_f2scan_col_amcanreturn(p_0: *mut sift_abi::HostRel, b_0: *mut bool, i32_1: i32);
-    pub(crate) fn sift_pg_f2scan_rel_must_exist(u32_0: *mut u32);
-    pub(crate) fn sift_pg_f2scan_f2_view_part_open(p_0: *mut sift_abi::HostRel, p_1: *mut sift_pg_base::abi::CSiftPartDesc, p_2: *mut sift_abi::handles::SiftF2Store, p_3: *mut *mut sift_abi::handles::SiftPart, b_0: bool, u32_0: u32);
 }
 
 #[repr(C)]
@@ -212,6 +209,25 @@ pg_try_status_fns! {
             pin.ext_holds += 1;
         }
     };
+    pub(crate) sift_pg_f2scan_col_amcanreturn(p_0: *mut sift_abi::HostRel, b_0: *mut bool, i32_1: i32) => {
+        *b_0 = (crate::host().sift_col_amcanreturn)(&*p_0, i32_1);
+    };
+    pub(crate) sift_pg_f2scan_f2_view_part_open(p_0: *mut sift_abi::HostRel, p_1: *mut sift_pg_base::abi::CSiftPartDesc, p_2: *mut sift_abi::handles::SiftF2Store, p_3: *mut *mut sift_abi::handles::SiftPart, b_0: bool, u32_0: u32) => {
+        *p_3 = if b_0 && ((*p_1).ext_flags & sift_abi::format::SIFT_PART_EXT_SLAB) != 0 {
+            sift_pg_f2_storage::storage::root::scan::slab_view::sift_f2_slab_part(
+                p_0.as_ref(),
+                p_2.cast::<sift_pg_table::types::CSiftF2Store>().as_ref(),
+                p_1.cast::<sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc>().as_ref(),
+                u32_0,
+            ).cast()
+        } else {
+            sift_pg_f2_storage::storage::part::base::api::sift_part_open_desc(p_0, p_1.cast(), u32_0).cast()
+        };
+    };
+}
+#[inline]
+pub(crate) unsafe fn sift_pg_f2scan_rel_must_exist(u32_0: *mut u32, err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { sift_pg_col::pg_prim::sift_cpg_rel_must_exist(*u32_0, &mut *u32_0, &mut *err) }
 }
 
 #[inline]

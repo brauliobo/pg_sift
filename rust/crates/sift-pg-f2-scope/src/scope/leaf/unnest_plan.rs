@@ -322,8 +322,12 @@ pub(crate) fn u_pg_un_emit_op(
     sift_pg_base::guard::call_host(|err| {
         match op {
             0 => scan::EmitPairs::new(mut_raw(em), opt_slice_raw(fact), opt_slice_raw(elems), m).call(err),
-            1 => leaf::preaggregate::EmitPgPairs::new(mut_raw(em), k).call(err),
-            3 => leaf::preaggregate::EmitArithmeticPairs::new(mut_raw(em), m, k).call(err),
+            1 => sift_pg_base::pg::pg_try_eb(err, || unsafe {
+                sift_pg_agg_plan::plan::unnest::pairs_emit::sift_un_emit_pg_pairs(mut_raw(em), k)
+            }),
+            3 => sift_pg_base::pg::pg_try_eb(err, || unsafe {
+                sift_pg_agg_plan::plan::unnest::pairs_emit::sift_un_emit_arith_pairs(mut_raw(em), k, m)
+            }),
             _ => leaf::preaggregate::UnEmitDerivePairs::new(m, mut_raw(em)).call(err),
         }
     })

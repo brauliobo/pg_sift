@@ -1,1 +1,1 @@
-agg/preagg/unmaintained_delta_unlocks	postgres/exec/scan/column.c:sift_pg_f2scan_col_delta_patches_all
+agg/preagg/unmaintained_delta_unlocks	postgres/exec/scan/delta.c:sift_pg_f2scan_preagg_record_unit

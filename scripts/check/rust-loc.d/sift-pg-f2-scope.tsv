@@ -1,4 +1,4 @@
-32443
+32447
 +614	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +19	bug fix: a parallel fold ends when a worker panics
 +23	empty-month LEFT JOIN emission in list-cube exec
@@ -9,3 +9,4 @@
 +1	bug fix: pending scope cube buffers outlive the period that first filled them
 +15	bug fix: windows cutting months merged cubes of different shapes
 +3	guard heap_row_kept when fetch returns false
++4	postgres: exec/scan: port column.c to Rust and delete C file

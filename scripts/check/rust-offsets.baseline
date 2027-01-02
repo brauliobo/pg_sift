@@ -71,7 +71,7 @@
 1	postgres/exec/agg/pipe.c	VexprExtReq	7dd31e5046af	C mirror
 1	postgres/exec/agg/proj.c	F2sVarFind	bb34df5d4b54	C mirror
 1	postgres/exec/agg/topn.c	CTwoDisjointCell	310b9ca93317	C mirror
-1	postgres/exec/scan/column.c	PreparedScan	d25183a26384	C mirror
+1	postgres/exec/scan/delta.c	PreparedScan	d25183a26384	C mirror
 1	postgres/exec/scan/delta.c	CStoreAttrPackInfo	16c4928c9556	C mirror
 1	postgres/exec/sort/bsort.c	BsFirstKey	000ba49549ab	C mirror
 1	postgres/exec/sort/bsort.c	CFuseCtx	bf8204d92e54	C mirror

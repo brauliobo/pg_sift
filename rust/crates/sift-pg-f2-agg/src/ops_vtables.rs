@@ -12,6 +12,10 @@ unsafe extern "C" {
     fn st_proj_options(opts: u64, validate: bool) -> *mut c_void;
 }
 
+pub fn register_scope_plan_methods() {
+    unsafe { sift_pg_sys::pg::RegisterCustomScanMethods((&raw const sift_agg_scope_plan_methods).cast()) };
+}
+
 #[repr(C)]
 #[derive(Debug)]
 pub struct F2OrderOpsC {

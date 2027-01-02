@@ -230,7 +230,7 @@ pub(crate) fn release(sr: &mut CAggScan<'_>) -> Result<(), SiftError> {
                 leaf::custom_scan::index_endscan(sr.scan.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast(), eb)
             })?;
             sr.vis.close()?;
-            pg_try(|eb| leaf::preaggregate::agg_vet_end(ptr::addr_of_mut!(sr.vet).cast(), eb))?;
+            pg_try(|eb| crate::leaf::pg_req::scan::sift_pg_f2scan_agg_vet_end(ptr::addr_of_mut!(sr.vet).cast(), eb))?;
         }
         scan_end_impl(sr)
     }

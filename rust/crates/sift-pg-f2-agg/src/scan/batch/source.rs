@@ -219,8 +219,9 @@ unsafe extern "C" fn src_close_cb(base: *mut CSiftAggSource) {
             result = result
                 .and(pg_try(|eb| leaf::custom_scan::ExecDropSingleTupleTableSlot::new((*s).fslot.cast()).call(eb)));
             if !(*s).vet.is_null() {
-                result = result
-                    .and(pg_try(|eb| leaf::preaggregate::agg_vet_end(ptr::addr_of_mut!((*(*s).vet).vet).cast(), eb)));
+                result = result.and(pg_try(|eb| {
+                    crate::leaf::pg_req::scan::sift_pg_f2scan_agg_vet_end(ptr::addr_of_mut!((*(*s).vet).vet).cast(), eb)
+                }));
             }
             (*s).open = [None, None];
             result.and(call_eb(|eb| crate::leaf::pg_context::sift_f2as_pg_mcxt_delete((*s).cx, eb)))

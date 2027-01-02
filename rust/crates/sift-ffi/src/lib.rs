@@ -85,6 +85,14 @@ static RUNTIME_HOST: sys::RuntimeHost = sys::RuntimeHost {
     init: sift_rs_init,
     install_exec: crate::agg::exec_bind::sift_rs_agg_exec_install,
     install_projection_scan: crate::f2::agg::proj::sort_open::plan::install,
+    install_f2_agg_format: || {
+        sift_pg_runtime::crt::host::store::sift_store_ops_register(unsafe {
+            (&raw const crate::f2::agg::ops_vtables::sift_f2_store_ops)
+                .cast::<sift_pg_runtime::csys::store::CStoreOps>()
+                .as_ref()
+        });
+        crate::f2::agg::ops_vtables::register_scope_plan_methods();
+    },
 };
 
 #[cfg(feature = "host-pg")]

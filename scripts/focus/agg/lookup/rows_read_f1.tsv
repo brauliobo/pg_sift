@@ -1,1 +1,1 @@
-agg/lookup/rows_read_f1	
+agg/lookup/rows_read_f1	postgres/exec/scan/delta.c:sift_pg_f2scan_preagg_record_unit

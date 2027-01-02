@@ -19,13 +19,14 @@ pub struct CSiftDeltaReader {
 const _: () = assert!(size_of::<CSiftDeltaReader>() == 24);
 /// C-ABI mirror of `SiftDeltaPart` (`src/col/granule/filter.h`, 48 bytes).
 #[repr(C)]
-struct CSiftDeltaPart {
-    rel: *mut sift_abi::HostRel,
-    entry: *const CSiftPartitionEntry,
-    tail: *const CSiftPartTailView,
-    version: u64,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    xc: *mut c_void,
+#[derive(Debug)]
+pub struct CSiftDeltaPart {
+    pub rel: *mut sift_abi::HostRel,
+    pub entry: *const CSiftPartitionEntry,
+    pub tail: *const CSiftPartTailView,
+    pub version: u64,
+    pub part: *const sift_pg_col::host::types::CSiftPart,
+    pub xc: *mut c_void,
 }
 const _: () = assert!(size_of::<CSiftDeltaPart>() == 48);
 pub use sift_pg_table::types::CSiftColDeltaGranMap;

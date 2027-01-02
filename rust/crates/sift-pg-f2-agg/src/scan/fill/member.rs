@@ -133,7 +133,7 @@ pub(crate) fn member_new_impl(s: &CAggScan<'_>, c: &CSiftAggCol) -> Result<NonNu
 crate::scan::pg_safe_fns! {
     pub(crate) member_end_impl(s: &mut CAggScan<'_>) -> Result<(), SiftError> => {
         if !s.reread.heap.is_null() {
-            call_eb(|eb| leaf::preaggregate::agg_vet_end((&raw mut s.reread).cast(), eb))?;
+            call_eb(|eb| crate::leaf::pg_req::scan::sift_pg_f2scan_agg_vet_end((&raw mut s.reread).cast(), eb))?;
         }
         Ok(())
     };

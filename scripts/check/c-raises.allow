@@ -277,7 +277,6 @@ sift_explain_group_stats
 sift_explain_member
 sift_explain_sources
 sift_f1_maint_vac_trunc
-sift_f2_agg_format_init
 sift_f2_invalidator_register
 sift_f2_pg_epq_arm_xact
 sift_f2_pg_maint_step_budget_spent

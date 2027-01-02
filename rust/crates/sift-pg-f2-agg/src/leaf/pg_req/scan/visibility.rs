@@ -4,13 +4,14 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::mcxt_current;
 use sift_pg_base::pg_try_status_fns;
 
-sift_pg_base::pg_status! {
-    pub(crate) fn sift_pg_f2scan_cdi_snapshot_map(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftPartitionEntry, p_2: *mut sift_abi::handles::SiftPartTailView, p_3: *mut sift_abi::handles::SiftPart, p_4: *mut sift_abi::handles::SiftXidCache, p_5: *mut *mut sift_abi::handles::SiftColDeltaPartMap, u64_0: u64);
-    pub(crate) fn sift_pg_f2scan_tier_pf_enqueue(p_0: *mut sift_abi::handles::SiftTierPrefetch, p_1: *mut sift_abi::handles::SiftTierRawRange, i32_1: i32);
-    pub(crate) fn sift_pg_f2scan_tier_pf_advance(p_0: *mut sift_abi::handles::SiftTierPrefetch, u64_0: u64);
-    pub(crate) fn sift_pg_f2scan_tier_pf_close(p_0: *mut sift_abi::handles::SiftTierPrefetch);
-    pub(crate) fn sift_pg_f2scan_agg_vet_begin(p_0: *mut sift_abi::handles::SiftAggVet, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::HostSnap, p_3: *mut sift_abi::handles::SiftAggScanStats);
-    pub(crate) fn sift_pg_f2scan_agg_vet_fetch(p_0: *mut sift_abi::handles::SiftAggVet, b_0: *mut bool, u64_0: u64);
+unsafe extern "C" {
+    fn sift_agg_vet_begin(
+        v: *mut sift_abi::handles::SiftAggVet,
+        heap: *mut sift_abi::HostRel,
+        snap: *mut sift_abi::HostSnap,
+        stats: *mut sift_abi::handles::SiftAggScanStats,
+    );
+    fn sift_agg_vet_fetch(v: *mut sift_abi::handles::SiftAggVet, addr: u64) -> bool;
 }
 
 pg_try_status_fns! {
@@ -136,6 +137,29 @@ pg_try_status_fns! {
         *i32_3 = ck.nrows;
         sift_pg_f2_storage::storage::granule::dec::exports::sift_chunk_close(&mut ck);
     };
+    pub(crate) sift_pg_f2scan_cdi_snapshot_map(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftPartitionEntry, p_2: *mut sift_abi::handles::SiftPartTailView, p_3: *mut sift_abi::handles::SiftPart, p_4: *mut sift_abi::handles::SiftXidCache, p_5: *mut *mut sift_abi::handles::SiftColDeltaPartMap, u64_0: u64) => {
+        let mut reader = sift_pg_f2_storage::storage::col_delta::delta_reader::CSiftDeltaReader {
+            snapshot: (*p_4.cast::<sift_pg_table::types::CXidCache>()).snap,
+            source: ptr::null_mut(),
+            position: 0,
+            _pad0: 0,
+        };
+        let part = sift_pg_f2_storage::storage::col_delta::delta_reader::CSiftDeltaPart {
+            rel: p_0,
+            entry: p_1.cast(),
+            tail: p_2.cast(),
+            version: u64_0,
+            part: p_3.cast(),
+            xc: p_4.cast(),
+        };
+        (sift_pg_f2_storage::storage::col_delta::delta_reader::sift_f2_delta_ops.open)(&mut reader, (&raw const part).cast());
+        *p_5 = reader.source.cast();
+    };
+    pub(crate) sift_pg_f2scan_tier_pf_enqueue(p_0: *mut sift_abi::handles::SiftTierPrefetch, p_1: *mut sift_abi::handles::SiftTierRawRange, i32_1: i32) => (crate::host().sift_tier_pf_enqueue)(p_0, p_1, i32_1);
+    pub(crate) sift_pg_f2scan_tier_pf_advance(p_0: *mut sift_abi::handles::SiftTierPrefetch, u64_0: u64) => (crate::host().sift_tier_pf_advance)(p_0, u64_0);
+    pub(crate) sift_pg_f2scan_tier_pf_close(p_0: *mut sift_abi::handles::SiftTierPrefetch) => (crate::host().sift_tier_pf_close)(p_0);
+    pub(crate) sift_pg_f2scan_agg_vet_begin(p_0: *mut sift_abi::handles::SiftAggVet, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::HostSnap, p_3: *mut sift_abi::handles::SiftAggScanStats) => sift_agg_vet_begin(p_0, p_1, p_2, p_3);
+    pub(crate) sift_pg_f2scan_agg_vet_fetch(p_0: *mut sift_abi::handles::SiftAggVet, b_0: *mut bool, u64_0: u64) => *b_0 = sift_agg_vet_fetch(p_0, u64_0);
 }
 
 #[inline]

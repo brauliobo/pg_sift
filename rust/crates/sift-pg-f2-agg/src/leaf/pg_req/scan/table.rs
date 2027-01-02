@@ -5,11 +5,21 @@ use sift_pg_base::pg_try_status_fns;
 use sift_abi::{SiftErrBuf, SiftStatus};
 sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_f2scan_preagg_record_unit(p_0: *mut sift_abi::handles::SiftPreaggStored, p_1: *mut sift_pg_base::abi::CSiftPartDesc, i32_1: *mut i32);
-    pub(crate) fn sift_pg_f2scan_f2_scope_member_router(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::HostSnap, p_2: *mut sift_abi::handles::SiftColPred, p_3: *mut sift_abi::HostMemCtx, p_4: *mut *mut sift_abi::handles::SiftScopeRouter, i32_1: i32);
-    pub(crate) fn sift_pg_f2scan_f2_unnest_open(p_0: *mut sift_abi::handles::UnRun, p_1: *mut sift_abi::handles::SiftAggSpec, p_2: *mut sift_abi::handles::SiftAggGroup, p_3: *mut sift_abi::HostRel, p_4: *mut sift_abi::HostRel, p_5: *mut sift_pg_sys::pg::ScanKeyData, p_6: *mut sift_abi::HostSnap, p_7: *mut sift_abi::handles::SiftAggScanStats, p_8: *mut sift_abi::handles::SiftAggStarRun, i32_1: i32);
-    pub(crate) fn sift_pg_f2scan_f2_unnest_batch(p_0: *mut sift_abi::handles::UnRun, p_1: *mut sift_abi::handles::SiftF2ExtBatch);
-    pub(crate) fn sift_pg_f2scan_derived_list_mvcc_ok(p_0: *mut sift_abi::handles::SiftDerivedListPart, p_1: *mut sift_abi::HostSnap, b_0: *mut bool);
-    pub(crate) fn sift_pg_f2scan_derived_list_unlock(p_0: *mut sift_abi::handles::SiftDerivedListPart);
+}
+unsafe extern "C" {
+    fn sift_f2_unnest_open(
+        u: *mut sift_abi::handles::UnRun,
+        sp: *mut sift_abi::handles::SiftAggSpec,
+        g: *mut sift_abi::handles::SiftAggGroup,
+        h: *mut sift_abi::HostRel,
+        i: *mut sift_abi::HostRel,
+        k: *mut sift_pg_sys::pg::ScanKeyData,
+        nk: core::ffi::c_int,
+        sn: *mut sift_abi::HostSnap,
+        st: *mut sift_abi::handles::SiftAggScanStats,
+        star: *mut sift_abi::handles::SiftAggStarRun,
+    );
+    fn sift_f2_unnest_batch(u: *mut sift_abi::handles::UnRun, b: *mut sift_abi::handles::SiftF2ExtBatch);
 }
 
 #[repr(C)]
@@ -84,5 +94,20 @@ pg_try_status_fns! {
     pub(crate) sift_pg_f2scan_agg_fuse_dispatch(p_0: *mut sift_abi::handles::SiftAggFuseCohort, p_1: *mut c_void, p_2: *mut u64, u32_0: u32) => {
         let ops = CAggFuseOps { arm_mask: super::super::f2as_arms_mask_cb, consume: super::super::f2as_arms_consume_cb };
         let _ = sift_pg_agg_plan::plan::fuse::scope::sift_agg_fuse_dispatch(&mut *p_0.cast(), (&raw const ops).cast(), p_1.cast(), p_2, u32_0 as u16);
+    };
+    pub(crate) sift_pg_f2scan_f2_scope_member_router(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::HostSnap, p_2: *mut sift_abi::handles::SiftColPred, p_3: *mut sift_abi::HostMemCtx, p_4: *mut *mut sift_abi::handles::SiftScopeRouter, i32_1: i32) => {
+        *p_4 = (crate::host().sift_f2_scope_member_router)(p_0, p_1, p_2, i32_1, p_3).cast_mut();
+    };
+    pub(crate) sift_pg_f2scan_f2_unnest_open(p_0: *mut sift_abi::handles::UnRun, p_1: *mut sift_abi::handles::SiftAggSpec, p_2: *mut sift_abi::handles::SiftAggGroup, p_3: *mut sift_abi::HostRel, p_4: *mut sift_abi::HostRel, p_5: *mut sift_pg_sys::pg::ScanKeyData, p_6: *mut sift_abi::HostSnap, p_7: *mut sift_abi::handles::SiftAggScanStats, p_8: *mut sift_abi::handles::SiftAggStarRun, i32_1: i32) => {
+        sift_f2_unnest_open(p_0, p_1, p_2, p_3, p_4, p_5, i32_1, p_6, p_7, p_8);
+    };
+    pub(crate) sift_pg_f2scan_f2_unnest_batch(p_0: *mut sift_abi::handles::UnRun, p_1: *mut sift_abi::handles::SiftF2ExtBatch) => {
+        sift_f2_unnest_batch(p_0, p_1);
+    };
+    pub(crate) sift_pg_f2scan_derived_list_mvcc_ok(p_0: *mut sift_abi::handles::SiftDerivedListPart, p_1: *mut sift_abi::HostSnap, b_0: *mut bool) => {
+        *b_0 = (crate::host().sift_derived_list_mvcc_ok)(p_0, p_1);
+    };
+    pub(crate) sift_pg_f2scan_derived_list_unlock(p_0: *mut sift_abi::handles::SiftDerivedListPart) => {
+        (crate::host().sift_derived_list_unlock)(p_0);
     };
 }

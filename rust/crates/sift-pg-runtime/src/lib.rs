@@ -21,6 +21,7 @@ pub struct RuntimeHost {
     pub init: unsafe extern "C" fn(*const SiftRsCpu, *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
     pub install_exec: extern "C" fn(),
     pub install_projection_scan: fn() -> Result<(), sift_pg_base::pg::PgError>,
+    pub install_f2_agg_format: fn(),
 }
 pub use sift_pg_core::sys::common;
 #[cfg(feature = "host-pg")]
