@@ -69,10 +69,7 @@ impl FilterKey {
     /// The value and whether it is null. While planning there is no `context`, and a parameter counts as any
     /// value of its type.
     ///
-    /// # Safety
-    /// The value and the context must be live.
-    unsafe fn evaluate(&self, context: *mut ExprContext) -> Result<(Datum, bool), SiftError> {
-        // SAFETY: the caller upholds it, and the guard catches an error.
+    fn evaluate(&self, context: Option<&mut ExprContext>) -> Result<(Datum, bool), SiftError> {
         unsafe {
             if self.value.is_null() {
                 return Ok(((self.flags == 0).into(), false));
@@ -80,24 +77,20 @@ impl FilterKey {
             if pg::IsA::<Const>(self.value.cast()) {
                 return Ok(((*self.value.cast::<Const>()).constvalue, false));
             }
-            if context.is_null() {
+            let Some(context) = context else {
                 return Ok((Self::placeholder(guard(|| pg::exprType(self.value))?)?, false));
-            }
+            };
             Ok(guard(|| {
                 let mut is_null = false;
                 let state = pg::ExecInitExpr(self.value.cast(), ptr::null_mut());
-                (pg::ExecEvalExprSwitchContext(state, context, &mut is_null), is_null)
+                (pg::ExecEvalExprSwitchContext(state, ptr::from_mut(context), &mut is_null), is_null)
             })?)
         }
     }
 
     /// The scan key and whether its value is null.
-    ///
-    /// # Safety
-    /// As for the value and `context` of [`evaluate`](Self::evaluate).
-    pub(crate) unsafe fn scan_key(&self, context: *mut ExprContext) -> Result<(ScanKeyData, bool), SiftError> {
-        // SAFETY: the caller upholds it.
-        let (value, is_null) = unsafe { self.evaluate(context)? };
+    pub(crate) fn scan_key(&self, context: Option<&mut ExprContext>) -> Result<(ScanKeyData, bool), SiftError> {
+        let (value, is_null) = self.evaluate(context)?;
         let mut key = ScanKeyData::new_zeroed();
         // SAFETY: the guard catches an error of the function lookup.
         guard(|| unsafe {
@@ -130,14 +123,10 @@ impl SortSpec {
     }
 
     /// The scan keys, and whether one of them compares with null, so that no row passes.
-    ///
-    /// # Safety
-    /// As [`FilterKey::scan_key`].
-    pub(crate) unsafe fn scan_keys(&self, context: *mut ExprContext) -> Result<(Vec<ScanKeyData>, bool), SiftError> {
+    pub(crate) fn scan_keys(&self, mut context: Option<&mut ExprContext>) -> Result<(Vec<ScanKeyData>, bool), SiftError> {
         let mut never = false;
         let keys = self.keys.iter().map(|key| {
-            // SAFETY: the caller upholds it.
-            let (key, is_null) = unsafe { key.scan_key(context)? };
+            let (key, is_null) = key.scan_key(context.as_deref_mut())?;
             never |= is_null;
             Ok::<_, SiftError>(key)
         });
@@ -145,14 +134,13 @@ impl SortSpec {
     }
 
     /// How many rows the query reads at most, or -1 when that is unknown.
-    ///
-    /// # Safety
-    /// The context must be live.
-    pub(crate) unsafe fn row_limit(&self, context: *mut ExprContext) -> Result<i32, PgError> {
-        // SAFETY: the caller upholds it, and the plan keeps the expressions.
+    pub(crate) fn row_limit(&self, context: Option<&mut ExprContext>) -> Result<i32, PgError> {
+        let Some(context) = context else {
+            return Ok(-1);
+        };
         unsafe {
-            Ok(match row_count(self.limit, context)? {
-                Some(rows) => limit_rows(rows, row_count(self.offset, context)?.unwrap_or(0)),
+            Ok(match row_count(self.limit.as_mut(), context)? {
+                Some(rows) => limit_rows(rows, row_count(self.offset.as_mut(), context)?.unwrap_or(0)),
                 None => -1,
             })
         }
@@ -233,18 +221,14 @@ impl SortSpec {
 }
 
 /// The value of a `LIMIT` or `OFFSET`, or nothing when it is absent or null.
-///
-/// # Safety
-/// The expression and the context must be live.
-unsafe fn row_count(count: *mut Node, context: *mut ExprContext) -> Result<Option<i64>, PgError> {
-    if count.is_null() {
+fn row_count(count: Option<&mut Node>, context: &mut ExprContext) -> Result<Option<i64>, PgError> {
+    let Some(count) = count else {
         return Ok(None);
-    }
-    // SAFETY: the caller upholds it, and the guard catches an error.
+    };
     guard(|| unsafe {
         let mut is_null = false;
-        let state = pg::ExecInitExpr(count.cast(), ptr::null_mut());
-        let value = pg::ExecEvalExprSwitchContext(state, context, &mut is_null);
+        let state = pg::ExecInitExpr(ptr::from_mut(count).cast(), ptr::null_mut());
+        let value = pg::ExecEvalExprSwitchContext(state, ptr::from_mut(context), &mut is_null);
         (!is_null).then_some(value as i64)
     })
 }

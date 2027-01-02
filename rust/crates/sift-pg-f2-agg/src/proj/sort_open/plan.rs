@@ -22,7 +22,7 @@ use crate::proj::ctx_key::{sift_agg_proj_query_pred, sift_r3_rs_proj_preds_of_ke
 use crate::proj::node;
 use crate::proj::sort_ios::sift_r3_rs_sort_bound_fixed;
 use core::cell::Cell;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::{BYTEAOID, NUMERICOID};
@@ -78,11 +78,11 @@ pub(crate) struct CPgSortShape {
     pub relid: c_int,
 }
 #[inline]
-pub(super) unsafe fn store_fields(
-    store: *const sift_pg_table::types::CSiftF2Store,
+pub(super) fn store_fields(
+    store: &sift_pg_table::types::CSiftF2Store,
 ) -> (c_int, *const c_int, bool, *const sift_pg_table::col::api::SiftColSchema) {
     unsafe {
-        let p = store.cast::<u8>();
+        let p = ptr::from_ref(store).cast::<u8>();
         let schema = *p.add(136).cast::<*const sift_pg_table::col::api::SiftColSchema>();
         let natts = *p.add(184).cast::<c_int>();
         let att_first = *p.add(192).cast::<*const c_int>();
@@ -91,18 +91,19 @@ pub(super) unsafe fn store_fields(
     }
 }
 #[inline]
-unsafe fn refuse_proj_cand(
+fn refuse_proj_cand(
     cand: &CSiftRefusalCandidate,
     why: u32,
-    relname: *const c_char,
+    relname: Option<&core::ffi::CStr>,
     is_shape: bool,
 ) -> Result<(), SiftError> {
+    let relname = relname.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut());
     pg_try(|eb| unsafe {
         leaf::preaggregate::agg_arm_candidate_refused(
             core::ptr::without_provenance_mut(1usize),
             crate::common::host_arg(ptr::from_ref(cand)),
             core::ptr::with_exposed_provenance_mut(why as usize),
-            relname.cast_mut(),
+            relname,
             if is_shape { 1.0 } else { 0.0 },
             eb,
         )
@@ -113,13 +114,10 @@ const fn new_refusal_cand(indexoid: u32, amoid: u32) -> CSiftRefusalCandidate {
     CSiftRefusalCandidate { indexoid, amoid, cube_ordinal: -1, _pad0: 0, coverage: -1.0, linked_ratio: -1.0 }
 }
 /// The question that the scan asks the projection.
-///
-/// # Safety
-/// `store` must be open, and `preds` hold one entry for each filter key.
-pub(crate) unsafe fn build_sort_query(
+pub(crate) fn build_sort_query(
     spec: &SortSpec,
     limit: c_int,
-    store: *const sift_pg_table::types::CSiftF2Store,
+    store: &sift_pg_table::types::CSiftF2Store,
     preds: &[CSiftProjPred],
 ) -> CSiftAggProjQuery {
     let mut query: CSiftAggProjQuery = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -211,7 +209,7 @@ pub(super) struct SortPlanCtx<'p> {
 }
 impl SortPlanCtx<'_> {
     pub(super) fn store_att(&self, attno: i16) -> c_int {
-        let (natts, _, _, _) = unsafe { store_fields(self.store) };
+        let (natts, _, _, _) = store_fields(unsafe { &*self.store });
         let keys =
             if self.ix.is_null() { &[][..] } else { unsafe { opt_slice(self.ix_keys, self.ix_ncols.max(0) as usize) } };
         sort_plan_store_att(self.ix.is_null(), natts, keys, attno)
@@ -222,7 +220,7 @@ impl SortPlanCtx<'_> {
                 return Ok(false);
             };
             let att = self.store_att(ok.att);
-            let (_, att_first, headerless, _) = store_fields(self.store);
+            let (_, att_first, headerless, _) = store_fields(&*self.store);
             let leaf = if att > 0 { *att_first.add(att as usize) } else { -1 };
             let ord_ok = sift_derived_proj_orderable(ok.ty, ok.coll);
             if leaf < 0 || self.spec.order.len() == SAGG_P_MAX {
@@ -287,7 +285,7 @@ impl SortPlanCtx<'_> {
             if !self.compile_quals()? || (ulim && self.spec.keys.is_empty()) {
                 return Ok(false);
             }
-            let (keys, _) = self.spec.scan_keys(ptr::null_mut())?;
+            let (keys, _) = self.spec.scan_keys(None)?;
             let owner_td = rel_descr(&*self.owner.cast())?;
             let Some(preds) = sift_r3_rs_proj_preds_of_keys(
                 &*self.store,
@@ -301,6 +299,7 @@ impl SortPlanCtx<'_> {
                 return Ok(false);
             };
             self.spec.stored = self.compile_ios()?;
+            let preds = sift_pg_base::guard::opt_slice(preds, self.spec.keys.len());
             if self.spec.stored.is_some() && self.pick_projection(preds) {
                 return Ok(true);
             }
@@ -430,7 +429,12 @@ unsafe fn add_projection_paths(
                     let (oid, am, _, _, _) = pg_ix_info(&*ix.cast())?;
                     let cand = new_refusal_cand(oid, am);
                     let nm = pp_get_rel_name(oid)?;
-                    refuse_proj_cand(&cand, AGG_REFUSE_DERIVED_SHAPE, nm.cast(), true)?;
+                    refuse_proj_cand(
+                        &cand,
+                        AGG_REFUSE_DERIVED_SHAPE,
+                        (!nm.is_null()).then(|| core::ffi::CStr::from_ptr(nm.cast())),
+                        true,
+                    )?;
                 }
             }
             return Ok(());
@@ -513,13 +517,28 @@ unsafe fn add_projection_paths(
                     }
                     let dri = rel_info(ctx.derived.cast::<sift_abi::HostRel>().as_ref(), false)?;
                     if ctx.owner.is_null() {
-                        refuse_proj_cand(&cand, AGG_REFUSE_DETACHED, dri.relname, false)?;
+                        refuse_proj_cand(
+                            &cand,
+                            AGG_REFUSE_DETACHED,
+                            (!dri.relname.is_null()).then(|| core::ffi::CStr::from_ptr(dri.relname)),
+                            false,
+                        )?;
                     } else if ctx.owner != heap.cast() && ctx.ix.is_null() {
-                        refuse_proj_cand(&cand, AGG_REFUSE_PREDICATE, dri.relname, false)?;
+                        refuse_proj_cand(
+                            &cand,
+                            AGG_REFUSE_PREDICATE,
+                            (!dri.relname.is_null()).then(|| core::ffi::CStr::from_ptr(dri.relname)),
+                            false,
+                        )?;
                     } else if ctx.compile_on()? {
                         ctx.add_sort_path()?;
                     } else {
-                        refuse_proj_cand(&cand, AGG_REFUSE_DERIVED_SHAPE, dri.relname, true)?;
+                        refuse_proj_cand(
+                            &cand,
+                            AGG_REFUSE_DERIVED_SHAPE,
+                            (!dri.relname.is_null()).then(|| core::ffi::CStr::from_ptr(dri.relname)),
+                            true,
+                        )?;
                     }
                     Ok(())
                 })();

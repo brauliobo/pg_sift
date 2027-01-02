@@ -159,7 +159,7 @@ unsafe fn qual_key_of(ctx: &SortPlanCtx<'_>, ri: *mut c_void, att_first: *const 
 impl SortPlanCtx<'_> {
     pub(super) fn compile_quals(&mut self) -> Result<bool, SiftError> {
         unsafe {
-            let (_, att_first, _, _) = store_fields(self.store);
+            let (_, att_first, _, _) = store_fields(&*self.store);
             let owner_td = rel_descr(&*self.owner.cast())?;
             let mut residual: *mut c_void = ptr::null_mut();
             for ri in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(self.sh.baserestrictinfo.cast()) {
@@ -170,11 +170,11 @@ impl SortPlanCtx<'_> {
                     QualKey::Key(key) => {
                         let leaf = *att_first.add(key.att as usize) as usize;
                         if self.kept.is_empty() || self.kept[leaf] {
-                            let (scan_key, _) = key.scan_key(ptr::null_mut())?;
+                            let (scan_key, _) = key.scan_key(None)?;
                             accepted = sift_r3_rs_proj_pred_of_key(
                                 &*self.store,
-                                owner_td.cast(),
-                                (&raw const scan_key).cast(),
+                                owner_td.cast::<sift_abi::PgTupleDesc>().as_ref(),
+                                &scan_key,
                                 &mut CSiftProjPred::default(),
                                 &*sift_host_current_mcxt(),
                             )?;
@@ -226,7 +226,7 @@ impl SortPlanCtx<'_> {
         }
         unsafe {
             let (need, rid) = ps_collect_varattnos(self.root.as_ptr().cast(), self.rel)?;
-            let (_, att_first, _, schema) = store_fields(self.store);
+            let (_, att_first, _, schema) = store_fields(&*self.store);
             let cols = (*schema).cols_ptr();
             let mut stored = Vec::new();
             let mut ok = true;
@@ -266,14 +266,9 @@ impl SortPlanCtx<'_> {
             Ok((ok && columns <= self.sh.proj_max_cols as usize * 2).then_some(stored))
         }
     }
-    pub(super) unsafe fn pick_projection(&self, preds: *const CSiftProjPred) -> bool {
+    pub(super) fn pick_projection(&self, preds: &[CSiftProjPred]) -> bool {
         unsafe {
-            let query = build_sort_query(
-                &self.spec,
-                self.limit,
-                self.store,
-                sift_pg_base::guard::opt_slice(preds, (&self.spec).keys.len()),
-            );
+            let query = build_sort_query(&self.spec, self.limit, &*self.store, preds);
             if self.spec.stored_columns().iter().any(|column| !self.kept[column.leaf as usize]) {
                 return false;
             }

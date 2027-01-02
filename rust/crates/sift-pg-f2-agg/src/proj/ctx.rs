@@ -188,19 +188,19 @@ pub(crate) fn sift_r3_pg_proj_part_missing_err(name: &core::ffi::CStr, gen_val: 
     let n = name.to_string_lossy();
     SiftError::invariant(format!("projection \"{n}\" has no part {gen_val} its link names"))
 }
-pub(crate) unsafe fn sift_r3_pg_proj_key_meta(
+pub(crate) fn sift_r3_pg_proj_key_meta(
     store: &sift_pg_table::types::CSiftF2Store,
-    td: *const sift_abi::PgTupleDesc,
-    sk: *const sift_pg_sys::pg::ScanKeyData,
+    td: Option<&sift_abi::PgTupleDesc>,
+    scan_key: &sift_pg_sys::pg::ScanKeyData,
 ) -> Result<CKeyScanMeta, SiftError> {
+    let td = td.map_or(ptr::null_mut(), |t| ptr::from_ref(t).cast_mut());
     unsafe {
-        let scan_key = &*sk.cast::<sift_pg_sys::pg::ScanKeyData>();
         let flags = scan_key.sk_flags;
         let attno = scan_key.sk_attno;
         let strat = scan_key.sk_strategy;
         let sub = scan_key.sk_subtype;
         let coll = scan_key.sk_collation;
-        let ar = call_eb(|eb| f2_attr_info(td.cast_mut(), i32::from(attno) - 1, eb).1)?;
+        let ar = call_eb(|eb| f2_attr_info(td, i32::from(attno) - 1, eb).1)?;
         let att = ar.type_id;
         let arr = (flags & SK_SEARCHARRAY) != 0;
         let leaf = *store.att_first.add(attno as usize);
@@ -252,20 +252,21 @@ fn f2as_excl_bytes_val(kc: u32, d: u64) -> Result<CSiftProjConst, SiftError> {
         Ok(out)
     }
 }
-pub(crate) unsafe fn sift_r3_pg_proj_key_fill_vals(
-    sk: *const sift_pg_sys::pg::ScanKeyData,
+pub(crate) fn sift_r3_pg_proj_key_fill_vals(
+    sk: &sift_pg_sys::pg::ScanKeyData,
     kc: u32,
     scale: c_int,
     arg: u32,
     st_num: u16,
     is_array: bool,
     out_pred: &mut CSiftProjPred,
-    vals: *mut CSiftProjConst,
+    vals: &mut [CSiftProjConst],
     cx: &HostMemCtx,
 ) -> Result<bool, SiftError> {
+    let vals = vals.as_mut_ptr();
     unsafe {
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
-        let sk_arg: u64 = (*sk.cast::<sift_pg_sys::pg::ScanKeyData>()).sk_argument as u64;
+        let sk_arg: u64 = sk.sk_argument as u64;
         let res = (|| -> Result<bool, SiftError> {
             if is_array {
                 let mut el: *mut u64 = ptr::null_mut();

@@ -362,7 +362,8 @@ pub fn sift_agg_proj_am_explain(idx: &HostRel, es: &sift_abi::PgExplainState, mu
         });
     }
 }
-unsafe fn f2as_cov_proj_base(rel: &HostRel, req: *mut PgBitmapset) -> Result<*const c_char, SiftError> {
+fn f2as_cov_proj_base(rel: &HostRel, req: Option<&mut PgBitmapset>) -> Result<*const c_char, SiftError> {
+    let req = req.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
         let col_am = (*(crate::host().sift_catalog)()).col_am;
         let v2_major = sift_col_v2_ops.major;
@@ -461,7 +462,7 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
                     continue;
                 }
                 let sgl_ptr0 = pg_try_call(|| sift_pg_base::pg::externs::bms_make_singleton(vr.attribute))?;
-                if !f2as_cov_proj_base(rel, sgl_ptr0.cast())?.is_null()
+                if !f2as_cov_proj_base(rel, sgl_ptr0.cast::<PgBitmapset>().as_mut())?.is_null()
                     || get_rel_relam(table) == (*(crate::host().sift_catalog)()).tbl_am
                 {
                     let anr_p = call_eb(|eb| f2_cat_name(1, table, vr.attribute, ptr::null_mut(), eb))?;
@@ -476,7 +477,7 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
             return Ok(());
         }
         let is_tbl = get_rel_relam(table) == (*(crate::host().sift_catalog)()).tbl_am;
-        let base = if is_tbl { ptr::null() } else { f2as_cov_proj_base(rel, req)? };
+        let base = if is_tbl { ptr::null() } else { f2as_cov_proj_base(rel, req.as_mut())? };
         if !is_tbl && base.is_null() {
             return Ok(());
         }

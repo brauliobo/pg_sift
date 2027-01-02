@@ -138,7 +138,7 @@ pub extern "C" fn sift_f2_card_view_size(ncols: u32, nparts: u32, nsample: u32) 
         size_of::<*const CSiftCardZone>(),
     )
 }
-unsafe fn card_view_alloc(
+fn card_view_alloc(
     ncols: u32,
     nparts: u32,
     nsample: u32,
@@ -219,10 +219,10 @@ pub(super) enum SampleMode {
     Hydrate,
     Synopsis,
 }
-pub(super) unsafe fn choose_parts(
+pub(super) fn choose_parts(
     index: &HostRel,
     locator: CRelFileLocator,
-    store: *const sift_pg_table::types::CSiftF2Store,
+    store: Option<&sift_pg_table::types::CSiftF2Store>,
     plan: &crate::views::PlanView<'_>,
     out: &mut [CardPart; SIFT_AGG_CARD_PARTS],
     mode: SampleMode,
@@ -276,10 +276,10 @@ pub(super) unsafe fn choose_parts(
             let (ncols, ng) = part_hdr_dims(part.as_ref().hdr());
             p.ng = ng;
             p.dir = sift_r3_part_granule_dir(PartReader::borrow(index, p.part.cast())?)?.into_raw().cast();
-            if !store.is_null() {
+            if let Some(store) = store {
                 let mut a = leaf::preaggregate::F2StorePartPhys::new(
                     index.as_ptr(),
-                    crate::common::host_arg(store),
+                    crate::common::host_arg(ptr::from_ref(store)),
                     p.part.cast(),
                 );
                 sift_pg_base::pg::error::pg_try(|eb| a.call(eb))?;
@@ -344,7 +344,7 @@ fn build_view(
             let plan_view = crate::views::PlanView::from_ref(plan);
             let total_parts = plan_view.total_nparts() as u32;
             let (nchosen, read_rows, mut full_granules) =
-                choose_parts(index, meta.locator, meta.store, &plan_view, &mut chosen, mode)?;
+                choose_parts(index, meta.locator, meta.store.as_ref(), &plan_view, &mut chosen, mode)?;
             let (mut represented_rows, mut granules) = (0u64, 0u64);
             for (k, p) in chosen.iter_mut().take(nchosen).enumerate() {
                 let d = &p.d;
@@ -445,14 +445,7 @@ fn build_view(
                     phys: ch.phys,
                 };
             }
-            let nj = card_fold_mstats_joints_impl(
-                msrcs.as_ptr(),
-                nchosen as c_int,
-                ncols as c_int,
-                read_rows,
-                live,
-                &mut fv.joints,
-            );
+            let nj = card_fold_mstats_joints_impl(&msrcs[..nchosen], ncols as c_int, read_rows, live, &mut fv.joints);
             fv.view.n_joints = nj;
             fv.view.joints = if nj > 0 { fv.joints.as_ptr().cast() } else { ptr::null() };
             let rep_f = (represented_rows as f64).max(1.0);
@@ -460,15 +453,7 @@ fn build_view(
                 let cs = &mut *v_cols.add(c);
                 cs.col = c as u16;
                 cs.total_rows = live;
-                card_fill_col_stats_impl(
-                    cs,
-                    msrcs.as_ptr(),
-                    nchosen as c_int,
-                    c as c_int,
-                    read_rows,
-                    represented_rows,
-                    live,
-                );
+                card_fill_col_stats_impl(cs, &msrcs[..nchosen], c as c_int, read_rows, represented_rows, live);
                 cs.avg_dec_bytes_row = cs.avg_comp_bytes_row.max(8.0);
                 cs.unheld_rows = ((unh * f64::from(stride) * (live as f64) / rep_f) as u64).min(live);
             }
@@ -636,7 +621,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(relid: u32, is_table: bool) -> *c
                                 let fv = &mut *view.cast::<CF2CardView>();
                                 fv.has_shm_key = true;
                                 fv.shm_key = shm_key;
-                                card_shm_store_impl(rel, &shm_key, ptr::from_ref(fv).cast(), &sampled, nsampled)?;
+                                card_shm_store_impl(rel, &shm_key, fv, &sampled, nsampled)?;
                             }
                             sift_pg_sf_stat_op(2, SIFT_STAT_LEAF_BUILT, 1, 0);
                         }

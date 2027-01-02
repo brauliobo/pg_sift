@@ -208,7 +208,7 @@ pub(crate) fn sift_r3_rs_proj_rest_size(
     }
 }
 
-pub(crate) unsafe fn sift_r3_rs_proj_part_of(
+pub(crate) fn sift_r3_rs_proj_part_of(
     src: &CSiftAggProjSource,
     gen_id: u64,
 ) -> Result<*const CSiftPartDesc, SiftError> {
@@ -270,10 +270,10 @@ pub unsafe extern "C" fn sift_proj_type_supported(typid: u32, collid: u32, order
         }
     }
 }
-pub(crate) unsafe fn sift_r3_rs_proj_pred_of_key(
+pub(crate) fn sift_r3_rs_proj_pred_of_key(
     store: &sift_pg_table::types::CSiftF2Store,
-    td: *const sift_abi::PgTupleDesc,
-    sk: *const sift_pg_sys::pg::ScanKeyData,
+    td: Option<&sift_abi::PgTupleDesc>,
+    sk: &sift_pg_sys::pg::ScanKeyData,
     out: &mut CSiftProjPred,
     cx: &HostMemCtx,
 ) -> Result<bool, SiftError> {
@@ -326,7 +326,8 @@ pub(crate) unsafe fn sift_r3_rs_proj_pred_of_key(
             vals,
         };
         let _ = (SK_ISNULL, CStr::from_bytes_with_nul);
-        sift_r3_pg_proj_key_fill_vals(sk, kc as u32, meta.leaf_scale, meta.arg, st, is_array, out, vals, cx)
+        let vals_sl = sift_pg_base::guard::opt_slice_mut(vals, nalloc);
+        sift_r3_pg_proj_key_fill_vals(sk, kc as u32, meta.leaf_scale, meta.arg, st, is_array, out, vals_sl, cx)
     }
 }
 pub(crate) unsafe fn sift_r3_rs_proj_preds_of_keys(
@@ -342,8 +343,8 @@ pub(crate) unsafe fn sift_r3_rs_proj_preds_of_keys(
         let preds = alloc_typed_in::<CSiftProjPred>(cx.as_ptr(), n.max(1), false)?;
 
         for i in 0..n {
-            let sk_i = keys.byte_add(i * sk_stride);
-            if !sift_r3_rs_proj_pred_of_key(store, td, sk_i.cast(), &mut *preds.add(i), cx)? {
+            let sk_i = &*keys.byte_add(i * sk_stride).cast::<sift_pg_sys::pg::ScanKeyData>();
+            if !sift_r3_rs_proj_pred_of_key(store, td.as_ref(), sk_i, &mut *preds.add(i), cx)? {
                 return Ok(None);
             }
         }

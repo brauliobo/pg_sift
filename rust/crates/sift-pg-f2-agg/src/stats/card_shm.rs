@@ -329,10 +329,10 @@ pub(crate) fn card_shm_load_impl(
         Ok(imp.view)
     }
 }
-pub(crate) unsafe fn card_shm_store_impl(
+pub(crate) fn card_shm_store_impl(
     rel: &HostRel,
     key_ref: &CCardShmKey,
-    fv: *const c_void,
+    fv: &crate::stats::card_mstats::CF2CardView,
     sampled: &[CSiftPlanCardPart],
     nsampled: c_int,
 ) -> Result<(), SiftError> {
@@ -342,7 +342,7 @@ pub(crate) unsafe fn card_shm_store_impl(
             return Ok(());
         }
         let mut exp = CCardShmViewExport::default();
-        sift_f2e_pg_card_shm_export_view(fv, &mut exp);
+        sift_f2e_pg_card_shm_export_view(ptr::from_ref(fv).cast(), &mut exp);
         if (exp.ncols as usize) > CARD_SHM_MAX_COLS
             || (exp.nparts as usize) > CARD_SHM_MAX_PARTS
             || (exp.n_sample as usize) > SIFT_CARD_SAMPLE_GRANULES
@@ -397,14 +397,18 @@ pub(crate) unsafe fn card_shm_store_impl(
         Ok(())
     }
 }
-pub(crate) unsafe fn card_shm_update_col_impl(rel: &HostRel, fv: *const c_void, col: u32) -> Result<(), SiftError> {
+pub(crate) fn card_shm_update_col_impl(
+    rel: &HostRel,
+    fv: &crate::stats::card_mstats::CF2CardView,
+    col: u32,
+) -> Result<(), SiftError> {
     unsafe {
         let shm_ptr = card_shm_get(rel)?;
         if shm_ptr.is_null() || (col as usize) >= CARD_SHM_MAX_COLS {
             return Ok(());
         }
         let mut exp = CCardShmViewExport::default();
-        sift_f2e_pg_card_shm_export_view(fv, &mut exp);
+        sift_f2e_pg_card_shm_export_view(ptr::from_ref(fv).cast(), &mut exp);
         if (exp.n_sample as usize) > SIFT_CARD_SAMPLE_GRANULES {
             return Ok(());
         }

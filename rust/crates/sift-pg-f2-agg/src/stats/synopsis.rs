@@ -142,11 +142,10 @@ fn decode_with_meta(
     }
     true
 }
-unsafe fn materialize_synopsis_view(
+fn materialize_synopsis_view(
     rel: &HostRel,
     syn: &CSiftColPlanSynopsis,
-    parts: *const CSiftPartitionEntry,
-    npartitions: c_int,
+    pents: &[CSiftPartitionEntry],
     live: u64,
     ncols: u32,
     timed: bool,
@@ -154,6 +153,7 @@ unsafe fn materialize_synopsis_view(
     is_table: bool,
     card_cx: &sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
+    let npartitions = pents.len() as c_int;
     unsafe {
         let cx = card_cx.as_ptr();
         let (v, cols_ptr, col_loaded_ptr, parts_ptr, joints_dst) =
@@ -161,9 +161,8 @@ unsafe fn materialize_synopsis_view(
         if v.is_null() {
             return Ok(ptr::null_mut());
         }
-        if npartitions > 0 {
-            let pents = sift_pg_base::guard::opt_slice(parts, npartitions as usize);
-            let out_parts = sift_pg_base::guard::opt_slice_mut(parts_ptr, npartitions as usize);
+        if !pents.is_empty() {
+            let out_parts = sift_pg_base::guard::opt_slice_mut(parts_ptr, pents.len());
             for (dst, e) in out_parts.iter_mut().zip(pents.iter()) {
                 let pt = timed && crate::abi_readers::partentry_l0_blk(e) == u32::MAX && (e.flags & 4) != 0;
                 *dst = CSiftCardPartition {
@@ -265,18 +264,9 @@ pub(crate) fn synopsis_load_meta_view_impl(
             return Ok(ptr::null_mut());
         };
         let v = if inl.live > 0 && inl.total_parts >= 4 {
-            materialize_synopsis_view(
-                rel,
-                &inl.syn,
-                inl.ents.cast(),
-                inl.nents,
-                inl.live,
-                ncols,
-                timed,
-                inl.has_l0,
-                is_table,
-                card_cx,
-            )
+            let pents_ptr = inl.ents.cast::<CSiftPartitionEntry>();
+            let pents = sift_pg_base::guard::opt_slice(pents_ptr, inl.nents.max(0) as usize);
+            materialize_synopsis_view(rel, &inl.syn, pents, inl.live, ncols, timed, inl.has_l0, is_table, card_cx)
         } else {
             Ok(ptr::null_mut())
         };
@@ -325,18 +315,9 @@ pub(crate) unsafe fn synopsis_load_view_impl(
         {
             return Ok(ptr::null_mut());
         }
-        materialize_synopsis_view(
-            rel,
-            &syn,
-            pi.partitions.cast(),
-            pi.npartitions,
-            live,
-            ncols,
-            timed,
-            has_l0,
-            is_table,
-            card_cx,
-        )
+        let pents_ptr = pi.partitions.cast::<CSiftPartitionEntry>();
+        let pents = sift_pg_base::guard::opt_slice(pents_ptr, pi.npartitions.max(0) as usize);
+        materialize_synopsis_view(rel, &syn, pents, live, ncols, timed, has_l0, is_table, card_cx)
     }
 }
 pub fn sift_col_plan_synopsis_stats(rel: &HostRel, live_rows_out: &mut u64) -> bool {

@@ -319,7 +319,7 @@ pub unsafe fn sift_r3_pg_host_base_build(
         Ok(b)
     }
 }
-pub unsafe fn sift_r3_pg_host_dv_dead(
+pub fn sift_r3_pg_host_dv_dead(
     h: &CSiftAggProjHost,
     b: &CSiftAggBaseParts,
     i: c_int,

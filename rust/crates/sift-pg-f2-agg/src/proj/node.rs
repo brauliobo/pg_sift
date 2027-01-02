@@ -120,7 +120,7 @@ impl ProjectionScan {
             let query = build_sort_query(
                 &self.spec,
                 limit,
-                self.store,
+                &*self.store,
                 sift_pg_base::guard::opt_slice(preds, (&self.spec).keys.len()),
             );
             let host = memory.alloc(CSiftAggProjHost {
@@ -184,17 +184,16 @@ impl ProjectionScan {
 
     fn start(&self, node: &PgCustomScanState) -> Result<Pass, SiftError> {
         let source = if self.index.is_null() { table_of(node)? } else { self.index };
-        let (snapshot, expressions) = (snapshot_of(node)?.cast(), node.expressions()?.as_ptr().cast());
+        let (snapshot, expressions) =
+            (snapshot_of(node)?.cast(), node.expressions()?.as_ptr().cast::<sift_pg_sys::pg::ExprContext>());
         // SAFETY: the node holds the relation open, and the guard catches an error.
         guard(|| unsafe { sift_agg_source_enter(source.cast(), self.index.is_null(), snapshot) })?;
         let memory = node.executor()?.memory().child(c"sift proj sort scan")?;
         memory.switch(|| {
             // SAFETY: the node keeps the table and its snapshot, and the context lives until `Pass::end`.
             let mut heap = HeapRows::begin(node, memory, !self.index.is_null())?;
-            // SAFETY: the plan keeps the values, and the node its expression context.
-            let (keys, never) = unsafe { self.spec.scan_keys(expressions)? };
-            // SAFETY: as above.
-            let limit = if never { 0 } else { unsafe { self.spec.row_limit(expressions)? } };
+            let (keys, never) = self.spec.scan_keys(unsafe { expressions.as_mut() })?;
+            let limit = if never { 0 } else { self.spec.row_limit(unsafe { expressions.as_mut() })? };
             let (mut rows, mut guarded) = (Rows::None, false);
             if limit != 0 {
                 // SAFETY: the node holds the projection open.

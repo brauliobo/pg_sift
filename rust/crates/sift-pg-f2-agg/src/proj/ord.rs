@@ -535,7 +535,7 @@ pub(crate) fn f2_sort_tupdesc_err(
         Ok(td.cast())
     }
 }
-pub(crate) unsafe fn f2_sort_alloc_state(
+pub(crate) fn f2_sort_alloc_state(
     state: &ScanState,
     ordered: Option<&OrderedScan>,
     fwd: bool,

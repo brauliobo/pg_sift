@@ -246,25 +246,23 @@ pub unsafe extern "C" fn sift_f2_card_fill_col_stats(
     total_rows: u64,
 ) {
     unsafe {
-        card_fill_col_stats_impl(cs, srcs, nparts, leaf, read_rows, represented_rows, total_rows);
+        let Some(csr) = cs.as_mut() else {
+            return;
+        };
+        let src_slice =
+            if nparts <= 0 || srcs.is_null() { &[][..] } else { sift_pg_base::guard::opt_slice(srcs, nparts as usize) };
+        card_fill_col_stats_impl(csr, src_slice, leaf, read_rows, represented_rows, total_rows);
     }
 }
-pub(crate) unsafe fn card_fill_col_stats_impl(
-    cs: *mut F2ColCardStats,
-    srcs: *const CF2CardMStatsSrc,
-    nparts: c_int,
+pub(crate) fn card_fill_col_stats_impl(
+    csr: &mut F2ColCardStats,
+    src_slice: &[CF2CardMStatsSrc],
     leaf: c_int,
     read_rows: u64,
     represented_rows: u64,
     total_rows: u64,
 ) {
     unsafe {
-        if cs.is_null() {
-            return;
-        }
-        let csr = &mut *cs;
-        let src_slice =
-            if nparts <= 0 || srcs.is_null() { &[][..] } else { sift_pg_base::guard::opt_slice(srcs, nparts as usize) };
         let used_ms = fold_mstats_col(csr, src_slice, leaf, read_rows, total_rows);
         let (mut max_ndv, mut sum_ndv, mut bytes, mut nulls) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
         let mut all_cs = true;
@@ -296,17 +294,14 @@ pub(crate) unsafe fn card_fill_col_stats_impl(
         csr.null_rows = scaled_nulls.min(total_rows as f64) as u64;
     }
 }
-pub(crate) unsafe fn card_fold_mstats_joints_impl(
-    srcs: *const CF2CardMStatsSrc,
-    nparts: c_int,
+pub(crate) fn card_fold_mstats_joints_impl(
+    src_slice: &[CF2CardMStatsSrc],
     ncols: c_int,
     read_rows: u64,
     total_rows: u64,
     out: &mut [CSiftCardJoint],
 ) -> u32 {
     unsafe {
-        let src_slice =
-            if nparts <= 0 || srcs.is_null() { &[][..] } else { sift_pg_base::guard::opt_slice(srcs, nparts as usize) };
         let out_slice = &mut out[..SIFT_CARD_JOINT_MAX];
         let mut jndvs = [SiftMStatsNdv::default(); SIFT_CARD_JOINT_MAX];
         let mut nj = 0usize;
