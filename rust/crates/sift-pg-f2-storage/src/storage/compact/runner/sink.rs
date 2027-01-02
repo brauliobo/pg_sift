@@ -216,22 +216,24 @@ impl SinkHost for PgCompact<'_> {
         let split = merging.split;
         let max_elems = u64::from(rowbuf_elem_cap());
         pg_try(|| unsafe {
+            let (nc, nr) = (src.ncols.max(0) as usize, src.n.max(0) as usize);
+            let estarts = sift_pg_base::guard::opt_slice(src.estart, nc);
             let fits = |dst: &RowBufGuard, row: usize| {
+                let nelems = sift_pg_base::guard::opt_slice(dst.nelem, nc);
                 dst.n < max_rows
-                    && (0..isize::from(dst.ngroups)).all(|at| {
-                        let group = *dst.groups.offset(at) as usize;
-                        let starts = *src.estart.add(group);
-                        let added = *starts.add(row + 1) - *starts.add(row);
-                        u64::from(*dst.nelem.add(group)) + u64::from(added) <= max_elems
+                    && sift_pg_base::guard::opt_slice(dst.groups, dst.ngroups.max(0) as usize).iter().all(|&g_i16| {
+                        let group = g_i16 as usize;
+                        let starts = sift_pg_base::guard::opt_slice(estarts[group], nr + 1);
+                        u64::from(nelems[group]) + u64::from(starts[row + 1] - starts[row]) <= max_elems
                     })
             };
+            let (xmins, cmins) = (src.xmins(), src.cmins());
             for row in from..src.n {
                 let at = row as usize;
                 if (dst.n > 0 && !fits(dst, at)) || (split && epochs.of(at) != epoch) {
                     return row;
                 }
-                let (xmin, cmin) = (*src.xmin.add(at), *src.cmin.add(at));
-                sift_rowbuf_copy_row(dst, src, row, xmin, cmin, 0);
+                sift_rowbuf_copy_row(dst, src, row, xmins[at], cmins[at], 0);
             }
             src.n
         })

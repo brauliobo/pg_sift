@@ -548,15 +548,19 @@ pub fn sift_r3_gpu_admit_part_pg(
                 o.phys[c] = l as u32;
                 if !map.is_null() {
                     let (cur_nc, phys_arr, mode_arr) =
-                        { (*map.cast::<c_int>(), *map.add(16).cast::<*const i16>(), *map.add(24).cast::<*const u8>()) };
-                    if l >= cur_nc || { *mode_arr.add(l as usize) } != SIFT_CMAP_DIRECT || { *phys_arr.add(l as usize) }
-                        < 0
-                    {
+                        (*map.cast::<c_int>(), *map.add(16).cast::<*const i16>(), *map.add(24).cast::<*const u8>());
+                    let nc_u = cur_nc.max(0) as usize;
+                    let (modes, phys) = (
+                        sift_pg_base::guard::opt_slice(mode_arr, nc_u),
+                        sift_pg_base::guard::opt_slice(phys_arr, nc_u),
+                    );
+                    let lu = l as usize;
+                    if l >= cur_nc || modes[lu] != SIFT_CMAP_DIRECT || phys[lu] < 0 {
                         *why_out = c"the part was written before a column was added or changed".as_ptr();
                         ok = false;
                         break;
                     }
-                    o.phys[c] = { *phys_arr.add(l as usize) } as u32;
+                    o.phys[c] = phys[lu] as u32;
                 }
                 if text {
                     let reader = sift_pg_col::host::types::PartReader::borrow(&*rel, part.cast())?;
@@ -579,10 +583,7 @@ pub fn sift_r3_gpu_admit_part_pg(
             if let Some(zs) = zones.filter(|section| section.len == zone_len) {
                 for c in 0..ncols {
                     let zbytes = (ng as usize) * size_of::<CZone>();
-                    let zbuf = {
-                        stor_mcxt_alloc_zero(plan_cx.as_ref(), zbytes.max(1))?.into_raw().cast::<core::ffi::c_void>()
-                    }
-                    .cast::<CZone>();
+                    let zbuf = stor_mcxt_alloc_zero(plan_cx.as_ref(), zbytes.max(1))?.into_raw().cast::<CZone>();
                     o.zone[c] = zbuf;
                     sift_r3_part_read_section_bytes(
                         &*rel,
@@ -593,16 +594,14 @@ pub fn sift_r3_gpu_admit_part_pg(
                     )?;
                 }
                 if !w.cur_pdel.is_null() {
-                    let masks = {
-                        stor_mcxt_alloc_zero(plan_cx.as_ref(), (ng.max(1) as usize) * size_of::<*mut u64>())?
-                            .into_raw()
-                            .cast::<core::ffi::c_void>()
-                    }
-                    .cast::<*mut u64>();
-                    let tidx = sift_f2_pin_tidx(rel, pin);
+                    let masks = stor_mcxt_alloc_zero(plan_cx.as_ref(), (ng.max(1) as usize) * size_of::<*mut u64>())?
+                        .into_raw()
+                        .cast::<*mut u64>();
+                    let masks_sl = sift_pg_base::guard::opt_slice_mut(masks, ng as usize);
+                    let tidx_sl = sift_pg_base::guard::opt_slice(sift_f2_pin_tidx(rel, pin), ng as usize);
                     let gdir = pp.granules();
                     for g in 0..ng {
-                        if !sift_f2d_pdel_idx_may_hit(&*w.cur_pdel.cast(), &*tidx.byte_add((g as usize) * 24).cast()) {
+                        if !sift_f2d_pdel_idx_may_hit(&*w.cur_pdel.cast(), &tidx_sl[g as usize]) {
                             continue;
                         }
                         let tids = sift_r3_part_read_tids(
@@ -612,37 +611,28 @@ pub fn sift_r3_gpu_admit_part_pg(
                             },
                             g,
                         )?;
-                        let mask = {
-                            stor_mcxt_alloc_zero(plan_cx.as_ref(), SIFT_DV_MASK_WORDS * 8)?
-                                .into_raw()
-                                .cast::<core::ffi::c_void>()
-                        }
-                        .cast::<u64>();
-                        let nrows = usize::from(gdir[g as usize].nrows);
-                        for r in 0..nrows {
-                            if sift_f2d_pdel_idx_has(w.cur_pdel, tids[r]) {
-                                *mask.add(r >> 6) |= 1u64 << (r & 63);
+                        let mask =
+                            stor_mcxt_alloc_zero(plan_cx.as_ref(), SIFT_DV_MASK_WORDS * 8)?.into_raw().cast::<u64>();
+                        let mask_sl = sift_pg_base::guard::opt_slice_mut(mask, SIFT_DV_MASK_WORDS);
+                        for (r, &tid) in tids.iter().take(usize::from(gdir[g as usize].nrows)).enumerate() {
+                            if sift_f2d_pdel_idx_has(w.cur_pdel, tid) {
+                                mask_sl[r >> 6] |= 1u64 << (r & 63);
                             }
                         }
-                        if sift_pg_base::guard::opt_slice(mask, SIFT_DV_MASK_WORDS).iter().any(|&word| word != 0) {
-                            *masks.add(g as usize) = mask;
+                        if mask_sl.iter().any(|&word| word != 0) {
+                            masks_sl[g as usize] = mask;
                         } else {
                             sift_host_free(mask);
                         }
                     }
                     o.pend = masks;
                 }
-                let pslot = {
-                    stor_mcxt_alloc_zero(plan_cx.as_ref(), size_of::<CGbufPinSlot>())?
-                        .into_raw()
-                        .cast::<core::ffi::c_void>()
-                }
-                .cast::<CGbufPinSlot>();
-                {
-                    pin_slot_attach(&*pin.cast(), &mut *pslot);
-                    (*pin.cast::<sift_pg_col::host::types::CSiftF2PartPin>()).ext_holds += 1;
-                    sift_f2_pin_disown(&*pin.cast());
-                }
+                let pslot = stor_mcxt_alloc_zero(plan_cx.as_ref(), size_of::<CGbufPinSlot>())?
+                    .into_raw()
+                    .cast::<CGbufPinSlot>();
+                pin_slot_attach(&*pin.cast(), &mut *pslot);
+                (*pin.cast::<sift_pg_col::host::types::CSiftF2PartPin>()).ext_holds += 1;
+                sift_f2_pin_disown(&*pin.cast());
                 o.pin = pin.cast();
                 o.pin_slot = pslot.cast();
                 o.part = part.cast();

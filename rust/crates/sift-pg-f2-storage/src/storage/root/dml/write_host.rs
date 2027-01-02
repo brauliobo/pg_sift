@@ -490,42 +490,46 @@ fn wr_offer_part_rs(
         let ng = (*part).hdr().ngranules as usize;
         let mut skip = vec![false; ng];
         let mut live = 0u64;
-        let masks_p = masks.cast::<crate::f2::storage::l0::delvec::CDvMask>();
-        let tix_p = tix.cast::<crate::f2::manifest::col_vac_sparse::CSiftTidIndexEntry>();
+        let masks_sl = sift_pg_base::guard::opt_slice(masks.cast::<crate::f2::storage::l0::delvec::CDvMask>(), ng);
+        let tix_sl =
+            sift_pg_base::guard::opt_slice(tix.cast::<crate::f2::manifest::col_vac_sparse::CSiftTidIndexEntry>(), ng);
+        let dir_sl = sift_pg_base::guard::opt_slice(dir, ng);
+        let sparse_sl = &sift_pg_base::guard::opt_slice(sparse_tids, c1.max(0) as usize)[c0.max(0) as usize..];
         {
             let dirty_vm = dirty_vm_ext
                 .or_else(|| probe.as_deref().and_then(HeapVisibilityProbe::dirty_vm))
                 .ok_or_else(|| SiftError::invariant("missing vacuum dirty set"))?;
             for g in 0..ng {
-                let tg = if tix_p.is_null() { ptr::null() } else { tix_p.add(g) };
-                let clean = !tg.is_null()
-                    && !vm_all_dirty
-                    && !crate::f2::storage::compact::vacuum_vm::sift_vm_dirty_overlaps_bloom(
-                        dirty_vm,
-                        ((*tg).tid_min >> 16) as u32,
-                        ((*tg).tid_max >> 16) as u32,
-                        (*tg).blk_bloom,
-                    )
-                    && !crate::f2::manifest::col_delta_idx::remap::sift_cd_remap_granule_in_dirty(
-                        rm.cast::<crate::manifest::col_delta_idx::CSiftCdRemapMap>().as_ref(),
-                        d.part_gen,
-                        g as u32,
-                        dirty_vm,
-                    );
+                let tg = tix_sl.get(g);
+                let clean = tg.is_some_and(|tg| {
+                    !vm_all_dirty
+                        && !crate::f2::storage::compact::vacuum_vm::sift_vm_dirty_overlaps_bloom(
+                            dirty_vm,
+                            (tg.tid_min >> 16) as u32,
+                            (tg.tid_max >> 16) as u32,
+                            tg.blk_bloom,
+                        )
+                        && !crate::f2::manifest::col_delta_idx::remap::sift_cd_remap_granule_in_dirty(
+                            rm.cast::<crate::manifest::col_delta_idx::CSiftCdRemapMap>().as_ref(),
+                            d.part_gen,
+                            g as u32,
+                            dirty_vm,
+                        )
+                });
                 let sparse_miss = use_sparse
                     && d.tid_max != 0
                     && !crate::f2::manifest::col_vac_sparse::sift_vac_sparse_granule_hits(
                         rm.cast::<crate::manifest::col_delta_idx::CSiftCdRemapMap>().as_ref(),
                         Some(dirty_vm),
                         d.part_gen,
-                        tg.as_ref(),
+                        tg,
                         g as u32,
-                        sift_pg_base::guard::opt_slice(sparse_tids.add(c0 as usize), (c1 - c0) as usize),
+                        sparse_sl,
                     );
                 if clean || sparse_miss {
                     skip[g] = true;
-                    let nd = if masks_p.is_null() { 0 } else { (*masks_p.add(g)).ndead.max(0) as u64 };
-                    live += u64::from((*dir.add(g)).nrows).saturating_sub(nd);
+                    let nd = masks_sl.get(g).map_or(0, |m| m.ndead.max(0) as u64);
+                    live += u64::from(dir_sl[g].nrows).saturating_sub(nd);
                 }
             }
         }
@@ -545,9 +549,12 @@ fn wr_offer_part_rs(
                 granules,
                 io_mode,
                 |g, tids| {
-                    let m = if masks_p.is_null() { ptr::null() } else { masks_p.add(g as usize) };
-                    let nd = if m.is_null() { 0 } else { (*m).ndead };
-                    let fast = (m.is_null() || nd == 0) && rm.is_null();
+                    let m = masks_sl.get(g as usize);
+                    let nd = m.map_or(0, |m| m.ndead);
+                    let fast = nd == 0 && rm.is_null();
+                    let dead_bits = m
+                        .filter(|_| !fast && nd > 0)
+                        .map_or(&[][..], |m| sift_pg_base::guard::opt_slice(m.bits, tids.len().div_ceil(64)));
                     let mut mv = crate::manifest::col_delta_idx::remap::remaps_for(
                         rm.cast::<crate::manifest::col_delta_idx::CSiftCdRemapMap>().as_ref(),
                         gen_v,
@@ -555,11 +562,8 @@ fn wr_offer_part_rs(
                     );
                     tids_kept.reserve(tids.len());
                     for r in 0..tids.len() as u16 {
-                        if !fast && !m.is_null() && nd > 0 {
-                            let bits = (*m).bits;
-                            if !bits.is_null() && (*bits.add((r / 64) as usize) & (1u64 << (r % 64))) != 0 {
-                                continue;
-                            }
+                        if !dead_bits.is_empty() && (dead_bits[(r / 64) as usize] & (1u64 << (r % 64))) != 0 {
+                            continue;
                         }
                         let mut tid = if !fast {
                             crate::f2::manifest::col_delta_idx::remap::sift_cd_remap_cursor_new_tid(&mut mv, r)

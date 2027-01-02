@@ -172,13 +172,17 @@ fn decode_rewrites(
                         })
                     });
                     let mut over = dst.n >= row_cap || dst.mem_bytes as usize >= budget / 2;
-                    let mut gi = 0isize;
-                    while !over && gi < isize::from(dst.ngroups) {
-                        let gcol = *dst.groups.offset(gi) as usize;
-                        let est = *one_ref.estart.add(gcol);
-                        let add = (*est.add((r + 1) as usize)) - (*est.add(r as usize));
-                        over = u64::from(*dst.nelem.add(gcol)) + u64::from(add) > elem_cap;
-                        gi += 1;
+                    let (nc, nr) = (dst.ncols.max(0) as usize, one_ref.n.max(0) as usize);
+                    let estarts = opt_slice(one_ref.estart, nc);
+                    let nelems = opt_slice(dst.nelem, nc);
+                    for &gcol_i16 in opt_slice(dst.groups, dst.ngroups.max(0) as usize) {
+                        if over {
+                            break;
+                        }
+                        let gcol = gcol_i16 as usize;
+                        let est = opt_slice(estarts[gcol], nr + 1);
+                        let add = est[(r + 1) as usize] - est[r as usize];
+                        over = u64::from(nelems[gcol]) + u64::from(add) > elem_cap;
                     }
                     if over {
                         return false;
