@@ -292,7 +292,7 @@ pub unsafe extern "C" fn sift_col_options_preagg(index: *mut HostRel) -> *const 
 }
 pub extern "C" fn sift_col_options_paths(index: Option<&HostRel>) -> *const c_char {
     let Some(index) = index else { return c"".as_ptr() };
-    let (p, _) = unsafe { option_text(index, 0) };
+    let (p, _) = option_text(index, 0);
     crate::host::table::sift_rs_col_paths_strip(p.unwrap_or(c"")).as_ptr()
 }
 pub unsafe extern "C" fn sift_col_track_ctid(index: *mut HostRel) -> bool {

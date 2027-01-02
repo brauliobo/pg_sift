@@ -1,4 +1,3 @@
-use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::abi::pg_leaves::c_try;
 use crate::abi::spec::CSiftAggSpec;
 use crate::common::{pg_alloc_in, pg_run_void};
@@ -17,6 +16,7 @@ use sift_abi::HostSnap;
 use sift_abi::handles::SiftAggState;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::planner::live;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::sys::pg::PlanState;
@@ -28,7 +28,9 @@ pub const SSO_DONE: i64 = 0;
 pub use crate::consts::SSO_SCAN;
 pub extern "C" fn exec_text_begin(st: Option<PgRef<'_, c_void>>) -> *mut c_void {
     crate::common::pg_run(ptr::null_mut(), || unsafe {
-        AggScanRun(live(st.as_ptr())?).open_text_search().map(|t| t.map_or(ptr::null_mut(), |text| text.as_ptr().cast()))
+        AggScanRun(live(st.as_ptr())?)
+            .open_text_search()
+            .map(|t| t.map_or(ptr::null_mut(), |text| text.as_ptr().cast()))
     })
 }
 pub extern "C" fn exec_text_end(text: Option<PgRef<'_, c_void>>) {

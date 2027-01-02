@@ -1,4 +1,3 @@
-use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::abi::pg_leaves::u64_p;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::common::{ERRCODE_INSUFFICIENT_PRIV, ERRCODE_INSUFFICIENT_RES, ERRCODE_UNDEFINED_FUNC, pg_run, pg_run_void};
@@ -21,6 +20,7 @@ use sift_agg_vexpr::approx::{approx_sketch_eligible, approx_vec_eligible, classi
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::AGGGEN_INIT;
 use sift_pg_base::guard::cstr_or_empty;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{McxtOps, McxtRef, borrow::PgRef};
 use sift_pg_core::sys::hll::{
     SiftHll, sift_hll_add, sift_hll_check, sift_hll_estimate, sift_hll_hash_bytes, sift_hll_hash_i32,
@@ -68,7 +68,11 @@ fn put_stat_row(call: PipeSqlCall<'_>, label: &str, val: i64) -> Result<(), Sift
     let c_label = std::ffi::CString::new(label).unwrap_or_default();
     call.put_stat_cstr(&c_label, val)
 }
-pub extern "C" fn sift_rs_sql_stats_rows(fcinfo: Option<PgRef<'_, HostCallInfo>>, local: bool, err: Option<PgRef<'_, SiftErrBuf>>) -> SiftStatus {
+pub extern "C" fn sift_rs_sql_stats_rows(
+    fcinfo: Option<PgRef<'_, HostCallInfo>>,
+    local: bool,
+    err: Option<PgRef<'_, SiftErrBuf>>,
+) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err.as_ptr(), || {
             let call = PipeSqlCall::new(fcinfo)?;
@@ -163,7 +167,10 @@ fn fetch_miss_row(idx: c_int, slug: &mut [c_char], advice: Option<&mut [c_char]>
     };
     ok.then_some(r)
 }
-pub extern "C" fn sift_rs_sql_suggest_indexes(fcinfo: Option<PgRef<'_, HostCallInfo>>, err: Option<PgRef<'_, SiftErrBuf>>) -> SiftStatus {
+pub extern "C" fn sift_rs_sql_suggest_indexes(
+    fcinfo: Option<PgRef<'_, HostCallInfo>>,
+    err: Option<PgRef<'_, SiftErrBuf>>,
+) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err.as_ptr(), || {
             let call = PipeSqlCall::new(fcinfo)?;
@@ -189,7 +196,10 @@ pub extern "C" fn sift_rs_sql_suggest_indexes(fcinfo: Option<PgRef<'_, HostCallI
         })
     }
 }
-pub extern "C" fn sift_rs_sql_col_rollup_misses(fcinfo: Option<PgRef<'_, HostCallInfo>>, err: Option<PgRef<'_, SiftErrBuf>>) -> SiftStatus {
+pub extern "C" fn sift_rs_sql_col_rollup_misses(
+    fcinfo: Option<PgRef<'_, HostCallInfo>>,
+    err: Option<PgRef<'_, SiftErrBuf>>,
+) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err.as_ptr(), || {
             let call = PipeSqlCall::new(fcinfo)?;
@@ -230,7 +240,11 @@ pub fn approx_hash_simple_datum(typid: u32, d: u64) -> u64 {
     let kind = classify_approx_hash_kind(typid, true);
     pg_run(0, || unsafe { approx_hash_datum_rs(kind, None, d) })
 }
-pub extern "C" fn sift_rs_sql_approx_trans(fcinfo: Option<PgRef<'_, HostCallInfo>>, out: Option<&mut u64>, err: Option<PgRef<'_, SiftErrBuf>>) -> SiftStatus {
+pub extern "C" fn sift_rs_sql_approx_trans(
+    fcinfo: Option<PgRef<'_, HostCallInfo>>,
+    out: Option<&mut u64>,
+    err: Option<PgRef<'_, SiftErrBuf>>,
+) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err.as_ptr(), || {
             let out = out.ok_or_else(|| SiftError::invariant("missing approx out"))?;
@@ -263,7 +277,12 @@ pub extern "C" fn sift_rs_sql_approx_trans(fcinfo: Option<PgRef<'_, HostCallInfo
         })
     }
 }
-pub extern "C" fn sift_rs_sql_approx_combine(fcinfo: Option<PgRef<'_, HostCallInfo>>, out: Option<&mut u64>, isnull_out: Option<&mut bool>, err: Option<PgRef<'_, SiftErrBuf>>) -> SiftStatus {
+pub extern "C" fn sift_rs_sql_approx_combine(
+    fcinfo: Option<PgRef<'_, HostCallInfo>>,
+    out: Option<&mut u64>,
+    isnull_out: Option<&mut bool>,
+    err: Option<PgRef<'_, SiftErrBuf>>,
+) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err.as_ptr(), || {
             let out = out.ok_or_else(|| SiftError::invariant("missing approx out"))?;
@@ -286,7 +305,11 @@ pub extern "C" fn sift_rs_sql_approx_combine(fcinfo: Option<PgRef<'_, HostCallIn
         })
     }
 }
-pub extern "C" fn sift_rs_sql_approx_serial(fcinfo: Option<PgRef<'_, HostCallInfo>>, out: Option<&mut u64>, err: Option<PgRef<'_, SiftErrBuf>>) -> SiftStatus {
+pub extern "C" fn sift_rs_sql_approx_serial(
+    fcinfo: Option<PgRef<'_, HostCallInfo>>,
+    out: Option<&mut u64>,
+    err: Option<PgRef<'_, SiftErrBuf>>,
+) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err.as_ptr(), || {
             let out = out.ok_or_else(|| SiftError::invariant("missing approx out"))?;
@@ -295,7 +318,11 @@ pub extern "C" fn sift_rs_sql_approx_serial(fcinfo: Option<PgRef<'_, HostCallInf
         })
     }
 }
-pub extern "C" fn sift_rs_sql_approx_deserial(fcinfo: Option<PgRef<'_, HostCallInfo>>, out: Option<&mut u64>, err: Option<PgRef<'_, SiftErrBuf>>) -> SiftStatus {
+pub extern "C" fn sift_rs_sql_approx_deserial(
+    fcinfo: Option<PgRef<'_, HostCallInfo>>,
+    out: Option<&mut u64>,
+    err: Option<PgRef<'_, SiftErrBuf>>,
+) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err.as_ptr(), || {
             let out = out.ok_or_else(|| SiftError::invariant("missing approx out"))?;
@@ -313,7 +340,11 @@ pub extern "C" fn sift_rs_sql_approx_deserial(fcinfo: Option<PgRef<'_, HostCallI
         })
     }
 }
-pub extern "C" fn sift_rs_sql_approx_final(fcinfo: Option<PgRef<'_, HostCallInfo>>, out: Option<&mut i64>, err: Option<PgRef<'_, SiftErrBuf>>) -> SiftStatus {
+pub extern "C" fn sift_rs_sql_approx_final(
+    fcinfo: Option<PgRef<'_, HostCallInfo>>,
+    out: Option<&mut i64>,
+    err: Option<PgRef<'_, SiftErrBuf>>,
+) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err.as_ptr(), || {
             let out = out.ok_or_else(|| SiftError::invariant("missing approx out"))?;

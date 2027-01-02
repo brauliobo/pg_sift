@@ -1,5 +1,3 @@
-use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::borrow::PgRefOpt;
 use super::rows::sift_rs_agg_rows_next;
 use crate::abi::bridges::sift_rs_topn_sort_win_ord;
 use crate::abi::par::{SAGG_OUT_DIM_HEAP, SAGG_OUT_HEAP, SAGG_OUT_KEY, SAGG_OUT_TOTAL, SIFT_WIN_BATCH_CAP};
@@ -21,6 +19,8 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_agg_exec::unnest::plan::WinOrdItem;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::pg::mcxt::pg_own_box;
 use sift_pg_base::pg::planner::live;

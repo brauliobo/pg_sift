@@ -53,7 +53,6 @@
 3	fn	pace_wal_only
 2	fn	part_shard_hash
 3	fn	pieces
-3	fn	prog_xact_cb
 4	fn	put
 4	fn	raise_sift_err
 2	fn	rel_locator
@@ -79,7 +78,7 @@
 2	fn	sift_cseg_dict_nokeep
 4	fn	sift_cseg_dict_spent
 9	fn	sift_cseg_sets_keep
-10	fn	sift_depend
+7	fn	sift_depend
 13	fn	sift_depend_expr
 1	fn	sift_dsm_why
 8	fn	sift_extend_zeroed_to_bas
@@ -90,7 +89,6 @@
 5	fn	sift_maint_clean_set
 2	fn	sift_maint_tail_cursor
 8	fn	sift_mem_delete_release
-8	fn	sift_meta_resolve_minor
 5	fn	sift_mops_bulkdelete
 8	fn	sift_pin_cache_drop_if
 1	fn	sift_progress_spill
@@ -106,7 +104,7 @@
 11	fn	sift_store_immutable_extents
 8	fn	sift_tbl_pop_new_format
 5	fn	sift_try_open_listed
-10	fn	sift_undepend
+7	fn	sift_undepend
 4	fn	sift_verify
 3	fn	table_const_type
 5	fn	write_out_res

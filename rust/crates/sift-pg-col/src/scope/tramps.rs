@@ -88,7 +88,7 @@ pub unsafe extern "C" fn sift_scope_resolve(heap: *mut HostRel, index: *mut Host
     unsafe { pg_result(index, || sift_rs_scope_resolve(&*heap, &*index, sticky, make)) };
 }
 pub extern "C" fn sift_scope_stamp_key_of(index: Option<&HostRel>, ord: c_int) -> bool {
-    crate::common::rel_entry_out(index, false, |index| unsafe { super::host_a3::stamp_key_of(index, ord.into()) })
+    crate::common::rel_entry_out(index, false, |index| super::host_a3::stamp_key_of(index, ord.into()))
 }
 pub fn sift_scope_stamp_key(index: &HostRel) -> bool {
     unsafe {

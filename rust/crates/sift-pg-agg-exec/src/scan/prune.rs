@@ -1,4 +1,3 @@
-use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::abi::pg_leaves::{c_try, check_interrupts, fast_scan, u64_p};
 use crate::abi::pg_sys::lappend;
 use crate::abi::spec::CSiftAggSpec;
@@ -12,6 +11,7 @@ use sift_cost::plan_cost::part_prune_start_share;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
 use sift_pg_base::abi::counted::CountedArray;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef, PgSet};
 use sift_pg_base::pg::planner::live;
 use sift_pg_base::pg::{McxtOps, McxtRef};

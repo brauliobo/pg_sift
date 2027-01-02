@@ -1,4 +1,3 @@
-use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::abi::handles::{CSiftWinCarry, sift_win_carry_free, sift_win_carry_open, sift_win_carry_take};
 use crate::abi::par::PWT_TAG_VAR;
 use crate::abi::pg_leaves::{
@@ -34,6 +33,7 @@ use sift_abi::{HostMemCtx, PgExecutorState, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::explain::Explain;
 
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
@@ -316,7 +316,12 @@ fn window_start(st: &mut WindowState, estate: PgRef<'_, PgExecutorState>) -> Res
         Ok(())
     }
 }
-pub extern "C" fn sift_rs_pwt_win_begin(node: Option<PgRef<'_, c_void>>, _estate: Option<PgRef<'_, c_void>>, _eflags: c_int, err: Option<PgRef<'_, SiftErrBuf>>) -> SiftStatus {
+pub extern "C" fn sift_rs_pwt_win_begin(
+    node: Option<PgRef<'_, c_void>>,
+    _estate: Option<PgRef<'_, c_void>>,
+    _eflags: c_int,
+    err: Option<PgRef<'_, SiftErrBuf>>,
+) -> SiftStatus {
     let node = node.as_ptr();
     unsafe {
         run_ffi(err.as_ptr(), || {
@@ -388,7 +393,11 @@ pub extern "C" fn sift_rs_pwt_win_begin(node: Option<PgRef<'_, c_void>>, _estate
         })
     }
 }
-pub extern "C" fn sift_rs_pwt_win_next(ss: Option<PgRef<'_, c_void>>, slot_out: Option<&mut *mut c_void>, err: Option<PgRef<'_, SiftErrBuf>>) -> SiftStatus {
+pub extern "C" fn sift_rs_pwt_win_next(
+    ss: Option<PgRef<'_, c_void>>,
+    slot_out: Option<&mut *mut c_void>,
+    err: Option<PgRef<'_, SiftErrBuf>>,
+) -> SiftStatus {
     let ss = ss.as_ptr();
     unsafe {
         run_ffi(err.as_ptr(), || {
@@ -436,7 +445,10 @@ pub extern "C" fn sift_rs_pwt_win_next(ss: Option<PgRef<'_, c_void>>, slot_out: 
         })
     }
 }
-pub extern "C" fn sift_rs_pwt_win_end(node: Option<PgRef<'_, c_void>>, err: Option<PgRef<'_, SiftErrBuf>>) -> SiftStatus {
+pub extern "C" fn sift_rs_pwt_win_end(
+    node: Option<PgRef<'_, c_void>>,
+    err: Option<PgRef<'_, SiftErrBuf>>,
+) -> SiftStatus {
     let node = node.as_ptr();
     unsafe {
         run_ffi(err.as_ptr(), || {
@@ -452,7 +464,10 @@ pub extern "C" fn sift_rs_pwt_win_end(node: Option<PgRef<'_, c_void>>, err: Opti
         })
     }
 }
-pub extern "C" fn sift_rs_pwt_win_rescan(node: Option<PgRef<'_, c_void>>, err: Option<PgRef<'_, SiftErrBuf>>) -> SiftStatus {
+pub extern "C" fn sift_rs_pwt_win_rescan(
+    node: Option<PgRef<'_, c_void>>,
+    err: Option<PgRef<'_, SiftErrBuf>>,
+) -> SiftStatus {
     let node = node.as_ptr();
     unsafe {
         run_ffi(err.as_ptr(), || {
@@ -464,7 +479,12 @@ pub extern "C" fn sift_rs_pwt_win_rescan(node: Option<PgRef<'_, c_void>>, err: O
         })
     }
 }
-pub extern "C" fn sift_rs_pwt_win_explain(node: Option<PgRef<'_, c_void>>, _anc: Option<PgRef<'_, c_void>>, es: Option<PgRef<'_, sift_abi::PgExplainState>>, err: Option<PgRef<'_, SiftErrBuf>>) -> SiftStatus {
+pub extern "C" fn sift_rs_pwt_win_explain(
+    node: Option<PgRef<'_, c_void>>,
+    _anc: Option<PgRef<'_, c_void>>,
+    es: Option<PgRef<'_, sift_abi::PgExplainState>>,
+    err: Option<PgRef<'_, SiftErrBuf>>,
+) -> SiftStatus {
     let (node, es) = (node.as_ptr(), es.as_ptr());
     unsafe {
         run_ffi(err.as_ptr(), || {

@@ -109,10 +109,9 @@ impl Tournament {
     fn run(memory: McxtRef<'_>, spec: &CSiftAggTopNSpec, source: &TopNSource, budget: u64) -> Result<Self, SiftError> {
         let shape = sift_planner::tourn_sched::SiftTournSpec {
             nkeys: spec.nkeys as u8,
-            keys: spec.order.map(|k| sift_planner::tourn_sched::SiftTournKey {
-                desc: k.desc,
-                nulls_first: k.nulls_first,
-            }),
+            keys: spec
+                .order
+                .map(|k| sift_planner::tourn_sched::SiftTournKey { desc: k.desc, nulls_first: k.nulls_first }),
             limit: spec.rows,
             with_ties: spec.with_ties,
             ..Default::default()

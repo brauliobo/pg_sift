@@ -1,3 +1,4 @@
+use crate::crt::INVALID_OID;
 pub(crate) use crate::crt::host::misc::{
     sift_r3_host_coll_ascii_lower_probe, sift_r3_host_coll_ctype_is_c, sift_r3_host_coll_is_utf8_det,
     sift_r3_host_get_default_btree_opclass, sift_r3_host_get_opclass_family, sift_r3_host_opclass_memo_begin,
@@ -5,9 +6,7 @@ pub(crate) use crate::crt::host::misc::{
     sift_r3_host_wait_latch,
 };
 use crate::crt::host::{ERRCODE_OBJECT_NOT_IN_PREREQ, pg_err};
-use crate::crt::{INVALID_OID, cstr_or_empty};
 use core::cell::{Cell, RefCell};
-use core::ffi::c_char;
 use sift_host::SiftError;
 /* ---- waits.c ---- */
 const SIFT_WAIT_COUNT: usize = 7;

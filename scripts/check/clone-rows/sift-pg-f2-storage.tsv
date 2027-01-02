@@ -256,6 +256,7 @@
 5	fn	fills_last_page
 2	fn	find
 3	fn	find_entry
+2	fn	floats
 2	fn	fmt
 3	fn	from
 16	fn	from
@@ -267,6 +268,7 @@
 11	fn	hist_below
 3	fn	int_at
 3	fn	int_may_match
+2	fn	ints
 2	fn	item_ptr_to_u64
 6	fn	join_children
 3	fn	journal_attr_bit
@@ -290,6 +292,7 @@
 9	fn	new
 11	fn	next_run
 7	fn	note_min
+3	fn	nulls
 5	fn	p1_int_seen_add
 4	fn	page_block
 3	fn	page_mut

@@ -31,11 +31,7 @@ pub extern "C" fn sift_shred_object_keys(sh: Option<&CSiftShred>) -> c_int {
     sh.map_or(0, |sh| sh.object_keys_count() as c_int)
 }
 
-pub extern "C" fn sift_shred_object_key(
-    sh: Option<&CSiftShred>,
-    i: c_int,
-    len: Option<&mut c_int>,
-) -> *const c_char {
+pub extern "C" fn sift_shred_object_key(sh: Option<&CSiftShred>, i: c_int, len: Option<&mut c_int>) -> *const c_char {
     let Some(bytes) = sh.and_then(|sh| sh.object_key(i as usize)) else {
         return ptr::null();
     };
@@ -69,7 +65,7 @@ pub extern "C" fn sift_shred_create(
     limits: Option<&CSiftShredLimits>,
     cached: bool,
 ) -> *mut CSiftShred {
-    unsafe { CSiftShred::create(spec, limits, cached) }.map_or(ptr::null_mut(), |sh| sh.into_raw())
+    CSiftShred::create(spec, limits, cached).map_or(ptr::null_mut(), |sh| sh.into_raw())
 }
 #[cfg(not(feature = "host-pg"))]
 #[unsafe(no_mangle)]

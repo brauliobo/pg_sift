@@ -1,4 +1,3 @@
-use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::abi::misc::sift_agg_forced;
 use crate::abi::par::{
     AGG_REFUSE_WINDOW_FIRST, PG_CMD_SELECT, PG_TC_CMP_PROC, PG_TC_EQ_OPR, PG_TC_GT_OPR, PG_TC_LT_OPR,
@@ -35,6 +34,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::build::PgListBuf;
 use sift_pg_base::pg::planner::live;
@@ -644,7 +644,13 @@ fn distinct_path<'a>(
     }
     Ok(())
 }
-pub extern "C" fn sift_agg_window_upper_paths(root: Option<PgRef<'_, HostPlannerInfo>>, stage: c_int, input_rel: Option<PgRef<'_, HostRelOptInfo>>, output_rel: Option<PgRef<'_, HostRelOptInfo>>, _extra: Option<PgRef<'_, c_void>>) {
+pub extern "C" fn sift_agg_window_upper_paths(
+    root: Option<PgRef<'_, HostPlannerInfo>>,
+    stage: c_int,
+    input_rel: Option<PgRef<'_, HostRelOptInfo>>,
+    output_rel: Option<PgRef<'_, HostRelOptInfo>>,
+    _extra: Option<PgRef<'_, c_void>>,
+) {
     unsafe {
         pwt_pg_entry(|| {
             let (Some(root_ref), Some(in_ref), Some(out_ref)) = (root, input_rel, output_rel) else {
@@ -695,7 +701,9 @@ pub extern "C" fn sift_rs_pwt_win_plan_path(
                 )
             })?;
             let mth = window_plan_methods();
-            *out = c_try(|| sift_agg_plan_scan(root.as_ptr(), best.as_ptr(), tlist.as_ptr().cast(), mth.cast(), oid, exprs))?;
+            *out = c_try(|| {
+                sift_agg_plan_scan(root.as_ptr(), best.as_ptr(), tlist.as_ptr().cast(), mth.cast(), oid, exprs)
+            })?;
             Ok(())
         })
     }

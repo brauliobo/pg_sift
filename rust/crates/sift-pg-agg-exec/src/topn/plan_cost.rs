@@ -1,4 +1,3 @@
-use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::abi::misc::sift_agg_forced;
 use crate::abi::par::{
     AGG_REFUSE_COST, AGG_REFUSE_NO_SOURCE, PG_COERCE_EXPLICIT_CALL, PG_F_INT8SMALLER, PG_UPPERREL_FINAL,
@@ -37,6 +36,7 @@ use core::ptr;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList};
 use sift_host::SiftError;
 use sift_pg_base::guard::cstr_or_empty;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgRef};
 use sift_pg_base::pg::planner::live;
 use sift_pg_base::zero::FromZeros;

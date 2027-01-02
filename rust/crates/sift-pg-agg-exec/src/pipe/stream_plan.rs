@@ -1,5 +1,5 @@
-use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::abi::misc::sift_agg_forced;
+use sift_pg_base::pg::borrow::PgRefOpt;
 
 use crate::common::{pg_alloc_in, pg_run_void};
 use crate::guard::opt_slice;

@@ -7,7 +7,6 @@ pub(crate) use crate::crt::host::worker_par::{
 };
 use crate::crt::host::{ERRCODE_INVALID_PARAM, pg_err};
 use core::cell::RefCell;
-use core::ffi::c_char;
 use core::sync::atomic::Ordering;
 use sift_abi::HostRel;
 use sift_host::SiftError;

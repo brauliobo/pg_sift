@@ -264,8 +264,7 @@ pub(crate) fn open_projection_source(proj_ctx: &mut crate::proj::ctx_key::CSiftA
         let mut ledger: SiftDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut sc =
             F2AsProjSrcCtx { index: idx.cast(), base: (&raw const base).cast(), ledger: &raw mut ledger, ready: false };
-        if !proj_quar_guard(&*idx.cast(), QuarWork::Src(&mut sc), c"could not be opened during execution")?
-            || !sc.ready
+        if !proj_quar_guard(&*idx.cast(), QuarWork::Src(&mut sc), c"could not be opened during execution")? || !sc.ready
         {
             return Ok(false);
         }

@@ -262,37 +262,35 @@ pub(crate) fn card_fill_col_stats_impl(
     represented_rows: u64,
     total_rows: u64,
 ) {
-    unsafe {
-        let used_ms = fold_mstats_col(csr, src_slice, leaf, read_rows, total_rows);
-        let (mut max_ndv, mut sum_ndv, mut bytes, mut nulls) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
-        let mut all_cs = true;
-        for s in src_slice {
-            let col = src_col(s, leaf);
-            if !s.has_cs || col < 0 {
-                all_cs = false;
-                break;
-            }
-            let st = sift_col_stats_get(&s.cs, col);
-            let est = f64::from(st.est_ndv);
-            if est > max_ndv {
-                max_ndv = est;
-            }
-            sum_ndv += est;
-            bytes += (st.total_bytes as f64) * s.weight;
-            let cn = sift_col_stats_nulls(&s.cs, col);
-            nulls += (cn as f64) * s.weight;
+    let used_ms = fold_mstats_col(csr, src_slice, leaf, read_rows, total_rows);
+    let (mut max_ndv, mut sum_ndv, mut bytes, mut nulls) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let mut all_cs = true;
+    for s in src_slice {
+        let col = src_col(s, leaf);
+        if !s.has_cs || col < 0 {
+            all_cs = false;
+            break;
         }
-        if !all_cs {
-            return;
+        let st = sift_col_stats_get(&s.cs, col);
+        let est = f64::from(st.est_ndv);
+        if est > max_ndv {
+            max_ndv = est;
         }
-        if !used_ms || (csr.flags & SIFT_CSTAT_HAS_NDV) == 0 {
-            csr.flags |= SIFT_CSTAT_HAS_NDV;
-            csr.ndv_est = f2_ndv_union(max_ndv, sum_ndv, read_rows as f64, total_rows as f64);
-        }
-        csr.avg_comp_bytes_row = if represented_rows > 0 { bytes / (represented_rows as f64) } else { 0.0 };
-        let scaled_nulls = nulls * (total_rows as f64) / (represented_rows.max(1) as f64);
-        csr.null_rows = scaled_nulls.min(total_rows as f64) as u64;
+        sum_ndv += est;
+        bytes += (st.total_bytes as f64) * s.weight;
+        let cn = sift_col_stats_nulls(&s.cs, col);
+        nulls += (cn as f64) * s.weight;
     }
+    if !all_cs {
+        return;
+    }
+    if !used_ms || (csr.flags & SIFT_CSTAT_HAS_NDV) == 0 {
+        csr.flags |= SIFT_CSTAT_HAS_NDV;
+        csr.ndv_est = f2_ndv_union(max_ndv, sum_ndv, read_rows as f64, total_rows as f64);
+    }
+    csr.avg_comp_bytes_row = if represented_rows > 0 { bytes / (represented_rows as f64) } else { 0.0 };
+    let scaled_nulls = nulls * (total_rows as f64) / (represented_rows.max(1) as f64);
+    csr.null_rows = scaled_nulls.min(total_rows as f64) as u64;
 }
 pub(crate) fn card_fold_mstats_joints_impl(
     src_slice: &[CF2CardMStatsSrc],
@@ -301,59 +299,57 @@ pub(crate) fn card_fold_mstats_joints_impl(
     total_rows: u64,
     out: &mut [CSiftCardJoint],
 ) -> u32 {
-    unsafe {
-        let out_slice = &mut out[..SIFT_CARD_JOINT_MAX];
-        let mut jndvs = [SiftMStatsNdv::default(); SIFT_CARD_JOINT_MAX];
-        let mut nj = 0usize;
-        for s in src_slice {
-            if !s.has_ms {
+    let out_slice = &mut out[..SIFT_CARD_JOINT_MAX];
+    let mut jndvs = [SiftMStatsNdv::default(); SIFT_CARD_JOINT_MAX];
+    let mut nj = 0usize;
+    for s in src_slice {
+        if !s.has_ms {
+            continue;
+        }
+        for j in 0..s.ms.hdr.njoints {
+            let mj = sift_mstats_joint_get(&s.ms, c_int::from(j));
+            let mut sketch = SiftMStatsNdv::default();
+            let mut la = col_to_leaf(s, ncols, i32::from(mj.col_a));
+            let mut lb = col_to_leaf(s, ncols, i32::from(mj.col_b));
+            if la < 0 || lb < 0 || la == lb {
                 continue;
             }
-            for j in 0..s.ms.hdr.njoints {
-                let mj = sift_mstats_joint_get(&s.ms, c_int::from(j));
-                let mut sketch = SiftMStatsNdv::default();
-                let mut la = col_to_leaf(s, ncols, i32::from(mj.col_a));
-                let mut lb = col_to_leaf(s, ncols, i32::from(mj.col_b));
-                if la < 0 || lb < 0 || la == lb {
-                    continue;
-                }
-                if !sift_mstats_joint_ndv(&s.ms, c_int::from(j), &mut sketch) {
-                    continue;
-                }
-                if la > lb {
-                    core::mem::swap(&mut la, &mut lb);
-                }
-                let mut slot: Option<usize> = None;
-                for (i, item) in out_slice[..nj].iter().enumerate() {
-                    if item.col_a == la as u16 && item.col_b == lb as u16 {
-                        slot = Some(i);
-                        break;
-                    }
-                }
-                let idx = match slot {
-                    Some(i) => i,
-                    None => {
-                        if nj >= SIFT_CARD_JOINT_MAX {
-                            continue;
-                        }
-                        let i = nj;
-                        nj += 1;
-                        out_slice[i] = CSiftCardJoint { col_a: la as u16, col_b: lb as u16, pad: 0, ndv_est: 0.0 };
-                        i
-                    }
-                };
-                sift_mstats_ndv_merge(&mut jndvs[idx], &sketch);
+            if !sift_mstats_joint_ndv(&s.ms, c_int::from(j), &mut sketch) {
+                continue;
             }
-        }
-        for i in 0..nj {
-            let mut est = (sift_mstats_ndv_estimate(&jndvs[i])) as f64;
-            if read_rows > 0 && total_rows > read_rows && est > 0.0 {
-                est = (total_rows as f64).min(est * ((total_rows as f64) / (read_rows as f64)).powf(0.25));
+            if la > lb {
+                core::mem::swap(&mut la, &mut lb);
             }
-            out_slice[i].ndv_est = est.max(1.0);
+            let mut slot: Option<usize> = None;
+            for (i, item) in out_slice[..nj].iter().enumerate() {
+                if item.col_a == la as u16 && item.col_b == lb as u16 {
+                    slot = Some(i);
+                    break;
+                }
+            }
+            let idx = match slot {
+                Some(i) => i,
+                None => {
+                    if nj >= SIFT_CARD_JOINT_MAX {
+                        continue;
+                    }
+                    let i = nj;
+                    nj += 1;
+                    out_slice[i] = CSiftCardJoint { col_a: la as u16, col_b: lb as u16, pad: 0, ndv_est: 0.0 };
+                    i
+                }
+            };
+            sift_mstats_ndv_merge(&mut jndvs[idx], &sketch);
         }
-        nj as u32
     }
+    for i in 0..nj {
+        let mut est = (sift_mstats_ndv_estimate(&jndvs[i])) as f64;
+        if read_rows > 0 && total_rows > read_rows && est > 0.0 {
+            est = (total_rows as f64).min(est * ((total_rows as f64) / (read_rows as f64)).powf(0.25));
+        }
+        out_slice[i].ndv_est = est.max(1.0);
+    }
+    nj as u32
 }
 pub unsafe fn sift_agg_preagg_granule_cells(
     view: Option<&sift_abi::handles::SiftCardStatsView>,

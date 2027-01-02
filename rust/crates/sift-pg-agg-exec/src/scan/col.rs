@@ -1,4 +1,3 @@
-use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::abi::pg_leaves::c_try;
 use crate::abi::vec::CSiftBatchSel;
 use crate::c::sift_host_free;
@@ -24,6 +23,7 @@ use sift_agg_vexpr::stream::fill_stream_batch_sel;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_AGG_MAX_COLS, SIFT_AGG_SCALE_DATUM};
 use sift_pg_base::abi::consts_shared::FIRST_LOW_INVALID_HEAP_ATT;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::sys::pg::{RangeTblEntry, RelOptInfo, ScanState};
@@ -349,7 +349,9 @@ pub extern "C" fn sift_col_scan_plan_path_rs(
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
     pg_run_void(|| {
-        out = unsafe { c_try(|| sift_scan_pg_plan(root.as_ptr(), rel.as_ptr(), best.as_ptr(), tlist.as_ptr(), clauses.as_ptr()))? };
+        out = unsafe {
+            c_try(|| sift_scan_pg_plan(root.as_ptr(), rel.as_ptr(), best.as_ptr(), tlist.as_ptr(), clauses.as_ptr()))?
+        };
         Ok(())
     });
     out

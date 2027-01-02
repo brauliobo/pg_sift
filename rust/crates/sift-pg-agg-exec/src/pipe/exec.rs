@@ -417,7 +417,13 @@ pub extern "C" fn sift_agg_key_expr_new(
         let ext = x.ok_or_else(|| SiftError::invariant("missing ext"))?;
         let expr = e.ok_or_else(|| SiftError::invariant("missing key expr"))?;
         let cx = cx.unwrap_or_else(|| McxtRef::from_raw(ptr::null_mut()));
-        out = CSiftAggKeyExpr::new(cx, PgRef::from_raw(ps.as_ptr().cast()), ext, PgRef::from_raw(expr.as_ptr().cast()).ok_or_else(|| SiftError::invariant("missing key expr"))?)?.as_ptr();
+        out = CSiftAggKeyExpr::new(
+            cx,
+            PgRef::from_raw(ps.as_ptr().cast()),
+            ext,
+            PgRef::from_raw(expr.as_ptr().cast()).ok_or_else(|| SiftError::invariant("missing key expr"))?,
+        )?
+        .as_ptr();
         Ok(())
     });
     out.cast()

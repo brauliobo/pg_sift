@@ -1,4 +1,3 @@
-use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::abi::agg::SIFT_AGG_MAX_COLS;
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
 use crate::abi::vec::{CSiftStrView, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_NUM128, SVEC_STRVIEW};
@@ -20,6 +19,7 @@ use sift_abi::float::f8_cmp;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::check_interrupts;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
 use sift_pg_base::pg::{PgBox, borrow::PgRef};

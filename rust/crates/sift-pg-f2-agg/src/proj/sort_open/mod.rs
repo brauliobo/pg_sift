@@ -214,7 +214,8 @@ fn open_part_streams(
                 sift_r3_pg_phase_open_stream();
                 let row: *mut CSiftCell = alloc_typed(s.hv.store_ncols.max(1) as usize, false)?;
                 let row_sl = sift_pg_base::guard::opt_slice_mut(row, s.hv.store_ncols.max(1) as usize);
-                let stream = s.open_stream(read, &mut *dead, &mut *guard, pr, row_sl, srv.why == SPW_COL_DELTA, first_kind)?;
+                let stream =
+                    s.open_stream(read, &mut *dead, &mut *guard, pr, row_sl, srv.why == SPW_COL_DELTA, first_kind)?;
                 s.streams.push(stream);
                 s.add_source(Source::Part(s.streams.len() - 1), heap)?;
                 let delta = sift_r3_pg_mcxt_child_delta(&mut s.last_child);

@@ -149,7 +149,7 @@
 4	fn	shutdown_arms
 4	fn	sift_agg_elem_ord_slot
 7	fn	sift_agg_group_update_cells
-7	fn	sift_agg_key_expr_new
+10	fn	sift_agg_key_expr_new
 3	fn	sift_agg_par_dist_add
 19	fn	sift_agg_par_fold_stats
 3	fn	sift_agg_pipe_finish

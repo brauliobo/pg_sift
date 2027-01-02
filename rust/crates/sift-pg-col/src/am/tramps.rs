@@ -66,7 +66,7 @@ macro_rules! col_opt_str {
         #[unsafe(no_mangle)]
         pub extern "C" fn $name(index: Option<&sift_abi::HostRel>) -> *const c_char {
             let Some(index) = index else { return $def };
-            let (p, _) = unsafe { option_text(index, $id) };
+            let (p, _) = option_text(index, $id);
             p.map_or($def, core::ffi::CStr::as_ptr)
         }
     };
@@ -193,11 +193,9 @@ pub unsafe extern "C" fn sift_col_options_key_cut(index: *mut sift_abi::HostRel)
 }
 pub extern "C" fn sift_col_options_key_cut_auto(index: Option<&sift_abi::HostRel>) -> bool {
     let Some(index) = index else { return false };
-    unsafe {
-        let (kc_p, kc_off) = option_text(index, 22);
-        let (_, kk_off) = option_text(index, 26);
-        key_cut_is_auto(kc_off as i32, kk_off as i32, kc_p.map(|p| p.to_str().unwrap_or("")))
-    }
+    let (kc_p, kc_off) = option_text(index, 22);
+    let (_, kk_off) = option_text(index, 26);
+    key_cut_is_auto(kc_off as i32, kk_off as i32, kc_p.map(|p| p.to_str().unwrap_or("")))
 }
 pub fn sift_col_paths_unresolved(index: &sift_abi::HostRel) -> bool {
     paths_is_unresolved(option_text(index, 0).0.and_then(|p| p.to_str().ok()).unwrap_or(""))

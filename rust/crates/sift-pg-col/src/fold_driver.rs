@@ -291,10 +291,7 @@ pub unsafe extern "C" fn sift_srcfold_new(
         })
     }
 }
-pub extern "C" fn sift_srcfold_batch(
-    f: Option<&SiftSrcFold>,
-    b: Option<&sift_abi::handles::SiftAggBatch>,
-) {
+pub extern "C" fn sift_srcfold_batch(f: Option<&SiftSrcFold>, b: Option<&sift_abi::handles::SiftAggBatch>) {
     let (Some(f), Some(b)) = (f, b) else { return };
     unsafe { pg_global::result(|| srcfold_batch_driver(f, b)) }
 }

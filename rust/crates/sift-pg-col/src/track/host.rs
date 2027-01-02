@@ -247,11 +247,7 @@ pub extern "C" fn sift_col_hear_apply(
         })
     }
 }
-pub extern "C" fn sift_col_hear_may_make(
-    heap: Option<&HostRel>,
-    index: Option<&HostRel>,
-    concurrent: bool,
-) -> bool {
+pub extern "C" fn sift_col_hear_may_make(heap: Option<&HostRel>, index: Option<&HostRel>, concurrent: bool) -> bool {
     let Some(heap) = heap else { return false };
     crate::common::rel_entry_out(index, false, |index| sift_rs_col_hear_may_make(heap, index, concurrent))
 }
@@ -299,11 +295,7 @@ pub unsafe extern "C" fn sift_col_track_awaits_update() -> bool {
         })
     }
 }
-pub extern "C" fn sift_col_swap_origin(
-    heap: Option<&HostRel>,
-    index: Option<&HostRel>,
-    triggered: bool,
-) -> u32 {
+pub extern "C" fn sift_col_swap_origin(heap: Option<&HostRel>, index: Option<&HostRel>, triggered: bool) -> u32 {
     let (Some(heap), Some(index)) = (heap, index) else { return 0 };
     unsafe {
         pg_result_out(index.as_ptr(), 0, |out| {

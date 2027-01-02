@@ -1,4 +1,3 @@
-use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::abi::vec::{
     SVEC_BOOL, SVEC_DICT32, SVEC_I32, SVEC_INTERVAL, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW, SVEC_UUID,
 };
@@ -8,6 +7,7 @@ use core::mem::MaybeUninit;
 use core::ptr;
 use sift_pg_base::abi::consts::SIFT_GATHER_NONE;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_vec::VEC_WORDS;
 pub extern "C" fn sift_gather_width(t: u32) -> usize {
     match t {
