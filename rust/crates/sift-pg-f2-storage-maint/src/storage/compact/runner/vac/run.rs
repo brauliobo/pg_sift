@@ -435,7 +435,7 @@ impl VacTailHost for PgVacMainHost<'_, '_> {
 
     fn merge_neighbours(&mut self) -> Result<(), SiftError> {
         let rel = self.0.rel;
-        unsafe {
+        {
             pg_try_void(move || {
                 let _ = sift_compact_merge_neighbours(rel);
             })
@@ -737,7 +737,7 @@ pub(crate) fn run_hand_off_host(
     run_hand_off(
         &infos,
         backpressure,
-        |i, bg| unsafe {
+        |i, bg| {
             let e = &entries[i];
             pg_try(move || {
                 let mut sd = false;
@@ -760,7 +760,7 @@ pub(crate) fn run_hand_off_host(
             let e: *const CSiftPartitionEntry = &entries[i];
             pg_try(move || sift_l0_slab_due(rel, &*e, horizon).state)
         },
-        |i| unsafe {
+        |i| {
             let e = &entries[i];
             pg_try(move || sift_f2_vac_has_high_cd(rel, e))
         },
@@ -771,7 +771,7 @@ pub(crate) fn run_hand_off_host(
                 sift_f2_maint_request(rel.as_ptr(), SIFT_MK_SLAB_FLUSH, er.part_id, er.key_lo.as_ptr())
             })
         },
-        |i| unsafe {
+        |i| {
             let e = &entries[i];
             pg_try(move || sift_f2_vac_request_compact(rel, e, true))
         },
@@ -787,7 +787,7 @@ pub(crate) fn run_hand_off_host(
                 }
             })
         },
-        || unsafe { pg_try(move || sift_f2_maint_queue_rewrites(rel, &mr, backpressure)) },
+        || { pg_try(move || sift_f2_maint_queue_rewrites(rel, &mr, backpressure)) },
     )
 }
 

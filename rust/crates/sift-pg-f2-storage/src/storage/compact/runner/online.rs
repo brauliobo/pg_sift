@@ -61,7 +61,7 @@ impl DerivedView {
 impl Drop for DerivedView {
     fn drop(&mut self) {
         // SAFETY: the view is empty or came from `sift_derived_list_prepare`.
-        unsafe { sift_derived_list_view_end(&mut self.0) };
+        { sift_derived_list_view_end(&mut self.0) };
     }
 }
 
@@ -210,7 +210,7 @@ impl<'a> PgCompact<'a> {
 
         let (fold, deletes) = (*fold, run.deletes(to));
         // SAFETY: the tables have an entry for each granule of the part, and a bitmap a bit for each of its rows.
-        unsafe {
+        {
             match to {
                 Deletes::Unsettled => sift_compact_collect_unsettled_dead(
                     rel,
@@ -233,7 +233,7 @@ impl<'a> PgCompact<'a> {
     fn lock_page(&mut self, block: u32, nowait: bool) -> Result<bool, SiftError> {
         let rel = self.job.rel;
         // SAFETY: the relation is open.
-        pg_try(|| unsafe { sift_f2c_page_lock(rel, block, nowait) })
+        pg_try(|| { sift_f2c_page_lock(rel, block, nowait) })
     }
 }
 
@@ -305,7 +305,7 @@ impl OnlineHost for PgCompact<'_> {
         let (job, run) = self.online()?;
         let CompactJob { part_id, outputs, fold, .. } = job;
         // SAFETY: the parts that read the view are written, and the fold is open.
-        pg_try_void(|| unsafe {
+        pg_try_void(|| {
             if let Some(derived) = job.derived.as_deref_mut() {
                 sift_derived_list_view_end(derived);
             }
@@ -328,7 +328,7 @@ impl OnlineHost for PgCompact<'_> {
             return Ok(true);
         }
         // SAFETY: these outputs belong to the job and the collected records stay live until adoption finishes.
-        let adopted = unsafe { sift_compact_adopt_deletes(rel, *part_id, of, outputs.as_mut_slice()) }?;
+        let adopted = { sift_compact_adopt_deletes(rel, *part_id, of, outputs.as_mut_slice()) }?;
         *of = Vec::new();
         Ok(adopted)
     }
@@ -463,7 +463,7 @@ impl OnlineHost for PgCompact<'_> {
         if fold.is_none() {
             return Ok(true);
         }
-        pg_try(|| unsafe {
+        pg_try(|| {
             sift_f2c_fold_commit(
                 *fold,
                 &run.entry,
@@ -539,7 +539,7 @@ impl OnlineHost for PgCompact<'_> {
         let mut abandoned = core::mem::take(*outputs);
         let fold = core::mem::replace(fold, CompactFold::NONE);
         // SAFETY: nothing of the compaction was published.
-        pg_try_void(|| unsafe {
+        pg_try_void(|| {
             sift_f2s_lineage_abort(rel, run.lineage);
             if !fold.is_none() {
                 sift_f2c_fold_finish(fold, false, xact::interrupt_holdoff_count());

@@ -43,14 +43,14 @@ fn sift_host_pin_heap() {
     unsafe { crate::f2::storage::compact::runner::batch_api::sift_host_pin_heap() };
 }
 #[inline]
-pub(crate) unsafe fn sift_f2s_lineage_abort(rel: &HostRel, lineage: &mut LineagePrepared) {
+pub(crate) fn sift_f2s_lineage_abort(rel: &HostRel, lineage: &mut LineagePrepared) {
     unsafe { (crate::host::bindings().scope.sift_f2s_lineage_abort)(rel.as_ptr(), ptr::from_mut(lineage).cast()) };
 }
 use crate::f2::storage::compact::runner::f2cv_op::{sift_f2c_compact_note, sift_transform_has_preagg};
 use crate::storage::compact::runner::rust_deps::{
     sift_fsm_note_orphans, sift_manifest_batch_expect, sift_manifest_batch_put, sift_manifest_batch_retire,
 };
-pub(super) unsafe fn compact_memory(parent: &sift_abi::HostMemCtx, participants: c_int) -> CMemTracker {
+pub(super) fn compact_memory(parent: &sift_abi::HostMemCtx, participants: c_int) -> CMemTracker {
     let host = crate::host::bindings();
     let name = c"f2_compact";
     unsafe {
@@ -81,7 +81,7 @@ pub(super) struct CompactSlice<'a> {
     pub hi: u32,
 }
 
-pub(super) unsafe fn sift_compact_write_slice<'a>(
+pub(super) fn sift_compact_write_slice<'a>(
     rel: &HostRel,
     part_id: u64,
     spec: &CSiftPartSpec,
@@ -174,7 +174,7 @@ pub(super) unsafe fn sift_compact_write_slice<'a>(
         })
     }
 }
-pub unsafe fn sift_compact_batch_write(
+pub fn sift_compact_batch_write(
     b: &mut CSiftCompactBatch,
     source: &sift_abi::handles::SiftSpool,
     n: c_int,

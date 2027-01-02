@@ -147,7 +147,7 @@ pub(crate) fn same_cubes(h: &CSiftHybridCtx<'_>, p: usize) -> Result<bool, SiftE
 
 /// Whether the rows of a granule have column updates to fold in.
 pub(crate) fn folds_granule(hx: &CSiftHybridCtx<'_>, p: usize, g: u32) -> Result<bool, SiftError> {
-    unsafe { pg_try(move || sift_f2c_hyb_fold_granule(hx.fold, hx.in_parts[p].d.part_gen, g)) }
+    pg_try(move || sift_f2c_hyb_fold_granule(hx.fold, hx.in_parts[p].d.part_gen, g))
 }
 
 /// The lowest and highest key of a granule, read from its rows.

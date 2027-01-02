@@ -62,7 +62,7 @@ use crate::f2::storage::compact::runner::f2cv_op::{
 use crate::f2::storage::compact::runner::vac::maint_api::sift_manifest_read_parts;
 use crate::storage::compact::runner::rust_deps::sift_plan_cache_directory;
 use crate::storage::compact::runner::vac::pg_leaves::{sift_f2v_meta_version, sift_f2v_read_col_delta_anchor};
-pub(crate) unsafe fn vac_maint_enq_one_try(req: &mut CMaintReq, is_prepare: bool) -> Result<(), SiftError> {
+pub(crate) fn vac_maint_enq_one_try(req: &mut CMaintReq, is_prepare: bool) -> Result<(), SiftError> {
     unsafe {
         pg_try_void(move || {
             let (kind, db) = (req.kind as i32, req.db);
@@ -96,7 +96,7 @@ unsafe extern "C" fn ask_queue_cb(event: c_int, _arg: *mut c_void) {
             }
         }
     }
-    unsafe {
+    {
         run_pg_call(None, || {
             let _g = ResetAskedGuard;
             sift_rs_vac_req_drain(mode)?;
@@ -104,7 +104,7 @@ unsafe extern "C" fn ask_queue_cb(event: c_int, _arg: *mut c_void) {
         });
     }
 }
-unsafe fn maint_request_opts(rel: &HostRel, req: CMaintReq) -> bool {
+fn maint_request_opts(rel: &HostRel, req: CMaintReq) -> bool {
     unsafe {
         let chk = sift_f2v_req_check(rel.as_ptr(), req.kind as i32);
         if chk == 0 {
@@ -135,7 +135,7 @@ unsafe fn maint_request_opts(rel: &HostRel, req: CMaintReq) -> bool {
         true
     }
 }
-unsafe fn init_maint_req(
+fn init_maint_req(
     rel: &HostRel,
     kind: c_int,
     tier: c_int,
@@ -156,7 +156,7 @@ unsafe fn init_maint_req(
     }
 }
 
-pub unsafe fn sift_f2_vac_request_parts(
+pub fn sift_f2_vac_request_parts(
     rel: &HostRel,
     kind: c_int,
     tier: c_int,
@@ -166,7 +166,7 @@ pub unsafe fn sift_f2_vac_request_parts(
     wake_backoff: bool,
     horizon: u64,
 ) -> bool {
-    unsafe {
+    {
         let mut req = init_maint_req(rel, kind, tier, part_id, key_lo.filter(|_| part_id != 0));
         req.urgency = urgency;
         req.wake_backoff = wake_backoff;
@@ -174,7 +174,7 @@ pub unsafe fn sift_f2_vac_request_parts(
         maint_request_opts(rel, req)
     }
 }
-unsafe fn queue_refresh_inner(index: &HostRel, base: u32, mut policy: CSiftRefreshPolicy, urgency: u32, wake: bool) {
+fn queue_refresh_inner(index: &HostRel, base: u32, mut policy: CSiftRefreshPolicy, urgency: u32, wake: bool) {
     unsafe {
         policy.base = base;
         let mut req = CMaintReq::default();
@@ -194,21 +194,21 @@ pub unsafe extern "C" fn sift_f2_queue_refresh(index: *mut HostRel, base: u32, p
 pub unsafe extern "C" fn sift_f2_queue_refresh_wake(index: *mut HostRel, base: u32, policy: CSiftRefreshPolicy) {
     unsafe { queue_refresh_inner(&*index, base, policy, 1000, true) };
 }
-pub unsafe fn sift_f2_maint_request_settle(rel: &HostRel, part_id: u64, key_lo: &[u8; 40]) {
+pub fn sift_f2_maint_request_settle(rel: &HostRel, part_id: u64, key_lo: &[u8; 40]) {
     unsafe {
         let mut req = init_maint_req(rel, SIFT_MK_L0_SETTLE, SIFT_MAINT_TIER_DEFAULT, part_id, Some(key_lo));
         req.not_before = GetCurrentTimestamp() + i64::from(sift_f2v_naptime_ms()) * 1000;
         let _ = maint_request_opts(rel, req);
     }
 }
-pub unsafe fn sift_f2_maint_request_tier(
+pub fn sift_f2_maint_request_tier(
     rel: &HostRel,
     kind: c_int,
     tier: c_int,
     part_id: u64,
     key_lo: Option<&[u8; 40]>,
 ) -> bool {
-    unsafe { sift_f2_vac_request_parts(rel, kind, tier, 0, part_id, key_lo, false, 0) }
+    sift_f2_vac_request_parts(rel, kind, tier, 0, part_id, key_lo, false, 0)
 }
 /// Asks the maintenance for work of `kind` on the relation, or on one partition of it by id and lower key.
 pub fn maint_request(rel: &HostRel, kind: c_int, part: Option<(u64, &[u8; 40])>) -> Result<bool, SiftError> {
@@ -254,7 +254,7 @@ pub fn sift_f2_vac_plan_budget(budget: u64) -> u64 {
         .min(budget)
         .min(sift_f2_vac_output_budget())
 }
-unsafe fn pressure_target(rel: &HostRel, e: &CSiftPartitionEntry, selected: bool) -> bool {
+fn pressure_target(rel: &HostRel, e: &CSiftPartitionEntry, selected: bool) -> bool {
     unsafe {
         if e.l0_count < 2 || !sift_f2_l0_crowded(rel) {
             return false;
@@ -285,7 +285,7 @@ unsafe fn pressure_target(rel: &HostRel, e: &CSiftPartitionEntry, selected: bool
         PRESSURE_CACHE.with(|c| c.borrow().target == e.part_id)
     }
 }
-unsafe fn part_settled(rel: &HostRel, part: &CSiftPartDesc, horizon: u64) -> bool {
+fn part_settled(rel: &HostRel, part: &CSiftPartDesc, horizon: u64) -> bool {
     unsafe {
         let mut d = *part;
         if d.dv_blk == INVALID_BLOCK_NUMBER {
@@ -301,7 +301,7 @@ unsafe fn part_settled(rel: &HostRel, part: &CSiftPartDesc, horizon: u64) -> boo
     }
 }
 
-unsafe fn plan_with_ranges<'a>(
+fn plan_with_ranges<'a>(
     rel: &HostRel,
     part_id: u64,
     spec: &CSiftPartSpec,
@@ -330,7 +330,7 @@ unsafe fn plan_with_ranges<'a>(
     }
 }
 
-pub unsafe fn sift_f2_vac_plan_partition<'a>(
+pub fn sift_f2_vac_plan_partition<'a>(
     rel: &HostRel,
     spec: &CSiftPartSpec,
     e: &CSiftPartitionEntry,
@@ -423,7 +423,7 @@ pub unsafe fn sift_f2_vac_plan_partition<'a>(
         groups
     }
 }
-pub unsafe fn sift_f2_vac_planned_groups(
+pub fn sift_f2_vac_planned_groups(
     rel: &HostRel,
     spec: &CSiftPartSpec,
     e: &CSiftPartitionEntry,

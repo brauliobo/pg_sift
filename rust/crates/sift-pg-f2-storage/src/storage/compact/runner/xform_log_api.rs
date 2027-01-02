@@ -31,11 +31,11 @@ sift_pg_base::pg_backend_local! {
     static DEP_HINT_VAL: Cell<bool> = const { Cell::new(false) };
 }
 use crate::f2::storage::compact::runner::f2cv_op::{sift_transform_has_preagg, sift_xform_pg_has_scope_dep};
-unsafe fn has_derived_dependents(rel: &sift_abi::HostRel) -> bool {
-    unsafe { sift_transform_has_preagg(rel) || sift_xform_pg_has_scope_dep(rel) }
+fn has_derived_dependents(rel: &sift_abi::HostRel) -> bool {
+    sift_transform_has_preagg(rel) || sift_xform_pg_has_scope_dep(rel)
 }
-pub unsafe fn sift_transform_dep_hint_begin(rel: &sift_abi::HostRel) {
-    let (val, oid) = unsafe { (has_derived_dependents(rel), rel.oid()) };
+pub fn sift_transform_dep_hint_begin(rel: &sift_abi::HostRel) {
+    let (val, oid) = { (has_derived_dependents(rel), rel.oid()) };
     DEP_HINT_VAL.with(|c| c.set(val));
     DEP_HINT_REL.with(|c| c.set(oid));
 }
@@ -43,7 +43,7 @@ pub fn sift_transform_dep_hint_end() {
     DEP_HINT_REL.with(|c| c.set(0));
     DEP_HINT_VAL.with(|c| c.set(false));
 }
-pub unsafe fn sift_transform_needed(rel: &sift_abi::HostRel) -> bool {
+pub fn sift_transform_needed(rel: &sift_abi::HostRel) -> bool {
     unsafe { sift_transform_has_preagg(rel) || (crate::host::bindings().scope.sift_f2s_bridge_needed)(rel.as_ptr()) }
 }
 pub fn transform_sources(rel: &sift_abi::HostRel, part: PartViewRef<'_>) -> Result<Option<(u32, Vec<u64>)>, SiftError> {
@@ -60,12 +60,12 @@ pub fn transform_sources(rel: &sift_abi::HostRel, part: PartViewRef<'_>) -> Resu
     .iter()
     .map(|s| s.generation)
     .collect();
-    unsafe {
+    {
         crate::storage::compact::xform::batch::sift_transform_event_free(&mut ev);
     }
     Ok(Some((flags, sources)))
 }
-pub unsafe fn sift_transform_encode_inline<'a>(d: &mut CSiftTransformDraft, ngranules: u32) -> &'a [u8] {
+pub fn sift_transform_encode_inline<'a>(d: &mut CSiftTransformDraft, ngranules: u32) -> &'a [u8] {
     unsafe {
         pg_global::result_out(&[][..], |raw| {
             *raw = sift_rs_xform_encode_inline_full(d, ngranules)?;
@@ -73,7 +73,7 @@ pub unsafe fn sift_transform_encode_inline<'a>(d: &mut CSiftTransformDraft, ngra
         })
     }
 }
-pub unsafe fn sift_transform_prepare_batch(
+pub fn sift_transform_prepare_batch(
     rel: &sift_abi::HostRel,
     drafts: &[CSiftTransformDraft],
 ) -> CSiftTransformPrepared {
@@ -95,10 +95,10 @@ pub unsafe fn sift_transform_prepare_batch(
         })
     }
 }
-pub unsafe fn sift_transform_commit(rel: &sift_abi::HostRel, prep: &mut CSiftTransformPrepared) {
+pub fn sift_transform_commit(rel: &sift_abi::HostRel, prep: &mut CSiftTransformPrepared) {
     unsafe { pg_result(rel.as_ptr(), || sift_rs_xform_finish_prepared(rel, prep, true)) };
 }
-pub unsafe fn sift_transform_abort(rel: &sift_abi::HostRel, prep: &mut CSiftTransformPrepared) {
+pub fn sift_transform_abort(rel: &sift_abi::HostRel, prep: &mut CSiftTransformPrepared) {
     unsafe { pg_result(rel.as_ptr(), || sift_rs_xform_finish_prepared(rel, prep, false)) };
 }
 pub fn sift_transform_part_blocks(
@@ -109,7 +109,7 @@ pub fn sift_transform_part_blocks(
     sift_xform_pg_visit(18);
     part_blocks_inner(rel, part, keep)
 }
-pub unsafe fn sift_transform_max_seq_at_version(rel: &sift_abi::HostRel, max_manifest_version: u64) -> u64 {
+pub fn sift_transform_max_seq_at_version(rel: &sift_abi::HostRel, max_manifest_version: u64) -> u64 {
     unsafe {
         sift_xform_pg_visit(20);
         let mut rv: CSiftTransformRootView = FromZeros::new_zeroed();
@@ -125,7 +125,7 @@ pub unsafe fn sift_transform_max_seq_at_version(rel: &sift_abi::HostRel, max_man
 ///
 /// # Safety
 /// `rel` is open and locked for writing.
-pub unsafe fn sift_transform_prune(
+pub fn sift_transform_prune(
     rel: &sift_abi::HostRel,
     named: &[u64],
     min_preagg_version: u64,
@@ -133,7 +133,7 @@ pub unsafe fn sift_transform_prune(
 ) -> Result<(), SiftError> {
     sift_xform_pg_visit(21);
     // SAFETY: the caller upholds the same contract.
-    unsafe { sift_rs_xform_prune_full(rel, named, min_preagg_version, min_corr_ack_seq) }
+    sift_rs_xform_prune_full(rel, named, min_preagg_version, min_corr_ack_seq)
 }
 pub unsafe extern "C" fn sift_transform_move_event(
     rel: *mut sift_abi::HostRel,

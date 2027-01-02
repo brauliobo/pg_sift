@@ -45,11 +45,11 @@ pub use crate::storage::compact::runner::rust_deps::{
     sift_del_bulk, sift_f2_store_open, sift_fsm_quarantine_peek, sift_fsm_reclaim_maintenance, sift_fsm_stats_fast,
 };
 #[inline]
-pub unsafe fn sift_f2s_bridge_prune(rel: &HostRel) {
+pub fn sift_f2s_bridge_prune(rel: &HostRel) {
     unsafe { (crate::host::bindings().scope.sift_f2s_bridge_prune)(rel.as_ptr()) };
 }
 #[inline]
-pub unsafe fn sift_col_meta_note_ok(rel: &HostRel, job: c_int, start: i64, is_flush: bool) {
+pub fn sift_col_meta_note_ok(rel: &HostRel, job: c_int, start: i64, is_flush: bool) {
     unsafe { crate::f2::storage::root::rel::meta_ops::sift_col_meta_note_ok(rel, job, start, is_flush) };
 }
 pub use crate::f2::storage::compact::runner::f2cv_op::{
@@ -70,16 +70,16 @@ pub unsafe extern "C" fn sift_f2_compact_policy(rel: *mut HostRel) -> CSiftCompa
         p
     }
 }
-pub unsafe fn l0_threshold(rel: &HostRel) -> u32 {
+pub fn l0_threshold(rel: &HostRel) -> u32 {
     let t = unsafe { sift_f2_compact_policy(rel.as_ptr()).l0_threshold };
     if t > 0 { t as u32 } else { SIFT_COMPACT_L0_FANOUT }
 }
-pub unsafe fn sift_f2_l0_crowded(rel: &HostRel) -> bool {
+pub fn sift_f2_l0_crowded(rel: &HostRel) -> bool {
     let mut n = 0u32;
     let l0 = unsafe { sift_plan_cache_l0_count(rel, &mut n) };
     sift_compact_l0_crowded_count(l0, n)
 }
-pub unsafe fn single_dead_l0(rel: &HostRel, e: &CSiftPartitionEntry) -> bool {
+pub fn single_dead_l0(rel: &HostRel, e: &CSiftPartitionEntry) -> bool {
     unsafe {
         if e.l0_count != 1 || e.total_dead == 0 {
             return false;
@@ -100,8 +100,8 @@ pub unsafe fn single_dead_l0(rel: &HostRel, e: &CSiftPartitionEntry) -> bool {
         })
     }
 }
-pub unsafe fn sift_f2_fold_pages(rel: &HostRel, e: &CSiftPartitionEntry) -> u32 {
-    unsafe {
+pub fn sift_f2_fold_pages(rel: &HostRel, e: &CSiftPartitionEntry) -> u32 {
+    {
         if (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 {
             return 0;
         }
@@ -110,17 +110,17 @@ pub unsafe fn sift_f2_fold_pages(rel: &HostRel, e: &CSiftPartitionEntry) -> u32 
         if sift_f2_fold_due_raw(rel, npages, flags, e.total_bytes) { npages } else { 0 }
     }
 }
-pub unsafe fn sift_f2_vac_has_high_cd(rel: &HostRel, e: &CSiftPartitionEntry) -> bool {
-    unsafe { sift_f2_fold_pages(rel, e) >= SIFT_COL_DELTA_HIGH_FOLD_PAGES }
+pub fn sift_f2_vac_has_high_cd(rel: &HostRel, e: &CSiftPartitionEntry) -> bool {
+    sift_f2_fold_pages(rel, e) >= SIFT_COL_DELTA_HIGH_FOLD_PAGES
 }
-pub unsafe fn partition_dead_due(rel: &HostRel, e: &CSiftPartitionEntry) -> bool {
+pub fn partition_dead_due(rel: &HostRel, e: &CSiftPartitionEntry) -> bool {
     unsafe {
         let (dead, rows) = (e.total_dead, e.total_rows);
         dead > 0 && (dead as f64) / (rows as f64) >= sift_f2_compact_policy(rel.as_ptr()).dead_scale
     }
 }
-pub unsafe fn sift_f2_vac_request_compact(rel: &HostRel, e: &CSiftPartitionEntry, planned: bool) -> bool {
-    unsafe {
+pub fn sift_f2_vac_request_compact(rel: &HostRel, e: &CSiftPartitionEntry, planned: bool) -> bool {
+    {
         let keep_dead = sift_f2v_keeps_dead(rel);
         let l0_thr = l0_threshold(rel);
         let sdl0 = !keep_dead && single_dead_l0(rel, e);
@@ -180,7 +180,7 @@ pub unsafe fn sift_f2_vac_request_compact(rel: &HostRel, e: &CSiftPartitionEntry
         }
     }
 }
-pub unsafe fn partition_compact_due(
+pub fn partition_compact_due(
     rel: &HostRel,
     store: &CSiftF2Store,
     e: &CSiftPartitionEntry,
@@ -253,7 +253,7 @@ pub unsafe extern "C" fn sift_f2_request_tail_if_due(rel: *mut HostRel) -> bool 
             )
     }
 }
-pub unsafe fn sift_f2_maint_queue_rewrites(rel: &HostRel, mr: &CSiftManifestRead, backpressure: bool) -> bool {
+pub fn sift_f2_maint_queue_rewrites(rel: &HostRel, mr: &CSiftManifestRead, backpressure: bool) -> bool {
     unsafe {
         let mut ok = true;
         if !backpressure

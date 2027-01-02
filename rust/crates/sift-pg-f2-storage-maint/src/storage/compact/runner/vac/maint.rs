@@ -54,7 +54,7 @@ impl PgMaintHost<'_, '_> {
 
     fn read_entries(&mut self, key_lo: Option<&[u8; 40]>) -> Result<Vec<VacPartInfo>, SiftError> {
         let (rel, claim) = (self.ctx.rel, self.ctx.claim);
-        let rd = unsafe {
+        let rd = {
             pg_try(move || {
                 if let Some(key_lo) = key_lo {
                     sift_manifest_read_leaf_from(rel, key_lo)
@@ -114,24 +114,24 @@ impl CompactWalkHost for PgMaintHost<'_, '_> {
     fn fold_pages(&mut self, e: &VacPartInfo) -> Result<u32, SiftError> {
         let raw = self.raw_for(e);
         let rel = self.ctx.rel;
-        unsafe { pg_try(move || sift_f2_fold_pages(rel, &raw)) }
+        pg_try(move || sift_f2_fold_pages(rel, &raw))
     }
 
     fn partition_dead_due(&mut self, e: &VacPartInfo) -> Result<bool, SiftError> {
         let raw = self.raw_for(e);
         let rel = self.ctx.rel;
-        unsafe { pg_try(move || partition_dead_due(rel, &raw)) }
+        pg_try(move || partition_dead_due(rel, &raw))
     }
 
     fn single_dead_l0(&mut self, e: &VacPartInfo) -> Result<bool, SiftError> {
         let raw = self.raw_for(e);
         let rel = self.ctx.rel;
-        unsafe { pg_try(move || single_dead_l0(rel, &raw)) }
+        pg_try(move || single_dead_l0(rel, &raw))
     }
 
     fn l0_crowded(&mut self) -> Result<bool, SiftError> {
         let rel = self.ctx.rel;
-        pg_try(move || unsafe { sift_f2_l0_crowded(rel) })
+        pg_try(move || { sift_f2_l0_crowded(rel) })
     }
 
     fn pacer_defer_p2(&mut self) -> Result<bool, SiftError> {
@@ -238,7 +238,7 @@ impl CompactWalkHost for PgMaintHost<'_, '_> {
     fn request_tier(&mut self, kind: i32, tier: i32, e: &VacPartInfo) -> Result<bool, SiftError> {
         let raw = self.raw_for(e);
         let rel = self.ctx.rel;
-        unsafe { pg_try(move || sift_f2_maint_request_tier(rel, kind, tier, raw.part_id, Some(&raw.key_lo))) }
+        pg_try(move || sift_f2_maint_request_tier(rel, kind, tier, raw.part_id, Some(&raw.key_lo)))
     }
 }
 
@@ -250,7 +250,7 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
     fn slab_due(&mut self, e: &VacPartInfo) -> Result<(i32, u32, u64), SiftError> {
         let raw = self.raw_for(e);
         let (rel, horizon) = (self.ctx.rel, self.ctx.horizon);
-        let sl = unsafe { pg_try(move || sift_l0_slab_due(rel, &raw, horizon))? };
+        let sl = { pg_try(move || sift_l0_slab_due(rel, &raw, horizon))? };
         Ok((sl.state, sl.head, sl.wait_xid))
     }
 
@@ -346,7 +346,7 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
 
     fn merge_neighbours(&mut self) -> Result<(), SiftError> {
         let rel = self.ctx.rel;
-        unsafe {
+        {
             pg_try_void(move || {
                 let _ = sift_compact_merge_neighbours(rel);
             })
@@ -369,7 +369,7 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
 
     fn has_pack_owners_compat(&mut self) -> Result<bool, SiftError> {
         let rel = self.ctx.rel;
-        pg_try(move || (unsafe { sift_f2v_meta_compat_flags(rel) } & SIFT_COMPAT_PACK_OWNERS) != 0)
+        pg_try(move || ({ sift_f2v_meta_compat_flags(rel) } & SIFT_COMPAT_PACK_OWNERS) != 0)
     }
 
     fn standby_blocks_tail(&mut self) -> Result<bool, SiftError> {
@@ -425,7 +425,7 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
     fn post_compact_target(&mut self, target: &VacPartInfo, backpressure: bool) -> Result<bool, SiftError> {
         let raw = self.raw_for(target);
         let (rel, horizon) = (self.ctx.rel, self.ctx.horizon);
-        unsafe {
+        {
             pg_try(move || {
                 let mut fresh: CSiftPartitionEntry = FromZeros::new_zeroed();
                 sift_f2_vac_seal_parts(rel, horizon, Some(&raw));
@@ -501,7 +501,7 @@ pub(super) fn run_note_flushes_host(
         settle_min,
         |i| {
             let fe = entries[i];
-            unsafe {
+            {
                 pg_try_void(move || {
                     sift_f2_maint_request_settle(rel, fe.part_id, &fe.key_lo);
                 })
@@ -531,7 +531,7 @@ pub(super) fn run_note_flushes_host(
         },
         |i, kind, tier, urg, hor| {
             let fe = entries[i];
-            unsafe {
+            {
                 pg_try_void(move || {
                     let _ = sift_f2_vac_request_parts(rel, kind, tier, urg, fe.part_id, Some(&fe.key_lo), true, hor);
                 })

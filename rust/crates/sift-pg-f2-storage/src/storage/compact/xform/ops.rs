@@ -217,7 +217,7 @@ fn resolved_lineage_key(
         prev_epoch_digest,
     }
 }
-unsafe fn materialize_lineage_view(
+fn materialize_lineage_view(
     cached: &CachedResolvedLineage,
     out_view: &mut CSiftCompactLineageView,
 ) -> Result<(), SiftError> {
@@ -319,7 +319,7 @@ impl PgResolveHost<'_> {
             return Ok(None);
         };
         let res = event_view_to_owned(&ev);
-        unsafe { crate::f2::storage::compact::xform::batch::sift_transform_event_free(&mut ev) };
+        { crate::f2::storage::compact::xform::batch::sift_transform_event_free(&mut ev) };
         res.map(Some)
     }
 }
@@ -374,7 +374,7 @@ impl ResolveHost for PgResolveHost<'_> {
     }
 }
 
-pub unsafe fn sift_rs_xform_resolve_preagg(
+pub fn sift_rs_xform_resolve_preagg(
     base_rel: &sift_abi::HostRel,
     part_gen: u64,
     header_blk: u32,
@@ -385,7 +385,7 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
     out_view: &mut CSiftCompactLineageView,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         *ok_out = false;
         let cache_key = resolved_lineage_key(base_rel, part_gen, header_blk, ngranules, nrows, previous);
         let hit = RESOLVED_LINEAGE_CACHE.with(|c| {
@@ -437,14 +437,14 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
 ///
 /// # Safety
 /// `rel` is open, and `part` is an open part of it.
-pub(crate) unsafe fn sift_rs_xform_source_gens(
+pub(crate) fn sift_rs_xform_source_gens(
     rel: &HostRel,
     part: PartViewRef<'_>,
 ) -> Result<Option<Vec<u64>>, SiftError> {
     unsafe { sift_f2_pg_xform_visit(2) };
     collect_source_gens_bfs(&mut PgResolveHost { rel, part: Some(part), prev: None }, part.part_gen())
 }
-pub unsafe fn sift_rs_xform_to_scope_log(
+pub fn sift_rs_xform_to_scope_log(
     rel: &HostRel,
     log_out: &mut CSiftLineageLog<'_>,
     ok_out: &mut bool,

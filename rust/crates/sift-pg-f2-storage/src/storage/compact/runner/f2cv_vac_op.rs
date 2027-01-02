@@ -33,7 +33,7 @@ unsafe extern "C" {
 }
 #[cfg(feature = "testing")]
 #[inline]
-unsafe fn sift_f2v_wal_usage(wal: &mut u64, fpi: &mut i64) {
+fn sift_f2v_wal_usage(wal: &mut u64, fpi: &mut i64) {
     unsafe {
         *wal = sift_pg_base::pg::externs::pgWalUsage.wal_bytes;
         *fpi = sift_pg_base::pg::externs::pgWalUsage.wal_fpi;
@@ -114,7 +114,7 @@ pub fn sift_f2c_hyb_put_cc_ints<'a>(
     unsafe { sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(out.data.cast(), out.len as usize)) }
         .ok_or_else(crate::storage::common::oom_err)
 }
-pub(crate) unsafe fn sift_xform_pg_has_scope_dep(rel: &HostRel) -> bool {
+pub(crate) fn sift_xform_pg_has_scope_dep(rel: &HostRel) -> bool {
     unsafe {
         let sc = (crate::host::bindings().scope.sift_f2s_scope_dependents)(rel.as_ptr());
         let has = !sc.is_null();
@@ -124,7 +124,7 @@ pub(crate) unsafe fn sift_xform_pg_has_scope_dep(rel: &HostRel) -> bool {
         has
     }
 }
-pub(crate) unsafe fn sift_xform_pg_cache_register() {
+pub(crate) fn sift_xform_pg_cache_register() {
     use super::xform_rcache_api::{rcache_bytes_cb, rcache_evict_one_cb, rcache_oldest_cb};
     let kind = ROOT_CACHE_KIND.get_or_init(|| {
         SyncCacheKind(crate::host::CCacheKind {
@@ -146,7 +146,7 @@ pub(crate) fn sift_xform_pg_cache_counted(hit: bool) {
         ROOT_CACHE_COUNTS.misses.fetch_add(1, Ordering::Relaxed);
     }
 }
-pub unsafe fn sift_transform_has_preagg(rel: &HostRel) -> bool {
+pub fn sift_transform_has_preagg(rel: &HostRel) -> bool {
     unsafe {
         if rel.kind() == b'i' {
             return (crate::host::bindings().preagg.sift_derived_has_preagg)(rel.as_ptr());
@@ -173,7 +173,7 @@ pub struct PreaggCaps {
     pub need_str_dicts: bool,
     pub granule_only: bool,
 }
-pub unsafe fn sift_transform_preagg_caps(rel: &HostRel) -> PreaggCaps {
+pub fn sift_transform_preagg_caps(rel: &HostRel) -> PreaggCaps {
     unsafe {
         let preagg_am = crate::storage::compact::runner::f2cv_op::sift_f2c_preagg_am();
         let heap = match sift_pg_base::guard::host_out(ptr::null_mut(), |out, err| {
@@ -233,7 +233,7 @@ pub unsafe fn sift_transform_preagg_caps(rel: &HostRel) -> PreaggCaps {
         PreaggCaps { need_str_dicts: needs, granule_only: found && gonly }
     }
 }
-pub(crate) unsafe fn sift_f2v_drop_finish_stats(rel: &HostRel, store: &CSiftF2Store) {
+pub(crate) fn sift_f2v_drop_finish_stats(rel: &HostRel, store: &CSiftF2Store) {
     unsafe {
         if store.opts.vacuum_truncate {
             let _ = crate::f2::manifest::fsm::entry::sift_fsm_tail_shrink(rel, false);
@@ -249,7 +249,7 @@ pub(crate) unsafe fn sift_f2v_drop_finish_stats(rel: &HostRel, store: &CSiftF2St
 pub fn sift_f2v_vac_update_costs() {
     unsafe { VacuumUpdateCosts() };
 }
-pub unsafe fn sift_f2v_policy_raw(rel: &HostRel, l0: &mut c_int, sc: &mut f64, pct: &mut c_int) {
+pub fn sift_f2v_policy_raw(rel: &HostRel, l0: &mut c_int, sc: &mut f64, pct: &mut c_int) {
     unsafe {
         if rel.kind() != b'i' {
             let o = &(*crate::f2::storage::store::sift_f2_store_open(rel.as_ptr())).opts;
@@ -262,8 +262,8 @@ pub unsafe fn sift_f2v_policy_raw(rel: &HostRel, l0: &mut c_int, sc: &mut f64, p
         *pct = sift_dead_rewrite_pct;
     }
 }
-pub unsafe fn sift_f2v_maint_read_all(rel: &HostRel) -> CSiftManifestRead {
-    let mr = unsafe { sift_manifest_read_range(rel) };
+pub fn sift_f2v_maint_read_all(rel: &HostRel) -> CSiftManifestRead {
+    let mr = { sift_manifest_read_range(rel) };
     #[cfg(feature = "testing")]
     crate::storage::compact::runner::f2cv_op::CLAIM_ROUTE_VISITS.with(|c| {
         if c.get() == 0 {
@@ -272,7 +272,7 @@ pub unsafe fn sift_f2v_maint_read_all(rel: &HostRel) -> CSiftManifestRead {
     });
     mr
 }
-pub unsafe fn sift_f2v_maint_read_claim(rel: &HostRel, claim: &CMaintClaim) -> CSiftManifestRead {
+pub fn sift_f2v_maint_read_claim(rel: &HostRel, claim: &CMaintClaim) -> CSiftManifestRead {
     unsafe {
         if claim.part_id == 0 {
             return sift_f2v_maint_read_all(rel);
@@ -300,7 +300,7 @@ pub unsafe fn sift_f2v_maint_read_claim(rel: &HostRel, claim: &CMaintClaim) -> C
         CSiftManifestRead { entries: entry, n: c_int::from(found), pages: 0, version: 0, path_hi: 0, _pad0: 0 }
     }
 }
-pub unsafe fn sift_vac_rel_close_nolock(rel: &HostRel) {
+pub fn sift_vac_rel_close_nolock(rel: &HostRel) {
     let mut op = crate::f2::storage::tier::policy::CTierPgOp { rel: rel.as_ptr(), n0: 4, ..Default::default() };
     unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(5, &mut op) };
 }
@@ -318,27 +318,27 @@ pub(crate) fn sift_f2c_test_compact_delete_take(xid_out: &mut u32) -> c_int {
     }
 }
 #[cfg(feature = "testing")]
-unsafe fn l0_bytes_rs(rel: &HostRel, e: &CSiftPartitionEntry) -> u64 {
-    unsafe {
+fn l0_bytes_rs(rel: &HostRel, e: &CSiftPartitionEntry) -> u64 {
+    {
         let parts = sift_manifest_read_parts(rel, e);
         parts.as_deref().unwrap_or_default().iter().filter(|d| d.level == 0).map(|d| d.nbytes).sum()
     }
 }
 #[cfg(feature = "testing")]
-pub unsafe fn sift_f2v_settle_log_before(
+pub fn sift_f2v_settle_log_before(
     rel: &HostRel,
     e: &CSiftPartitionEntry,
     l0_out: &mut u64,
     wal_out: &mut u64,
     fpi_out: &mut i64,
 ) {
-    unsafe {
+    {
         *l0_out = l0_bytes_rs(rel, e);
         sift_f2v_wal_usage(wal_out, fpi_out);
     }
 }
 #[cfg(feature = "testing")]
-pub unsafe fn sift_f2v_settle_log_after(
+pub fn sift_f2v_settle_log_after(
     rel: &HostRel,
     e: &CSiftPartitionEntry,
     l0_before: u64,
@@ -347,7 +347,7 @@ pub unsafe fn sift_f2v_settle_log_after(
     wal_before: u64,
     fpi_before: i64,
 ) {
-    unsafe {
+    {
         let mut after: CSiftPartitionEntry = FromZeros::new_zeroed();
         if crate::f2::manifest::mf::rt_read::sift_manifest_find_entry(rel, (*e).part_id, Some(&(*e).key_lo), &mut after)
         {

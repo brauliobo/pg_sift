@@ -165,7 +165,7 @@ pub(crate) fn write_root_merged_inner(
     note_root_write();
     Ok((sref, wire))
 }
-pub(crate) unsafe fn sift_rs_xform_encode_inline_full<'a>(
+pub(crate) fn sift_rs_xform_encode_inline_full<'a>(
     dr: &mut CSiftTransformDraft,
     ngranules: u32,
 ) -> Result<&'a [u8], SiftError> {
@@ -180,7 +180,7 @@ pub(crate) unsafe fn sift_rs_xform_encode_inline_full<'a>(
         Ok(McxtRef::from_raw(crate::storage::abi::base::sift_f2d_current_mcxt()).alloc_slice(&wire)?)
     }
 }
-pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
+pub(crate) fn sift_rs_xform_prepare_batch_full(
     rel: &HostRel,
     ds: &[CSiftTransformDraft],
     has_consumers: bool,
@@ -360,7 +360,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_xform_finish_prepared(
+pub(crate) fn sift_rs_xform_finish_prepared(
     rel: &HostRel,
     p: &mut CSiftTransformPrepared,
     commit: bool,

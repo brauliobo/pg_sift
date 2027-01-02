@@ -45,7 +45,7 @@ fn to_dict_rs(d: &CSiftCompactLineageDict) -> CompactLineageDict {
     CompactLineageDict { src_idx: d.src_idx, leaf: d.leaf, ncodes: d.ncodes, off: d.off, flags: d.flags }
 }
 impl CSiftCompactLineageView {
-    pub(crate) unsafe fn mark_concat(&mut self) {
+    pub(crate) fn mark_concat(&mut self) {
         let (srcs, grans) = unsafe {
             (opt_slice(self.sources, self.hdr.nsources as usize), opt_slice(self.grans, self.hdr.ngranules as usize))
         };
@@ -55,7 +55,7 @@ impl CSiftCompactLineageView {
             self.hdr.flags |= u32::from(crate::f2::consts::SIFT_CLNG_GRANULE_CONCAT);
         }
     }
-    pub(crate) unsafe fn dict_map(&self, src_idx: u32, leaf: u16) -> DictMapLookup {
+    pub(crate) fn dict_map(&self, src_idx: u32, leaf: u16) -> DictMapLookup {
         let (srcs, dicts) = unsafe {
             (opt_slice(self.sources, self.hdr.nsources as usize), opt_slice(self.dicts, self.hdr.ndicts as usize))
         };

@@ -13,11 +13,11 @@ pub(crate) fn sift_compact_preagg_slack(parts: &[CSiftPartDesc], gens: &[u64]) -
     }
     SIFT_PAG_BUDGET_SLACK.saturating_mul(mine).checked_div(all).unwrap_or(SIFT_PAG_BUDGET_SLACK)
 }
-pub unsafe fn sift_compact_release_outputs_dv(rel: &HostRel, part: &CSiftPartDesc) {
+pub fn sift_compact_release_outputs_dv(rel: &HostRel, part: &CSiftPartDesc) {
     unsafe { sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || sift_r3_dv_release(rel, part)) };
 }
 pub(crate) use crate::f2::storage::l0::delvec::sift_r3_dv_release;
-pub unsafe fn sift_compact_release_outputs(rel: &HostRel, part_id: u64, out: &mut [CSiftPartDesc]) {
+pub fn sift_compact_release_outputs(rel: &HostRel, part_id: u64, out: &mut [CSiftPartDesc]) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || sift_f2d_compact_release_outputs_try(rel, part_id, out))
     };
@@ -40,7 +40,7 @@ use sift_f2_manifest::wire::SiftPartitionEntry;
 pub(crate) fn sift_compact_neighbours_due(entries: &[SiftPartitionEntry]) -> bool {
     entries.windows(2).any(|pair| can_join_entries(&pair[0], &pair[1]))
 }
-pub unsafe fn sift_compact_merge_due(rel: &HostRel, e: &CSiftPartitionEntry) -> bool {
+pub fn sift_compact_merge_due(rel: &HostRel, e: &CSiftPartitionEntry) -> bool {
     unsafe { pg_try::run_pg_call_out(rel, false, || merge_due(rel, &*ptr::from_ref(e).cast())) }
 }
 fn merge_due(rel: &HostRel, e: &SiftPartitionEntry) -> Result<bool, sift_host::SiftError> {
@@ -68,7 +68,7 @@ fn merge_due(rel: &HostRel, e: &SiftPartitionEntry) -> Result<bool, sift_host::S
     let (_, neighbour) = find_key_ver_inner(rel, Some(&left), false)?;
     Ok(can_join_entries(&neighbour, e))
 }
-pub unsafe fn sift_compact_merge_neighbours(p_0: &sift_abi::HostRel) -> c_int {
+pub fn sift_compact_merge_neighbours(p_0: &sift_abi::HostRel) -> c_int {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(p_0.as_ptr(), 0, |out| {
             *out = sift_f2d_compact_merge_neighbours_try(p_0)?;

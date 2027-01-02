@@ -92,7 +92,7 @@ fn overlaps_impl(ds: &CVmDirtySet, blocks: &[u64], nonempty: &[u64], lo: u32, hi
     }
     false
 }
-pub unsafe fn sift_vm_dirty_init(nheap_blocks: u32) -> CVmDirtySet {
+pub fn sift_vm_dirty_init(nheap_blocks: u32) -> CVmDirtySet {
     unsafe {
         pg_global::result_out(CVmDirtySet::default(), |d| {
             let nwords = vm_words(u64::from(nheap_blocks));
@@ -103,7 +103,7 @@ pub unsafe fn sift_vm_dirty_init(nheap_blocks: u32) -> CVmDirtySet {
         })
     }
 }
-pub unsafe fn sift_vm_dirty_mark_tail(d: &mut CVmDirtySet, from_blk: u32) {
+pub fn sift_vm_dirty_mark_tail(d: &mut CVmDirtySet, from_blk: u32) {
     unsafe {
         let nwords = vm_words(u64::from(d.nheap_blocks));
         let blocks = sift_pg_base::guard::opt_slice_mut(d.blocks, nwords);
@@ -115,7 +115,7 @@ pub unsafe fn sift_vm_dirty_mark_tail(d: &mut CVmDirtySet, from_blk: u32) {
         }
     }
 }
-pub unsafe fn sift_vm_dirty_scan_words(d: &mut CVmDirtySet, base: u32, words: &[u64]) {
+pub fn sift_vm_dirty_scan_words(d: &mut CVmDirtySet, base: u32, words: &[u64]) {
     unsafe {
         let nw = vm_words(u64::from(d.nheap_blocks));
         let blocks = sift_pg_base::guard::opt_slice_mut(d.blocks, nw);
@@ -149,7 +149,7 @@ pub unsafe extern "C" fn sift_vm_dirty_free(ds: *mut CVmDirtySet) {
         *d = CVmDirtySet::default();
     }
 }
-pub(crate) unsafe fn sift_vm_dirty_collect(d: &CVmDirtySet, lo: u32, hi: u32, out: &mut [u32]) -> c_int {
+pub(crate) fn sift_vm_dirty_collect(d: &CVmDirtySet, lo: u32, hi: u32, out: &mut [u32]) -> c_int {
     unsafe {
         if d.all_dirty || hi >= d.nheap_blocks {
             return -1;
@@ -176,9 +176,9 @@ pub(crate) unsafe fn sift_vm_dirty_collect(d: &CVmDirtySet, lo: u32, hi: u32, ou
     }
 }
 pub unsafe extern "C" fn sift_vm_dirty_overlaps(ds: &CVmDirtySet, lo: u32, hi: u32) -> bool {
-    unsafe { sift_vm_dirty_overlaps_bloom(ds, lo, hi, u64::MAX) }
+    sift_vm_dirty_overlaps_bloom(ds, lo, hi, u64::MAX)
 }
-pub(crate) unsafe fn sift_vm_dirty_overlaps_bloom(d: &CVmDirtySet, lo: u32, hi: u32, bloom: u64) -> bool {
+pub(crate) fn sift_vm_dirty_overlaps_bloom(d: &CVmDirtySet, lo: u32, hi: u32, bloom: u64) -> bool {
     unsafe {
         let nwords = vm_words(u64::from(d.nheap_blocks));
         let blocks = sift_pg_base::guard::opt_slice(d.blocks, nwords);

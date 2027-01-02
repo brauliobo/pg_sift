@@ -92,7 +92,7 @@ use crate::f2::storage::compact::runner::f2cv_op::{
     sift_f2c_par_read_wide, sift_f2c_par_write_wide,
 };
 use crate::storage::compact::runner::rust_deps::{sift_f2_store_open, sift_fsm_note_orphans};
-unsafe fn share_directories(
+fn share_directories(
     rel: &sift_abi::HostRel,
     storage: &mut [MaybeUninit<u8>],
     part_id: u32,
@@ -126,7 +126,7 @@ unsafe fn share_directories(
         Ok(())
     }
 }
-unsafe fn run_share(
+fn run_share(
     rel: &sift_abi::HostRel,
     shared: &CompactParShared,
     input: &ShareInputs<'_>,
@@ -224,7 +224,7 @@ unsafe fn slot_outputs(slots: &[MaybeUninit<u8>], cap: u32) -> Vec<CSiftPartDesc
     outputs
 }
 
-unsafe fn join_share_outputs(
+fn join_share_outputs(
     rel: &sift_abi::HostRel,
     part_id: u64,
     parts: &mut [CSiftPartDesc],
@@ -265,7 +265,7 @@ unsafe fn join_share_outputs(
     }
 }
 
-pub(crate) unsafe fn sift_compact_par_run(
+pub(crate) fn sift_compact_par_run(
     rel: &sift_abi::HostRel,
     part_id: u64,
     in_parts: &[CSiftPartDesc],

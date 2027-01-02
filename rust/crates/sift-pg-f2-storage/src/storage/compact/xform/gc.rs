@@ -77,7 +77,7 @@ pub(crate) fn part_blocks_inner(
         Ok(Some(all_ext))
     }
 }
-pub(crate) unsafe fn sift_rs_xform_verify_full(
+pub(crate) fn sift_rs_xform_verify_full(
     rel: &HostRel,
     root_part: PartViewRef<'_>,
 ) -> Result<(), sift_host::SiftError> {
@@ -102,7 +102,7 @@ pub(crate) unsafe fn sift_rs_xform_verify_full(
         res
     }
 }
-pub(crate) unsafe fn sift_rs_xform_prune_full(
+pub(crate) fn sift_rs_xform_prune_full(
     rel: &HostRel,
     named: &[u64],
     min_preagg_version: u64,
@@ -184,7 +184,7 @@ pub(crate) unsafe fn sift_rs_xform_prune_full(
     }
 }
 
-pub(crate) unsafe fn sift_rs_xform_move_event_full(
+pub(crate) fn sift_rs_xform_move_event_full(
     rel: &HostRel,
     slot: u32,
     gen_val: u64,

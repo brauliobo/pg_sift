@@ -68,7 +68,7 @@ impl FoldRows for GranuleRows<'_> {
         let rows = match self.rows.take() {
             Some(rows) => rows,
             // SAFETY: the buffer was made for this spec.
-            None => unsafe { take_rows(&self.buffer, self.spec)? },
+            None => { take_rows(&self.buffer, self.spec)? },
         };
         Ok(self.rows.insert(rows))
     }
@@ -79,7 +79,7 @@ impl FoldRows for GranuleRows<'_> {
 ///
 /// # Safety
 /// `fold` must be null or open, `rows` made for `spec`, and `released` a list of extents and its length.
-pub(crate) unsafe fn fold_rows(
+pub(crate) fn fold_rows(
     fold: CompactFold,
     (part_gen, granule, row0): (u64, u32, u32),
     rows: RowBufGuard,
@@ -100,7 +100,7 @@ pub(crate) unsafe fn fold_rows(
     }
 }
 
-unsafe fn take_rows(from: &CRowBuf, spec: &CSiftPartSpec) -> Result<Rows, SiftError> {
+fn take_rows(from: &CRowBuf, spec: &CSiftPartSpec) -> Result<Rows, SiftError> {
     let len = from.n as usize;
     // SAFETY: the buffer holds these of each of its rows.
     let (tids, xmins, cmins) =
@@ -111,7 +111,7 @@ unsafe fn take_rows(from: &CRowBuf, spec: &CSiftPartSpec) -> Result<Rows, SiftEr
     Ok(rows)
 }
 
-unsafe fn put_rows(rows: &Rows, spec: &CSiftPartSpec) -> Result<RowBufGuard, SiftError> {
+fn put_rows(rows: &Rows, spec: &CSiftPartSpec) -> Result<RowBufGuard, SiftError> {
     let layout = rows.layout();
     // SAFETY: the caller promises it.
     let mut to = unsafe { RowBufGuard::new(spec, c"sift f2 rowbuf")? };

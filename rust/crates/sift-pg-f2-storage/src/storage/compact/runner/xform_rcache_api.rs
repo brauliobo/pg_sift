@@ -159,7 +159,7 @@ pub(super) unsafe extern "C" fn rcache_bytes_cb(_ctx: *mut c_void) -> usize {
     }
 }
 fn ensure_root_cache() {
-    unsafe {
+    {
         sift_xform_pg_visit(25);
         if !RCACHE_REGISTERED.with(Cell::get) {
             sift_xform_pg_cache_register();

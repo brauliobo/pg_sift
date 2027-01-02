@@ -45,7 +45,7 @@ impl<'a> Inputs<'a> {
 
     /// # Safety
     /// The open parts, directories and bitmaps in the records stay live until their last use.
-    pub(crate) unsafe fn new(records: &'a mut [CSiftCompactIn]) -> Self {
+    pub(crate) fn new(records: &'a mut [CSiftCompactIn]) -> Self {
         Self(records)
     }
 
@@ -324,7 +324,7 @@ impl<'a> ReadGranule<'a> {
 
     /// # Safety
     /// `view` is an open granule and `versions` are those of its rows; both stay until the next granule is read.
-    pub(crate) unsafe fn new(view: CSiftGranuleView, versions: &'a [crate::storage::l0::rowbuf::CRowVer]) -> Self {
+    pub(crate) fn new(view: CSiftGranuleView, versions: &'a [crate::storage::l0::rowbuf::CRowVer]) -> Self {
         // SAFETY: an open granule has a header.
         let nrows = unsafe { (*view.hdr).nrows };
         Self { view, versions, nrows }

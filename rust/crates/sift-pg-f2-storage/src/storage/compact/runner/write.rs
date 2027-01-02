@@ -28,7 +28,7 @@ impl WriteHost for PgCompact<'_> {
         self.job.outputs.truncate(0);
         let CompactJob { rel, asked, inputs, res, fold, plan, corr_buf, .. } = &mut self.job;
         // SAFETY: the current context lives as long as the compaction.
-        *corr_buf = unsafe { corrections_for(rel)? };
+        *corr_buf = corrections_for(rel)?;
         let of_parts = |field: fn(&CSiftPartDesc) -> u64| inputs.descs().map(field).collect::<Vec<_>>();
         let levels: Vec<u16> = inputs.descs().map(|d| u16::from(d.level)).collect();
         let remapped: Vec<bool> = (0..inputs.len()).map(|i| inputs.remap(i).is_some()).collect();
@@ -44,7 +44,7 @@ impl WriteHost for PgCompact<'_> {
             asked.keep_level,
         );
         // SAFETY: the fold is open.
-        let folds = |d: &CSiftPartDesc| unsafe { sift_f2c_fold_folds_part(*fold, d.part_gen) };
+        let folds = |d: &CSiftPartDesc| { sift_f2c_fold_folds_part(*fold, d.part_gen) };
         let folding = !fold.is_none() && inputs.descs().any(folds);
         res.nparts_in = inputs.len() as c_int;
         *plan = InputPlan {
@@ -149,7 +149,7 @@ impl WriteHost for PgCompact<'_> {
         let order = key_order(&inputs.descs().map(|d| d.key_lo).collect::<Vec<_>>());
         let descs: Vec<CSiftPartDesc> = order.iter().map(|&i| *inputs.desc(i)).collect();
         let granules: Vec<u32> = order.iter().map(|&i| inputs.ngranules(i)).collect();
-        let outcome = pg_try(|| unsafe {
+        let outcome = pg_try(|| {
             sift_compact_par_run(
                 rel,
                 *part_id,
@@ -191,7 +191,7 @@ impl WriteHost for PgCompact<'_> {
         };
         let budget = mem.budget;
         let dicts =
-            unsafe { DictMerge::plan(rel, *part_id as u32, inputs, spec, folded, budget / SIFT_COMPACT_DICT_SHARE)? };
+            { DictMerge::plan(rel, *part_id as u32, inputs, spec, folded, budget / SIFT_COMPACT_DICT_SHARE)? };
         let mut merged_spec = dicts.spec(spec);
         if (0..inputs.len()).any(|i| inputs.remap(i).is_some_and(|r| r.incomplete)) {
             // SAFETY: the relation is open.

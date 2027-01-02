@@ -56,7 +56,7 @@ pub(crate) fn settle_due(rel: &HostRel, spec: &CSiftPartSpec, horizon: u64, back
     }
 }
 pub(crate) fn delta_work_remains(rel: &HostRel, spec: &CSiftPartSpec, partition: &CSiftPartitionEntry) -> bool {
-    unsafe {
+    {
         let part_ref = partition;
         let spec_ref = spec;
         let mut entry: CSiftPartitionEntry = FromZeros::new_zeroed();

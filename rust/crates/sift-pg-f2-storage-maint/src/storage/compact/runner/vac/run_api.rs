@@ -173,14 +173,14 @@ pub fn sift_f2_vac_can_rewrite(output: u64, nparts: c_int) -> bool {
     }
 }
 pub fn sift_f2_fold_due(rel: &HostRel, anchor: CSiftColDeltaAnchor, bytes: u64) -> bool {
-    unsafe { sift_f2_fold_due_raw(&*rel, u32::from(anchor.npages), anchor.flags, bytes) }
+    sift_f2_fold_due_raw(&*rel, u32::from(anchor.npages), anchor.flags, bytes)
 }
 pub fn sift_f2_vac_stage_chunk(
     batch: &mut CSiftCompactBatch,
     source: &sift_abi::handles::SiftSpool,
     n: c_int,
 ) -> Result<u64, sift_host::SiftError> {
-    unsafe {
+    {
         let written = sift_compact_batch_stage_try(batch, source, n)?;
         release_chunk();
         Ok(written)

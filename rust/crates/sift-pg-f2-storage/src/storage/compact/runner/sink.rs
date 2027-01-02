@@ -198,11 +198,11 @@ impl SinkHost for PgCompact<'_> {
     }
     fn at_cap(&mut self, rows: &RowBufGuard, incoming_rows: i32) -> Result<bool, SiftError> {
         // SAFETY: the buffer has an element count for each of its groups.
-        Ok(unsafe { rowbuf_at_cap(rows, incoming_rows) })
+        Ok({ rowbuf_at_cap(rows, incoming_rows) })
     }
     fn epoch_of_row(&mut self, rows: &RowBufGuard, row: i32) -> Result<i64, SiftError> {
         // SAFETY: the columns hold the rows of the buffer.
-        Ok(unsafe { RowEpochs::new(self.job.cut, &opened(&mut self.job.merging)?.spec, rows) }.of(row as usize))
+        Ok({ RowEpochs::new(self.job.cut, &opened(&mut self.job.merging)?.spec, rows) }.of(row as usize))
     }
     fn copy_run(
         &mut self,
@@ -214,7 +214,7 @@ impl SinkHost for PgCompact<'_> {
     ) -> Result<i32, SiftError> {
         let merging = opened(&mut self.job.merging)?;
         // SAFETY: the columns hold the rows of the buffer.
-        let epochs = unsafe { RowEpochs::new(self.job.cut, &merging.spec, src) };
+        let epochs = { RowEpochs::new(self.job.cut, &merging.spec, src) };
         let split = merging.split;
         let max_elems = u64::from(rowbuf_elem_cap());
         // SAFETY: both buffers were made for the same spec: they have the same groups, and `src` has row `row`.
@@ -405,11 +405,11 @@ impl GranuleHost for PgCompact<'_> {
         let rows = {
             let _cx = merging.contexts.switch_to_all();
             // SAFETY: the rows were made for the spec, and the list is that of the compaction.
-            unsafe { fold_rows(fold, (part_gen, g, row0), rows, spec, released)? }
+            fold_rows(fold, (part_gen, g, row0), rows, spec, released)?
         };
         let rb = &*rows;
         // SAFETY: as above.
-        unsafe { sift_corr_row_diff_after_fold(corr_buf, before.as_ref(), &*rb, part_gen, g, row0, dead) };
+        { sift_corr_row_diff_after_fold(corr_buf, before.as_ref(), &*rb, part_gen, g, row0, dead) };
         let bytes = sift_compact_row_bytes_of(&rows);
         Ok((rows, bytes))
     }

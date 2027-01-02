@@ -12,7 +12,7 @@ pub const SIFT_CDDIR_SOFT_FOLD_PAGES: u32 = 256;
 pub use crate::storage::l0::del::CSlabDue as CSiftSlabDue;
 pub use sift_f2_manifest::wire::SiftColMetaPageData as CSiftColMeta;
 pub use sift_pg_table::types::CSiftTailShrinkResult;
-pub unsafe fn sift_f2_fold_due_raw(rel: &HostRel, npages: u32, flags: u16, bytes: u64) -> bool {
+pub fn sift_f2_fold_due_raw(rel: &HostRel, npages: u32, flags: u16, bytes: u64) -> bool {
     unsafe {
         let (mut max_pages, mut _fb, mut _l0) = (0u32, 0u64, 0u32);
         sift_f2v_limits_cd_fold(&mut max_pages, &mut _fb, &mut _l0);

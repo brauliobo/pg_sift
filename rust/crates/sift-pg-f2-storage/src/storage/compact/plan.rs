@@ -122,7 +122,7 @@ impl PlanHooks for PgPlanHooks<'_> {
             return Ok(true);
         }
         let parts: Vec<_> = idxs.iter().map(|&i| &self.c_parts[i]).collect();
-        unsafe { sift_r3_compact_group_joinable_try(rel, self.part_id, &parts) }
+        sift_r3_compact_group_joinable_try(rel, self.part_id, &parts)
     }
     fn l0_due(&self, count: u32, bytes: u64, settled: u64, crowded: bool, threshold: u32) -> bool {
         sift_compact_l0_due(count as i32, bytes, settled, crowded, threshold as i32)
@@ -170,7 +170,7 @@ fn export_groups_to_pg<'a>(
     out.into_slice()
 }
 
-pub(crate) unsafe fn sift_rs_compact_candidates<'a>(
+pub(crate) fn sift_rs_compact_candidates<'a>(
     cx: McxtRef<'a>,
     parts: &[CSiftPartDesc],
 ) -> Result<PgSlice<'a, u64>, SiftError> {
@@ -179,7 +179,7 @@ pub(crate) unsafe fn sift_rs_compact_candidates<'a>(
     cx.copy_slice(&compact_candidates(&parts, pct))
 }
 
-pub(crate) unsafe fn sift_rs_compact_plan_groups<'a>(
+pub(crate) fn sift_rs_compact_plan_groups<'a>(
     cx: McxtRef<'a>,
     parts: &[CSiftPartDesc],
     before: Option<&[CSiftPartDesc]>,
@@ -216,7 +216,7 @@ pub(crate) unsafe fn sift_rs_compact_plan_groups<'a>(
         export_groups_to_pg(cx, &groups)
     }
 }
-pub unsafe fn sift_compact_plan_all_cut<'a>(
+pub fn sift_compact_plan_all_cut<'a>(
     cx: McxtRef<'a>,
     parts_s: &[CSiftPartDesc],
     budget: u64,

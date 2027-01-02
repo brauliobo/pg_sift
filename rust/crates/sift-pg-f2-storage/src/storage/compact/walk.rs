@@ -16,7 +16,7 @@ fn xid_fxid_at(next: u64, xid: u32) -> u64 {
     }
     (epoch << 32) | u64::from(xid)
 }
-pub(crate) unsafe fn sift_compact_filter_row(one: &mut CSiftRowBuf, r: c_int, f: &mut CompactRowFilter<'_>) -> bool {
+pub(crate) fn sift_compact_filter_row(one: &mut CSiftRowBuf, r: c_int, f: &mut CompactRowFilter<'_>) -> bool {
     unsafe {
         let ru = r as usize;
         let row = f.row0.wrapping_add(r as u32);

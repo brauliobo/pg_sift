@@ -41,7 +41,7 @@ use sift_pg_base::pg::error::callback_result;
 use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_base::pg::{LockMode, PartLock, xact};
 #[inline]
-pub unsafe fn sift_derived_list_view_end(view: &mut crate::storage::lookup::route::CDerivedListBuildView) {
+pub fn sift_derived_list_view_end(view: &mut crate::storage::lookup::route::CDerivedListBuildView) {
     unsafe { (crate::host::bindings().preagg.sift_derived_list_view_end)(ptr::from_mut(view).cast()) };
 }
 use crate::f2::storage::compact::runner::f2cv_op::{
@@ -55,7 +55,7 @@ fn batch_output_budget(entry: Option<&CSiftPartitionEntry>) -> usize {
     let maint_budget = (crate::host::bindings().crt.sift_mem_budget_bytes)(SIFT_BUDGET_MAINT_MEM, 1, 1);
     est_parts.saturating_mul(size_of::<CSiftPartDesc>()).min(maint_budget)
 }
-pub unsafe fn sift_compact_batch_begin(b: &mut CSiftCompactBatch, version: u64) {
+pub fn sift_compact_batch_begin(b: &mut CSiftCompactBatch, version: u64) {
     unsafe {
         let br = &mut *b;
         sift_host_pin_heap();
@@ -69,7 +69,7 @@ pub unsafe fn sift_compact_batch_begin(b: &mut CSiftCompactBatch, version: u64) 
                 .as_ptr();
     }
 }
-unsafe fn batch_push_xform(br: &mut CSiftCompactBatch, dr: CSiftTransformDraft) {
+fn batch_push_xform(br: &mut CSiftCompactBatch, dr: CSiftTransformDraft) {
     unsafe {
         sift_f2c_compact_visit(30);
         if br.nxforms == br.xforms_cap {
@@ -89,7 +89,7 @@ unsafe fn batch_push_xform(br: &mut CSiftCompactBatch, dr: CSiftTransformDraft) 
     }
 }
 
-pub unsafe fn sift_compact_batch_record_xform(
+pub fn sift_compact_batch_record_xform(
     br: &mut CSiftCompactBatch,
     draft: &mut CSiftTransformDraft,
     inputs: &[CSiftCompactIn],
@@ -146,7 +146,7 @@ pub unsafe fn sift_compact_batch_record_xform(
         sift_transform_draft_free(draft);
     }
 }
-unsafe fn stage_outputs(br: &mut CSiftCompactBatch, rr: &mut CSiftCompactChunk, res: &mut CSiftCompactResult) {
+fn stage_outputs(br: &mut CSiftCompactBatch, rr: &mut CSiftCompactChunk, res: &mut CSiftCompactResult) {
     unsafe {
         sift_f2c_compact_visit(32);
         res.nparts_out = rr.out.len() as c_int;
@@ -180,7 +180,7 @@ impl Drop for StageCleanupGuard<'_> {
         }
     }
 }
-pub unsafe fn sift_compact_batch_stage_try(
+pub fn sift_compact_batch_stage_try(
     b: &mut CSiftCompactBatch,
     source: &sift_abi::handles::SiftSpool,
     n: c_int,
@@ -214,7 +214,7 @@ pub unsafe fn sift_compact_batch_stage_try(
         Ok(if done { res.bytes_out } else { 0 })
     }
 }
-pub unsafe fn sift_compact_batch_publish_try(b: &mut CSiftCompactBatch) -> Result<bool, sift_host::SiftError> {
+pub fn sift_compact_batch_publish_try(b: &mut CSiftCompactBatch) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let rel = b.rel;
         let br = &mut *b;
@@ -285,7 +285,7 @@ pub unsafe fn sift_compact_batch_publish_try(b: &mut CSiftCompactBatch) -> Resul
         Ok(true)
     }
 }
-pub unsafe fn sift_compact_batch_end(b: &mut CSiftCompactBatch) {
+pub fn sift_compact_batch_end(b: &mut CSiftCompactBatch) {
     unsafe {
         let rel = b.rel;
         run_pg_call(rel.as_ref(), || {

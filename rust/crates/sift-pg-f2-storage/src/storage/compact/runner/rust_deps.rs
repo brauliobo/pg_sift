@@ -22,7 +22,7 @@ pub use crate::f2::storage::root::rel::rel::sift_f2_rel;
 pub use crate::f2::storage::root::tail::rehome::sift_f2_tail_rehome_settled;
 use crate::storage::granule::part::write_abi::CPartIn;
 #[inline]
-pub unsafe fn sift_fsm_tail_shrink(rel: &sift_abi::HostRel, force: bool) -> CSiftTailShrinkResult {
+pub fn sift_fsm_tail_shrink(rel: &sift_abi::HostRel, force: bool) -> CSiftTailShrinkResult {
     let r = unsafe { crate::f2::manifest::fsm::entry::sift_fsm_tail_shrink(rel, force) };
     CSiftTailShrinkResult {
         pages_freed: r.pages_freed,
@@ -51,7 +51,7 @@ pub use crate::f2::storage::root::tail::{SiftF2TailRelocateExArgs, sift_f2_tail_
 pub use crate::f2::storage::store::sift_f2_store_open;
 pub(crate) use crate::storage::store::sift_f2_unnamed_path_ids;
 #[inline]
-pub unsafe fn sift_part_write(rel: &sift_abi::HostRel, inp: &CPartIn) -> CSiftPartDesc {
+pub fn sift_part_write(rel: &sift_abi::HostRel, inp: &CPartIn) -> CSiftPartDesc {
     const _: () = assert!(
         core::mem::size_of::<crate::f2::storage::abi::base::CPartDesc>() == core::mem::size_of::<CSiftPartDesc>()
     );
@@ -63,7 +63,7 @@ pub unsafe fn sift_part_write(rel: &sift_abi::HostRel, inp: &CPartIn) -> CSiftPa
 pub use crate::f2::storage::l0::del::sift_del_bulk;
 pub(crate) use crate::host::sift_f2_kll_begin;
 #[inline]
-pub unsafe fn sift_l0_slab_due(
+pub fn sift_l0_slab_due(
     rel: &sift_abi::HostRel,
     e: &CSiftPartitionEntry,
     horizon: u64,

@@ -156,7 +156,7 @@ pub(crate) fn rowbuf_elem_cap() -> u32 {
     unsafe { sift_f2c_rowbuf_caps(&mut rows, &mut elems) };
     elems
 }
-pub(crate) unsafe fn rowbuf_at_cap(r: &crate::f2::storage::abi::structs::CSiftRowBuf, extra_rows: c_int) -> bool {
+pub(crate) fn rowbuf_at_cap(r: &crate::f2::storage::abi::structs::CSiftRowBuf, extra_rows: c_int) -> bool {
     let (mut max_rows, mut max_elems) = (0, 0u32);
     unsafe {
         sift_f2c_rowbuf_caps(&mut max_rows, &mut max_elems);
@@ -198,31 +198,31 @@ pub(crate) fn part_zones_time_bounds(
     }
     flags
 }
-unsafe fn read_tail(rel: &HostRel, e: &CSiftPartitionEntry) -> crate::f2::storage::abi::structs::CSiftPartTailView {
+fn read_tail(rel: &HostRel, e: &CSiftPartitionEntry) -> crate::f2::storage::abi::structs::CSiftPartTailView {
     let mut tail = FromZeros::new_zeroed();
     unsafe {
         crate::manifest::mf::rt_tail::sift_part_tail_read(rel.as_ptr(), core::ptr::from_ref(e).cast(), &mut tail)
     };
     tail
 }
-pub(crate) unsafe fn part_l0_head(rel: &HostRel, e: &CSiftPartitionEntry) -> u32 {
-    unsafe {
+pub(crate) fn part_l0_head(rel: &HostRel, e: &CSiftPartitionEntry) -> u32 {
+    {
         if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
             return e.l0_slab_blk;
         }
         read_tail(rel, e).l0_head
     }
 }
-pub unsafe fn part_pd_head(rel: &HostRel, e: &CSiftPartitionEntry) -> u32 {
-    unsafe {
+pub fn part_pd_head(rel: &HostRel, e: &CSiftPartitionEntry) -> u32 {
+    {
         if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
             return e.pend_del_blk;
         }
         read_tail(rel, e).pd_head
     }
 }
-pub unsafe fn part_has_col_delta(rel: &HostRel, e: &CSiftPartitionEntry) -> bool {
-    unsafe {
+pub fn part_has_col_delta(rel: &HostRel, e: &CSiftPartitionEntry) -> bool {
+    {
         let flags = e.flags;
         if (flags & SIFT_PARTENTRY_HAS_COL_DELTA_U32) == 0 {
             return false;
@@ -252,11 +252,11 @@ pub fn pg_try_void<F: FnOnce()>(f: F) -> Result<(), SiftError> {
     pg_try(f)
 }
 #[inline]
-pub unsafe fn run_pg_call<F: FnOnce() -> Result<(), SiftError>>(rel: Option<&HostRel>, f: F) {
+pub fn run_pg_call<F: FnOnce() -> Result<(), SiftError>>(rel: Option<&HostRel>, f: F) {
     unsafe { pg_result(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), f) }
 }
 #[inline]
-pub unsafe fn run_pg_call_out<R, F: FnOnce() -> Result<R, SiftError>>(rel: &HostRel, default: R, f: F) -> R {
+pub fn run_pg_call_out<R, F: FnOnce() -> Result<R, SiftError>>(rel: &HostRel, default: R, f: F) -> R {
     const {
         assert!(!needs_drop::<R>());
     }
@@ -274,8 +274,8 @@ pub(crate) struct PageLockGuard<'a> {
     blkno: u32,
 }
 impl<'a> PageLockGuard<'a> {
-    pub(crate) unsafe fn acquire(rel: &'a HostRel, blkno: u32, nowait: bool) -> Result<Option<Self>, SiftError> {
-        let got = unsafe { pg_try(move || sift_f2c_page_lock(rel, blkno, nowait))? };
+    pub(crate) fn acquire(rel: &'a HostRel, blkno: u32, nowait: bool) -> Result<Option<Self>, SiftError> {
+        let got = { pg_try(move || sift_f2c_page_lock(rel, blkno, nowait))? };
         Ok(got.then(|| Self { rel, blkno }))
     }
 }
@@ -307,7 +307,7 @@ impl Drop for DepHintGuard {
     }
 }
 
-pub unsafe fn sift_col_delta_fold_gens(
+pub fn sift_col_delta_fold_gens(
     rel: &HostRel,
     e: &CSiftPartitionEntry,
     parts: &[CSiftPartDesc],
@@ -329,7 +329,7 @@ pub unsafe fn sift_col_delta_fold_gens(
         })
     }
 }
-pub unsafe fn sift_col_delta_gc(
+pub fn sift_col_delta_gc(
     rel: &HostRel,
     part_id: u64,
     key_lo: &sift_f2_manifest::BoundBytes,

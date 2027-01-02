@@ -41,7 +41,7 @@ pub(crate) fn sift_rs_vac_req_drain(mode: c_int) -> Result<(), SiftError> {
     let items = REQ_QUEUE.with(|q| q.borrow_mut().drain_all());
     let is_prepare = mode == 2;
     for mut item in items {
-        unsafe {
+        {
             vac_maint_enq_one_try(&mut item.request, is_prepare)?;
         }
     }
@@ -261,7 +261,7 @@ fn seal_parts_entry(
         Ok(())
     }
 }
-pub unsafe fn sift_f2_vac_seal_parts(rel: &HostRel, horizon: u64, target: Option<&CSiftPartitionEntry>) -> u64 {
+pub fn sift_f2_vac_seal_parts(rel: &HostRel, horizon: u64, target: Option<&CSiftPartitionEntry>) -> u64 {
     let mut settled = 0;
     unsafe { pg_result(rel.as_ptr(), || seal_parts_entry(rel, horizon, target, Some(&mut settled))) };
     settled
@@ -275,7 +275,7 @@ pub(crate) fn sift_rs_vac_filter_settled_l0(
     let (indices, crowded) = select_settled_l0_indices(&levels, settled, l0_max)?;
     Some((indices.into_iter().map(|i| parts[i]).collect(), crowded))
 }
-pub(crate) unsafe fn sift_rs_vac_drop_hopeless_light(
+pub(crate) fn sift_rs_vac_drop_hopeless_light(
     mode: c_int,
     compact_flags: u8,
     gs: &mut [CSiftCompactGroup],

@@ -76,7 +76,7 @@ pub struct RowEpochs<'a> {
 impl<'a> RowEpochs<'a> {
     /// # Safety
     /// The columns of `rows` hold its rows and do not change during `'a`.
-    pub unsafe fn new(cut: &CSiftCompactCut, spec: &CSiftPartSpec, rows: &'a CSiftRowBuf) -> Self {
+    pub fn new(cut: &CSiftCompactCut, spec: &CSiftPartSpec, rows: &'a CSiftRowBuf) -> Self {
         let n = rows.n.max(0) as usize;
         let times = time_column(cut, spec).filter(|_| !rows.isnull.is_null() && !rows.i.is_null());
         // SAFETY: a time column is an integer column, and the caller vouches for the rows.

@@ -6,7 +6,7 @@ use crate::f2::storage::compact::xform::ops::{
 use crate::host::SiftDerivedLedger;
 use crate::storage::abi::PartViewRef;
 use sift_pg_base::pg::frame::pg_result_out;
-pub unsafe fn sift_transform_resolve_preagg(
+pub fn sift_transform_resolve_preagg(
     base_rel: &sift_abi::HostRel,
     p: PartViewRef<'_>,
     previous: Option<&SiftDerivedLedger>,
@@ -29,7 +29,7 @@ pub unsafe fn sift_transform_resolve_preagg(
         })
     }
 }
-pub unsafe fn sift_transform_resolve_preagg_desc(
+pub fn sift_transform_resolve_preagg_desc(
     base_rel: &sift_abi::HostRel,
     desc: &CSiftPartDesc,
     previous: Option<&SiftDerivedLedger>,
@@ -52,13 +52,13 @@ pub unsafe fn sift_transform_resolve_preagg_desc(
         })
     }
 }
-pub unsafe fn sift_transform_to_scope_log(rel: &sift_abi::HostRel, log: &mut CSiftLineageLog<'_>) -> bool {
+pub fn sift_transform_to_scope_log(rel: &sift_abi::HostRel, log: &mut CSiftLineageLog<'_>) -> bool {
     unsafe {
         sift_f2_pg_xform_visit(3);
         pg_result_out(rel.as_ptr(), false, |ok| sift_rs_xform_to_scope_log(rel, log, ok))
     }
 }
-pub unsafe fn sift_transform_has_folded(
+pub fn sift_transform_has_folded(
     rel: &sift_abi::HostRel,
     retired: &[u64],
     deltas_only: bool,

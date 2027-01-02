@@ -32,7 +32,7 @@ pub(crate) fn write_draft_build_out(
     d.col_digests = pg_dup_slice(&built.col_digests)?.map_or(core::ptr::null_mut(), |data| data.leak().as_mut_ptr());
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_xform_draft_add_folds(
+pub(crate) fn sift_rs_xform_draft_add_folds(
     dr: &mut CSiftTransformDraft,
     fb: &crate::host::CSiftLineageFoldBuf,
 ) -> Result<(), SiftError> {
@@ -61,7 +61,7 @@ pub(crate) unsafe fn sift_rs_xform_draft_add_folds(
         append_corrections(dr, &new_corrs, &new_pay)
     }
 }
-pub(crate) unsafe fn append_corrections(
+pub(crate) fn append_corrections(
     dr: &mut CSiftTransformDraft,
     new_corrs: &[SiftTransformCorrection],
     new_pay: &[u8],
@@ -97,7 +97,7 @@ pub(crate) unsafe fn append_corrections(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_xform_draft_clone(src: &CSiftTransformDraft) -> Result<CSiftTransformDraft, SiftError> {
+pub(crate) fn sift_rs_xform_draft_clone(src: &CSiftTransformDraft) -> Result<CSiftTransformDraft, SiftError> {
     unsafe {
         macro_rules! copy_sections {
             ($($section:ident: $count:ident),*) => {

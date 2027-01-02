@@ -177,7 +177,7 @@ pub fn sift_compact_lineage_source_gens(rel: &HostRel, part: PartViewRef<'_>) ->
 }
 pub fn sift_compact_lineage_dict_map(view: &CSiftCompactLineageView, src_idx: u32, leaf: u16) -> DictMapLookup {
     sift_xform_pg_visit(7);
-    unsafe { view.dict_map(src_idx, leaf) }
+    view.dict_map(src_idx, leaf)
 }
 
 fn capture_draft_core(

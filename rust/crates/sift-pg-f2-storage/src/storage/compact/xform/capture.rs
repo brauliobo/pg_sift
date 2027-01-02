@@ -403,7 +403,7 @@ pub(crate) fn sift_rs_xform_collect_inline_inputs<'a>(
     inputs: impl Iterator<Item = &'a CSiftPartDesc>,
     out_idx: &[CSiftTransformOutEntry],
 ) -> Result<Vec<CSiftTransformDraft>, SiftError> {
-    unsafe {
+    {
         let oi: Vec<OutIdxEntry> = out_idx.iter().map(c_out_to_rust).collect();
         let mut list: Vec<CSiftTransformDraft> = Vec::new();
         for d in inputs {

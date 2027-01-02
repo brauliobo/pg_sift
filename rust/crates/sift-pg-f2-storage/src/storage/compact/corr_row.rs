@@ -44,7 +44,7 @@ fn make_corr_val(leaf: usize, ck: i32, base_f: u8, is_n: bool) -> CCorrVal {
         val: 0,
     }
 }
-unsafe fn emit_row_from_rb(
+fn emit_row_from_rb(
     buf: &mut CorrRows,
     rb: &CSiftRowBuf,
     r: usize,
@@ -187,11 +187,11 @@ fn emit_row_from_snap(
         SiftTransformCorrection { source_gen: src_gen, src_granule: granule, kind, flags, ..Default::default() },
     );
 }
-pub(crate) unsafe fn corrections_for(rel: &HostRel) -> Result<CorrRows, sift_host::SiftError> {
+pub(crate) fn corrections_for(rel: &HostRel) -> Result<CorrRows, sift_host::SiftError> {
     let enabled = sift_f2d_corr_row_enabled_try(rel)?;
     Ok(CorrRows { enabled, ..CorrRows::default() })
 }
-pub(crate) unsafe fn capture_before_fold(
+pub(crate) fn capture_before_fold(
     buf: &mut CorrRows,
     rows: &CSiftRowBuf,
     part_gen: u64,
@@ -213,7 +213,7 @@ pub(crate) unsafe fn capture_before_fold(
         sift_corr_row_snapshot_before_fold(buf, rows)
     }
 }
-unsafe fn sift_corr_row_capture_dead(
+fn sift_corr_row_capture_dead(
     br: &mut CorrRows,
     one: &CSiftRowBuf,
     src_gen: u64,
@@ -221,7 +221,7 @@ unsafe fn sift_corr_row_capture_dead(
     r0: u32,
     dead: &[u64],
 ) {
-    unsafe {
+    {
         if dead.is_empty() {
             return;
         }
@@ -233,7 +233,7 @@ unsafe fn sift_corr_row_capture_dead(
         }
     }
 }
-pub unsafe fn sift_corr_row_snapshot_before_fold(br: &CorrRows, one: &CSiftRowBuf) -> Option<CorrSnap> {
+pub fn sift_corr_row_snapshot_before_fold(br: &CorrRows, one: &CSiftRowBuf) -> Option<CorrSnap> {
     unsafe {
         let n = one.rows();
         if !br.enabled || br.overflow || n == 0 {
@@ -298,7 +298,7 @@ pub unsafe fn sift_corr_row_snapshot_before_fold(br: &CorrRows, one: &CSiftRowBu
         Some(CorrSnap { n, ncols, kinds, parent, estart, i_cols, f_cols, s_cols, isnull })
     }
 }
-unsafe fn val_changed(snap: &CorrSnap, after: &CSiftRowBuf, c: usize, ia: usize, ib: usize) -> bool {
+fn val_changed(snap: &CorrSnap, after: &CSiftRowBuf, c: usize, ia: usize, ib: usize) -> bool {
     unsafe {
         let Some(nlc) = snap.isnull[c].as_ref() else {
             return false;
@@ -333,7 +333,7 @@ unsafe fn val_changed(snap: &CorrSnap, after: &CSiftRowBuf, c: usize, ia: usize,
         snap.i_cols[c][ia] != *ai.add(ib)
     }
 }
-unsafe fn row_changed(snap: &CorrSnap, after: &CSiftRowBuf, r: usize) -> bool {
+fn row_changed(snap: &CorrSnap, after: &CSiftRowBuf, r: usize) -> bool {
     unsafe {
         let ar = after;
         let aest = ar.estart.cast::<*const u32>();
@@ -384,7 +384,7 @@ unsafe fn row_changed(snap: &CorrSnap, after: &CSiftRowBuf, r: usize) -> bool {
         false
     }
 }
-pub unsafe fn sift_corr_row_diff_after_fold(
+pub fn sift_corr_row_diff_after_fold(
     br: &mut CorrRows,
     snap: Option<&CorrSnap>,
     after: &CSiftRowBuf,
@@ -393,7 +393,7 @@ pub unsafe fn sift_corr_row_diff_after_fold(
     r0: u32,
     dead: &[u64],
 ) {
-    unsafe {
+    {
         let Some(snap) = snap else { return };
         if br.enabled && !br.overflow && after.rows() == snap.n {
             for r in 0..snap.n {
@@ -410,7 +410,7 @@ pub unsafe fn sift_corr_row_diff_after_fold(
     }
 }
 
-pub(crate) unsafe fn sift_corr_row_attach_draft(
+pub(crate) fn sift_corr_row_attach_draft(
     d: &mut CSiftTransformDraft,
     buf: &CorrRows,
 ) -> Result<(), sift_host::SiftError> {
@@ -418,7 +418,7 @@ pub(crate) unsafe fn sift_corr_row_attach_draft(
         d.fold_overflow = true;
         d.flags &= !SIFT_XFORM_F_COMPLETE_CORR;
     } else if !buf.corrs.is_empty() {
-        unsafe { append_corrections(d, &buf.corrs, &buf.payload)? };
+        { append_corrections(d, &buf.corrs, &buf.payload)? };
     }
     Ok(())
 }

@@ -96,7 +96,7 @@ unsafe extern "C" {
 }
 use crate::pg::externs::ConditionalLockPage;
 use crate::pg::externs::UnlockPage;
-pub unsafe fn sift_f2c_page_lock(rel: &HostRel, blkno: u32, nowait: bool) -> bool {
+pub fn sift_f2c_page_lock(rel: &HostRel, blkno: u32, nowait: bool) -> bool {
     unsafe {
         use crate::f2::consts::EXCLUSIVE_LOCK;
         if nowait {

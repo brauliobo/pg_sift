@@ -117,7 +117,7 @@ fn reserve_deletes_inner(del: &mut Vec<AdoptDelRec>, more: i64) -> Result<(), Si
     }
     del.try_reserve(more as usize).map_err(|_| crate::storage::common::oom_err())
 }
-pub unsafe fn sift_compact_collect_meanwhile(
+pub fn sift_compact_collect_meanwhile(
     rel: &HostRel,
     part_id: u32,
     d: &CSiftPartDesc,
@@ -184,7 +184,7 @@ pub fn sift_compact_collect_settled_dead(
     Ok(())
 }
 
-pub unsafe fn sift_compact_collect_unsettled_dead(
+pub fn sift_compact_collect_unsettled_dead(
     rel: &HostRel,
     part_id: u64,
     d: &CSiftPartDesc,
@@ -244,7 +244,7 @@ pub unsafe fn sift_compact_collect_unsettled_dead(
         walk_res
     }
 }
-pub unsafe fn sift_compact_adopt_deletes(
+pub fn sift_compact_adopt_deletes(
     rel: &HostRel,
     part_id: u64,
     recs: &[AdoptDelRec],
@@ -330,7 +330,7 @@ pub unsafe extern "C" fn sift_compact_test_delete_first(
     }
 }
 #[cfg(feature = "testing")]
-pub unsafe fn sift_compact_test_delete_meanwhile(
+pub fn sift_compact_test_delete_meanwhile(
     rel: &HostRel,
     part_id: u64,
     key_lo: &[u8; crate::storage::abi::SIFT_BOUND_BYTES],
@@ -374,7 +374,7 @@ pub unsafe extern "C" fn sift_compact_test_delete_aborted(
     }
 }
 #[inline]
-pub unsafe fn sift_mem_allocset_create<'a>(parent: &'a HostMemCtx, name: &core::ffi::CStr) -> &'a HostMemCtx {
+pub fn sift_mem_allocset_create<'a>(parent: &'a HostMemCtx, name: &core::ffi::CStr) -> &'a HostMemCtx {
     unsafe {
         sift_pg_base::pg::context(
             (crate::host::bindings().crt.sift_mem_allocset_create)(parent.as_ptr(), name.as_ptr()).cast(),

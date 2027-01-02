@@ -40,7 +40,7 @@ use crate::f2::storage::build::hooks::sift_f2d_granule_rows;
 use crate::f2::storage::root::stor::{
     sift_f2d_compact_merge_neighbours_try, sift_f2d_compact_read_one_input_try, sift_f2d_spool_read_desc_try,
 };
-pub(crate) unsafe fn sift_compact_bits_of(
+pub(crate) fn sift_compact_bits_of(
     rel: &HostRel,
     dr: &CSiftPartDesc,
     grows: &[u16],
@@ -88,7 +88,7 @@ pub(crate) enum InputSource<'a> {
     Spool(&'a sift_abi::handles::SiftSpool, c_int),
 }
 
-pub(crate) unsafe fn sift_compact_read_inputs<'a>(
+pub(crate) fn sift_compact_read_inputs<'a>(
     rel: &HostRel,
     part_id: u64,
     source: InputSource<'_>,

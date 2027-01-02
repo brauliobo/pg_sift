@@ -30,7 +30,7 @@ unsafe extern "C" fn root_pin_cb(arg: *mut c_void) {
         );
     }
 }
-pub(crate) unsafe fn sift_r3_compact_group_joinable_try(
+pub(crate) fn sift_r3_compact_group_joinable_try(
     rel: &HostRel,
     part_id: u64,
     at: &[&CSiftPartDesc],
@@ -49,7 +49,7 @@ pub(crate) unsafe fn sift_r3_compact_group_joinable_try(
 pub(crate) fn sift_f2c_fold_vtable() -> Option<&'static CCompactFoldCallbacks> {
     unsafe { sift_compact_fold.as_ref() }
 }
-pub(crate) unsafe fn sift_f2c_fold_open(
+pub(crate) fn sift_f2c_fold_open(
     rel: &HostRel,
     e: &CSiftPartitionEntry,
     parts: &[CSiftPartDesc],
@@ -72,7 +72,7 @@ pub(crate) unsafe fn sift_f2c_fold_open(
         ))
     }
 }
-pub(crate) unsafe fn sift_f2c_fold_folds_part(fold: CompactFold, part_gen: u64) -> bool {
+pub(crate) fn sift_f2c_fold_folds_part(fold: CompactFold, part_gen: u64) -> bool {
     unsafe {
         let Some(state) = fold.0 else { return false };
         sift_f2c_fold_vtable().and_then(|v| v.folds_part).is_some_and(|f| f(state.as_ptr().cast(), part_gen))
@@ -83,7 +83,7 @@ pub(crate) unsafe fn sift_f2c_fold_leaves(fold: &CompactFold, ncols: usize) -> &
     let Some(leaves) = sift_f2c_fold_vtable().and_then(|v| v.folded_leaves) else { return &[] };
     unsafe { sift_pg_base::guard::opt_slice(leaves(state.as_ptr().cast()), ncols) }
 }
-pub(crate) unsafe fn sift_f2c_fold_prepare(
+pub(crate) fn sift_f2c_fold_prepare(
     fold: CompactFold,
     part_id: u64,
     key_lo: &[u8; crate::storage::abi::SIFT_BOUND_BYTES],
@@ -98,7 +98,7 @@ pub(crate) unsafe fn sift_f2c_fold_prepare(
     }
 }
 
-pub(crate) unsafe fn sift_f2c_fold_commit(
+pub(crate) fn sift_f2c_fold_commit(
     fold: CompactFold,
     e: &CSiftPartitionEntry,
     parts: &[CSiftPartDesc],
@@ -127,7 +127,7 @@ pub(crate) unsafe fn sift_f2c_fold_commit(
         }
     }
 }
-pub(crate) unsafe fn sift_f2c_fold_finish(fold: CompactFold, committed: bool, holdoff: u32) {
+pub(crate) fn sift_f2c_fold_finish(fold: CompactFold, committed: bool, holdoff: u32) {
     unsafe {
         if let Some(state) = fold.0
             && let Some(finish) = (*sift_compact_fold).finish
@@ -136,7 +136,7 @@ pub(crate) unsafe fn sift_f2c_fold_finish(fold: CompactFold, committed: bool, ho
         }
     }
 }
-pub(crate) unsafe fn sift_f2c_hyb_fold_granule(fold: CompactFold, part_gen: u64, g: u32) -> bool {
+pub(crate) fn sift_f2c_hyb_fold_granule(fold: CompactFold, part_gen: u64, g: u32) -> bool {
     unsafe {
         let Some(state) = fold.0 else { return false };
         match (*sift_compact_fold).folds_granule {
@@ -149,10 +149,10 @@ pub(crate) unsafe fn sift_f2c_hyb_fold_granule(fold: CompactFold, part_gen: u64,
 pub(crate) fn sift_f2c_hyb_set_io_seq(part: &mut CSiftPart) {
     part.io_mode = SIFT_IOS_MAINT_SEQ;
 }
-pub(crate) unsafe fn sift_f2c_col_delta_anchor_flags(rel: &HostRel, e: &CSiftPartitionEntry) -> u16 {
+pub(crate) fn sift_f2c_col_delta_anchor_flags(rel: &HostRel, e: &CSiftPartitionEntry) -> u16 {
     unsafe { crate::f2::manifest::mf::rt_parts::sift_manifest_read_col_delta(rel, &*ptr::from_ref(e).cast()).flags }
 }
-pub(crate) unsafe fn sift_f2c_manifest_commit_scope(
+pub(crate) fn sift_f2c_manifest_commit_scope(
     rel: &HostRel,
     new_ref: &CSiftManifestScopeRef,
     old_ref: &CSiftManifestScopeRef,
@@ -198,7 +198,7 @@ pub unsafe extern "C" fn sift_transform_find_lineage_ref(
         found
     }
 }
-pub(crate) unsafe fn sift_xform_pg_meta_compat_has_lineage(rel: &HostRel, compat_out: &mut u64) -> bool {
+pub(crate) fn sift_xform_pg_meta_compat_has_lineage(rel: &HostRel, compat_out: &mut u64) -> bool {
     unsafe {
         let meta = sift_col_meta_read(rel.as_ptr());
         *compat_out = meta.common.compat_flags;

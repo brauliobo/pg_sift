@@ -169,7 +169,7 @@ pub(crate) fn sift_rs_xform_read_part_ev(
     XFORM_EV_CACHE.with(|c| c.borrow_mut().put(loc, pgen, hblk, bytes));
     Ok(Some(view))
 }
-pub unsafe fn sift_transform_draft_free(dr: &mut CSiftTransformDraft) {
+pub fn sift_transform_draft_free(dr: &mut CSiftTransformDraft) {
     unsafe {
         for p in [
             dr.srcs.cast::<core::ffi::c_void>(),
@@ -189,7 +189,7 @@ pub unsafe fn sift_transform_draft_free(dr: &mut CSiftTransformDraft) {
         *dr = FromZeros::new_zeroed();
     }
 }
-pub unsafe fn sift_transform_event_free(vr: &mut CSiftTransformEventView) {
+pub fn sift_transform_event_free(vr: &mut CSiftTransformEventView) {
     unsafe {
         if !vr.backing.is_null() {
             pg_free(vr.backing);
@@ -207,7 +207,7 @@ fn source_generations(bytes: &[u8]) -> Result<&[u64], SiftError> {
         _ => Err(corrupt_err("The joined part has an invalid source generation section.")),
     }
 }
-pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
+pub(crate) fn sift_rs_lineage_read_part_sections(
     rel: &HostRel,
     part: PartViewRef<'_>,
     out: &mut CSiftCompactLineageView,

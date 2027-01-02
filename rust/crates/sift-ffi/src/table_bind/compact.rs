@@ -50,7 +50,7 @@ pub(super) static TABLE: CompactHost = CompactHost {
     sift_f2s_bridge_needed: crate::f2::scope::store::bridge_rt::sift_f2s_bridge_needed,
     sift_f2s_bridge_prune: crate::f2::storage::compact::runner::vac::maint_api::sift_f2s_bridge_prune,
     sift_maint_window: crate::f2::storage::compact::runner::vac::par_api::sift_maint_window,
-    manifest_sorted_gens: |rel, entry| unsafe {
+    manifest_sorted_gens: |rel, entry| {
         let parts = crate::f2::storage::compact::runner::vac::run_api::sift_manifest_read_parts(rel, entry);
         sift_pg_table::cd::api::sift_col_delta_sorted_gens(
             parts.as_deref().unwrap_or_default().iter().map(|p| p.part_gen),

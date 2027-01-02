@@ -17,7 +17,7 @@ unsafe extern "C" {
 }
 use crate::f2::storage::compact::runner::f2cv_vac_op::{sift_col_meta_read, sift_f2st_phase_visit};
 #[inline]
-unsafe fn sift_derived_request_for_base(rel: &HostRel) {
+fn sift_derived_request_for_base(rel: &HostRel) {
     unsafe { (crate::host::bindings().preagg.sift_derived_request_for_base)(rel.as_ptr().cast()) };
 }
 use crate::f2::storage::compact::runner::f2cv_op::{sift_vac_drop_clock_horizon, sift_vac_rel_close_nolock};
@@ -25,16 +25,16 @@ use crate::f2::storage::tier::policy::{CTierPgOp, sift_tier_pg_info, sift_tier_p
 pub fn sift_f2v_visit(tag: c_int) {
     sift_f2st_phase_visit(10 + tag);
 }
-pub unsafe fn sift_f2v_meta_version(rel: &HostRel) -> u64 {
+pub fn sift_f2v_meta_version(rel: &HostRel) -> u64 {
     unsafe { sift_col_meta_read(rel.as_ptr()).manifest_version }
 }
-pub unsafe fn sift_f2v_meta_read(rel: &HostRel) -> SiftColMetaPageData {
+pub fn sift_f2v_meta_read(rel: &HostRel) -> SiftColMetaPageData {
     unsafe { sift_col_meta_read(rel.as_ptr()) }
 }
-pub unsafe fn sift_f2v_meta_compat_flags(rel: &HostRel) -> u64 {
+pub fn sift_f2v_meta_compat_flags(rel: &HostRel) -> u64 {
     unsafe { sift_col_meta_read(rel.as_ptr()).common.compat_flags }
 }
-pub unsafe fn sift_f2v_read_col_delta_anchor(
+pub fn sift_f2v_read_col_delta_anchor(
     rel: &HostRel,
     e: &CSiftPartitionEntry,
     npages_out: &mut u32,

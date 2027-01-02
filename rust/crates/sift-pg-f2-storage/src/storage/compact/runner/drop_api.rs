@@ -75,7 +75,7 @@ pub unsafe extern "C" fn sift_part_wide_extents(
         });
     }
 }
-pub unsafe fn sift_drop_wide_extents(
+pub fn sift_drop_wide_extents(
     rel: &sift_abi::HostRel,
     store: &mut CSiftF2Store,
     part_id: u32,
@@ -126,7 +126,7 @@ pub fn sift_drop_clear_vm(rel: &sift_abi::HostRel, parts: &[CSiftPartDesc], gens
         })
     }
 }
-unsafe fn commit_partition(
+fn commit_partition(
     rel: &sift_abi::HostRel,
     store: &mut CSiftF2Store,
     slot: c_int,
@@ -179,7 +179,7 @@ unsafe fn commit_partition(
         })?
     }
 }
-pub unsafe fn sift_f2_drop_parts_before_rs(
+pub fn sift_f2_drop_parts_before_rs(
     rel: &sift_abi::HostRel,
     store: &mut CSiftF2Store,
     slot: c_int,
@@ -238,7 +238,7 @@ pub unsafe fn sift_f2_drop_parts_before_rs(
     }
 }
 pub use crate::f2::storage::compact::runner::adopt_api::sift_mem_allocset_create;
-pub unsafe fn sift_manifest_read_parts<'a>(
+pub fn sift_manifest_read_parts<'a>(
     rel: &sift_abi::HostRel,
     entry: &CSiftPartitionEntry,
 ) -> Option<sift_pg_base::pg::PgSlice<'a, CSiftPartDesc>> {
@@ -252,6 +252,6 @@ pub unsafe fn sift_manifest_read_parts<'a>(
         sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(parts.cast(), n.max(0) as usize))
     }
 }
-pub unsafe fn sift_manifest_read_range(rel: &sift_abi::HostRel) -> CSiftManifestRead {
+pub fn sift_manifest_read_range(rel: &sift_abi::HostRel) -> CSiftManifestRead {
     unsafe { sift_manifest_read_range_raw(rel.as_ptr(), ptr::null(), ptr::null()) }
 }

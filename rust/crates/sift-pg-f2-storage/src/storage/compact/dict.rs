@@ -45,7 +45,7 @@ struct CodedStrings {
 impl DictMerge {
     /// Merges the dictionaries of each string column that is no sort column and not in `keep_strings`, while every part
     /// has one and they fit `max_bytes`.
-    pub(crate) unsafe fn plan(
+    pub(crate) fn plan(
         rel: &HostRel,
         part_id: u32,
         parts: &crate::storage::compact::job::Inputs<'_>,
@@ -127,7 +127,7 @@ impl DictMerge {
 
     /// Gives the merged columns of `cols` their strings back: as codes of the strings that the rows use, or as plain
     /// strings where a dictionary does not pay. `cols` points into the result.
-    pub(crate) unsafe fn finish(
+    pub(crate) fn finish(
         &self,
         rb: &CSiftRowBuf,
         cols: &mut [CSiftColIn],
