@@ -659,7 +659,7 @@ impl CSiftVexprCtx {
                         while rows != 0 {
                             let bit = rows.trailing_zeros();
                             rows &= rows - 1;
-                            if sift_in_set_has_row(set, &in_v, (64 * w as u32) + bit) {
+                            if sift_in_set_has_row(set, &in_v, (64 * w as u32) + bit)? {
                                 hit |= 1u64 << bit;
                             }
                         }

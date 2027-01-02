@@ -36,17 +36,19 @@ pub unsafe fn sift_pwt_guard_hook(cb: Option<unsafe extern "C" fn()>) {
     }
     crate::host::sift_xact_touch();
 }
-pub unsafe fn sift_host_numeric_cmp(a: usize, b: usize) -> c_int {
+pub unsafe fn sift_host_numeric_cmp(a: usize, b: usize) -> Result<c_int, sift_host::SiftError> {
     unsafe extern "C" {
         fn numeric_cmp(fcinfo: *mut sift_abi::HostCallInfo) -> u64;
     }
-    unsafe { c_try(|| DirectFunctionCall2Coll(numeric_cmp, 0, a as u64, b as u64) as i32).unwrap_or(0) }
+    // SAFETY: caller passes two valid PostgreSQL Numeric datums.
+    unsafe { c_try(|| DirectFunctionCall2Coll(numeric_cmp, 0, a as u64, b as u64) as i32) }
 }
-pub unsafe fn sift_host_numeric_hash(a: usize) -> u32 {
+pub unsafe fn sift_host_numeric_hash(a: usize) -> Result<u32, sift_host::SiftError> {
     unsafe extern "C" {
         fn hash_numeric(fcinfo: *mut sift_abi::HostCallInfo) -> u64;
     }
-    unsafe { c_try(|| DirectFunctionCall1Coll(hash_numeric, 0, a as u64) as u32).unwrap_or(0) }
+    // SAFETY: caller passes a valid PostgreSQL Numeric datum.
+    unsafe { c_try(|| DirectFunctionCall1Coll(hash_numeric, 0, a as u64) as u32) }
 }
 pub unsafe extern "C" fn sift_agg_live_register() {
     use sift_pg_sys::pg::RegisterCustomScanMethods;

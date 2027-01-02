@@ -114,67 +114,153 @@ fn pred_value(v: &VecView<'_>, r: usize, kind: u32) -> CSiftPredValue {
         _ => CSiftPredValue { i: v.int_at(r) },
     }
 }
-fn value_cmp(kind: u32, x: &CSiftPredValue, y: &CSiftPredValue) -> i32 {
+fn value_cmp(kind: u32, x: &CSiftPredValue, y: &CSiftPredValue) -> Result<i32, SiftError> {
+    // SAFETY: `x` and `y` hold active union variants matching `kind`.
     unsafe {
         match kind {
-            SPK_INT => cmp_i64(x.i, y.i),
-            SPK_F64 => cmp_f64_i32(x.f, y.f),
+            SPK_INT => Ok(cmp_i64(x.i, y.i)),
+            SPK_F64 => Ok(cmp_f64_i32(x.f, y.f)),
             SPK_WIDE => {
                 let a = x.as_i128();
                 let b = y.as_i128();
-                i32::from(a > b) - i32::from(a < b)
+                Ok(i32::from(a > b) - i32::from(a < b))
             }
             SPK_NUM => sift_host_numeric_cmp(x.num, y.num),
             _ => {
                 let (xs, ys) = (x.s, y.s);
                 if xs.len != ys.len {
-                    return cmp_i64(i64::from(xs.len), i64::from(ys.len));
+                    return Ok(cmp_i64(i64::from(xs.len), i64::from(ys.len)));
                 }
                 if xs.len == 0 {
-                    return 0;
+                    return Ok(0);
                 }
                 let (xb, yb) = (xs.as_slice(), ys.as_slice());
-                match xb.cmp(yb) {
+                Ok(match xb.cmp(yb) {
                     Ordering::Less => -1,
                     Ordering::Equal => 0,
                     Ordering::Greater => 1,
-                }
+                })
             }
         }
     }
 }
-fn value_hash(kind: u32, v: &CSiftPredValue) -> u32 {
+fn value_hash(kind: u32, v: &CSiftPredValue) -> Result<u32, SiftError> {
+    // SAFETY: `v` holds the active union variant matching `kind`.
     unsafe {
         match kind {
             SPK_INT => {
                 let b = v.i.to_ne_bytes();
-                hash_bytes(&b)
+                Ok(hash_bytes(&b))
             }
             SPK_WIDE => {
                 let raw = v.wide_raw;
                 let mut b = [0u8; 16];
                 b[0..8].copy_from_slice(&raw[0].to_ne_bytes());
                 b[8..16].copy_from_slice(&raw[1].to_ne_bytes());
-                hash_bytes(&b)
+                Ok(hash_bytes(&b))
             }
             SPK_NUM => sift_host_numeric_hash(v.num),
             SPK_F64 => {
                 let mut f = v.f;
                 if f.is_nan() {
-                    return 0;
+                    return Ok(0);
                 }
                 if f == 0.0 {
                     f = 0.0;
                 }
                 let b = f.to_ne_bytes();
-                hash_bytes(&b)
+                Ok(hash_bytes(&b))
             }
             _ => {
                 let s = v.s;
-                hash_bytes(s.as_slice())
+                Ok(hash_bytes(s.as_slice()))
             }
         }
     }
+}
+fn sort_in_set_values(
+    vals: &mut [CSiftPredValue],
+    cmp: impl Fn(&CSiftPredValue, &CSiftPredValue) -> Result<i32, SiftError>,
+) -> Result<(), SiftError> {
+    let mut err: Option<SiftError> = None;
+    vals.sort_by(|a, b| {
+        if err.is_some() {
+            return Ordering::Equal;
+        }
+        match cmp(a, b) {
+            Ok(c) => c.cmp(&0),
+            Err(e) => {
+                err = Some(e);
+                Ordering::Equal
+            }
+        }
+    });
+    err.map_or(Ok(()), Err)
+}
+fn fill_in_set_lookup(
+    vals: &[CSiftPredValue],
+    lookup: &mut [u32],
+    mask: u32,
+    cmp: impl Fn(&CSiftPredValue, &CSiftPredValue) -> Result<i32, SiftError>,
+    hash: impl Fn(&CSiftPredValue) -> Result<u32, SiftError>,
+) -> Result<(), SiftError> {
+    for (i, val) in vals.iter().enumerate() {
+        let mut slot = hash(val)? & mask;
+        while let Some(&entry) = lookup.get(slot as usize) {
+            if entry == 0 {
+                break;
+            }
+            if let Some(existing) = vals.get((entry - 1) as usize) && cmp(val, existing)? == 0 {
+                break;
+            }
+            slot = (slot + 1) & mask;
+        }
+        if let Some(dst) = lookup.get_mut(slot as usize) {
+            *dst = (i as u32) + 1;
+        }
+    }
+    Ok(())
+}
+fn in_set_has_with(
+    vals: &[CSiftPredValue],
+    lookup: Option<(&[u32], u32)>,
+    value: &CSiftPredValue,
+    cmp: impl Fn(&CSiftPredValue, &CSiftPredValue) -> Result<i32, SiftError>,
+    hash: impl Fn(&CSiftPredValue) -> Result<u32, SiftError>,
+) -> Result<bool, SiftError> {
+    if vals.is_empty() {
+        return Ok(false);
+    }
+    if let Some((lookup, mask)) = lookup {
+        let mut slot = hash(value)? & mask;
+        while lookup[slot as usize] != 0 {
+            let cand = &vals[(lookup[slot as usize] - 1) as usize];
+            if cmp(value, cand)? == 0 {
+                return Ok(true);
+            }
+            slot = (slot + 1) & mask;
+        }
+        return Ok(false);
+    }
+    let mut err: Option<SiftError> = None;
+    let found = vals
+        .binary_search_by(|cand| {
+            if err.is_some() {
+                return Ordering::Equal;
+            }
+            match cmp(cand, value) {
+                Ok(c) => c.cmp(&0),
+                Err(e) => {
+                    err = Some(e);
+                    Ordering::Equal
+                }
+            }
+        })
+        .is_ok();
+    if let Some(e) = err {
+        return Err(e);
+    }
+    Ok(found)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_in_set_build(set: *mut CSiftInSet, cx: *mut HostMemCtx) {
@@ -189,11 +275,7 @@ pub unsafe extern "C" fn sift_in_set_build(set: *mut CSiftInSet, cx: *mut HostMe
             let kind = s.kind;
             if n <= 16 {
                 if n > 1 {
-                    vals.sort_by(|a, b| match value_cmp(kind, a, b) {
-                        c if c < 0 => Ordering::Less,
-                        c if c > 0 => Ordering::Greater,
-                        _ => Ordering::Equal,
-                    });
+                    sort_in_set_values(vals, |a, b| value_cmp(kind, a, b))?;
                 }
                 return Ok(());
             }
@@ -205,91 +287,70 @@ pub unsafe extern "C" fn sift_in_set_build(set: *mut CSiftInSet, cx: *mut HostMe
             let lookup_p = alloc_typed_in::<u32>(cx, cap as usize, true)?;
             s.lookup = lookup_p;
             let lookup = crate::guard::opt_slice_mut(lookup_p, cap as usize);
-            for (i, val) in vals.iter().enumerate() {
-                let mut slot = value_hash(kind, val) & s.mask;
-                while let Some(&entry) = lookup.get(slot as usize) {
-                    if entry == 0 {
-                        break;
-                    }
-                    if let Some(existing) = vals.get((entry - 1) as usize)
-                        && value_cmp(kind, val, existing) == 0
-                    {
-                        break;
-                    }
-                    slot = (slot + 1) & s.mask;
-                }
-                if let Some(dst) = lookup.get_mut(slot as usize) {
-                    *dst = (i as u32) + 1;
-                }
-            }
-            Ok(())
+            fill_in_set_lookup(vals, lookup, s.mask, |a, b| value_cmp(kind, a, b), |v| value_hash(kind, v))
         })();
         sift_pg_base::pg::error::callback_result(result)
     }
 }
-fn in_set_has(s: &CSiftInSet, value: &CSiftPredValue) -> bool {
+fn in_set_has(s: &CSiftInSet, value: &CSiftPredValue) -> Result<bool, SiftError> {
+    // SAFETY: `s.values` holds `s.n` entries and `s.lookup`, when non-null, holds `s.mask + 1` entries.
     unsafe {
         let n = s.n as usize;
         if n == 0 || s.values.is_null() {
-            return false;
+            return Ok(false);
         }
         let vals = crate::guard::opt_slice(s.values, n);
         let kind = s.kind;
-        if !s.lookup.is_null() {
-            let lookup = crate::guard::opt_slice(s.lookup, (s.mask as usize) + 1);
-            let mut slot = value_hash(kind, value) & s.mask;
-            while lookup[slot as usize] != 0 {
-                let cand = &vals[(lookup[slot as usize] - 1) as usize];
-                if value_cmp(kind, value, cand) == 0 {
-                    return true;
-                }
-                slot = (slot + 1) & s.mask;
-            }
-            return false;
-        }
-        vals[..n].binary_search_by(|cand| value_cmp(kind, cand, value).cmp(&0)).is_ok()
+        let lookup = (!s.lookup.is_null()).then(|| (crate::guard::opt_slice(s.lookup, (s.mask as usize) + 1), s.mask));
+        in_set_has_with(vals, lookup, value, |a, b| value_cmp(kind, a, b), |v| value_hash(kind, v))
     }
 }
-pub fn sift_in_set_has_row(s: &CSiftInSet, vec: &CSiftVec, r: u32) -> bool {
+pub fn sift_in_set_has_row(s: &CSiftInSet, vec: &CSiftVec, r: u32) -> Result<bool, SiftError> {
     let idx = r as usize;
+    // SAFETY: `r` is within the valid row range of `vec`.
     let vv = unsafe { VecView::with_len(vec, idx + 1) };
     let val = pred_value(&vv, idx, s.kind);
     in_set_has(s, &val)
 }
-fn pred_holds(p: &CSiftPred, v: &VecView<'_>, r: usize, text_matches: impl FnOnce(&[u8]) -> bool) -> bool {
+fn pred_holds(
+    p: &CSiftPred,
+    v: &VecView<'_>,
+    r: usize,
+    text_matches: impl FnOnce(&[u8]) -> bool,
+) -> Result<bool, SiftError> {
     let nan = v.is_nan(r);
     let valid = v.is_valid(r);
     if p.op == SPO_IS_NULL || p.op == SPO_NOT_NULL {
-        return (valid || nan) == (p.op == SPO_NOT_NULL);
+        return Ok((valid || nan) == (p.op == SPO_NOT_NULL));
     }
     if p.op == SPO_IN || p.op == SPO_NOT_IN {
         if p.empty_array {
-            return p.op == SPO_NOT_IN;
+            return Ok(p.op == SPO_NOT_IN);
         }
         if !(valid || nan) {
-            return false;
+            return Ok(false);
         }
         let hit = if nan {
             p.set.has_nan
         } else {
             let val = pred_value(v, r, p.set.kind);
-            in_set_has(&p.set, &val)
+            in_set_has(&p.set, &val)?
         };
-        return hit != (p.op == SPO_NOT_IN);
+        return Ok(hit != (p.op == SPO_NOT_IN));
     }
     if nan {
-        return matches!(p.op, SPO_NE | SPO_GT | FILTER_SPO_GE);
+        return Ok(matches!(p.op, SPO_NE | SPO_GT | FILTER_SPO_GE));
     }
     if !valid {
-        return false;
+        return Ok(false);
     }
     if p.kind == SPK_INT {
-        return op_holds(p.op, cmp_i64(v.int_at(r), p.i));
+        return Ok(op_holds(p.op, cmp_i64(v.int_at(r), p.i)));
     }
     if p.kind == SPK_F64 {
-        return op_holds(p.op, cmp_f64_i32(v.f64s()[r], p.f));
+        return Ok(op_holds(p.op, cmp_f64_i32(v.f64s()[r], p.f)));
     }
-    text_matches(v.str_at(r))
+    Ok(text_matches(v.str_at(r)))
 }
 pub fn sift_clause_reads(c: &CSiftClause, vec: c_int) -> bool {
     c.predicates().iter().any(|p| p.vec == vec)
@@ -308,9 +369,9 @@ fn eval_dict32_fast(
     any: &mut [u64; VEC_WORDS],
     neg: bool,
     is_set: bool,
-) -> bool {
+) -> Result<bool, SiftError> {
     let Some(dict) = v.dict() else {
-        return false;
+        return Ok(false);
     };
     let valid = v.valid();
     let codes = v.u32s();
@@ -319,10 +380,10 @@ fn eval_dict32_fast(
         if neg {
             mark_all_valid_rows(words, v.raw().all_valid, valid, out, any);
         }
-        return true;
+        return Ok(true);
     }
     if dn > 4096 {
-        return false;
+        return Ok(false);
     }
     let mut lut = [0u8; 4096];
     let mut matches = 0usize;
@@ -331,7 +392,7 @@ fn eval_dict32_fast(
         let bytes = dict.entry(c);
         let hit = if is_set {
             let pv = CSiftPredValue { s: CSiftPredStr { bytes: bytes.as_ptr(), len: bytes.len() as u32 } };
-            in_set_has(&p.set, &pv)
+            in_set_has(&p.set, &pv)?
         } else {
             bytes == target
         };
@@ -344,10 +405,10 @@ fn eval_dict32_fast(
         if (matches == dn) != neg {
             mark_all_valid_rows(words, v.raw().all_valid, valid, out, any);
         }
-        return true;
+        return Ok(true);
     }
     eval_dict32_lut_mask(words, v.raw().all_valid, valid, codes, &lut[..dn], neg, out, any);
-    true
+    Ok(true)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_clause_eval(
@@ -360,19 +421,19 @@ pub unsafe extern "C" fn sift_clause_eval(
     unsafe {
         let rows = (n_raw as usize).min(VEC_LEN);
         let act = (!active.is_null()).then(|| opt_slice(active, rows.div_ceil(64)));
-        let Ok(res) = evaluate((*c).predicates(), rows, act, |i| {
-            Ok::<_, core::convert::Infallible>(VecView::with_len(&**vecs.add(i), rows))
-        });
-        crate::guard::opt_slice_mut(out, VEC_WORDS).copy_from_slice(&res);
+        let res = evaluate((*c).predicates(), rows, act, |i| Ok(VecView::with_len(&**vecs.add(i), rows)));
+        sift_pg_base::pg::error::callback_result(res.map(|bits| {
+            crate::guard::opt_slice_mut(out, VEC_WORDS).copy_from_slice(&bits);
+        }));
     }
 }
 
-fn evaluate<'a, E>(
+fn evaluate<'a>(
     preds: &[CSiftPred],
     rows: usize,
     active: Option<&[u64]>,
-    column: impl Fn(usize) -> Result<VecView<'a>, E>,
-) -> Result<[u64; VEC_WORDS], E> {
+    column: impl Fn(usize) -> Result<VecView<'a>, SiftError>,
+) -> Result<[u64; VEC_WORDS], SiftError> {
     let mut res = [0; VEC_WORDS];
     let words = init_active_mask(rows, active, &mut res);
     for group_preds in preds.chunk_by(|a, b| a.group != 0 && a.group == b.group) {
@@ -395,7 +456,7 @@ fn evaluate<'a, E>(
                     &mut any,
                     matches!(p.op, SPO_NE | SPO_NOT_IN),
                     matches!(p.op, SPO_IN | SPO_NOT_IN),
-                )
+                )?
             {
             } else if nan.is_none()
                 && p.op <= FILTER_SPO_GE
@@ -423,7 +484,7 @@ fn evaluate<'a, E>(
                     while rows != 0 {
                         let bit = rows.trailing_zeros() as usize;
                         rows &= rows - 1;
-                        if pred_holds(p, &v, 64 * w + bit, text_matches) {
+                        if pred_holds(p, &v, 64 * w + bit, text_matches)? {
                             *aw |= 1u64 << bit;
                         }
                     }
@@ -551,3 +612,37 @@ const _: () = {
     assert!(offset_of!(CSiftPred, empty_array) == 120);
     assert!(size_of::<CSiftClause>() == 2056);
 };
+
+#[test]
+fn numeric_cmp_and_hash_errors_are_propagated() {
+    let mut small = [CSiftPredValue { i: 1 }, CSiftPredValue { i: 2 }];
+    assert!(sort_in_set_values(&mut small, |_, _| Err(SiftError::canceled())).is_err());
+    assert!(
+        in_set_has_with(&small, None, &CSiftPredValue { i: 99 }, |_, _| Err(SiftError::canceled()), |_| Ok(0)).is_err()
+    );
+
+    let large: Vec<CSiftPredValue> = (0..20).map(|i| CSiftPredValue { i }).collect();
+    let mut lookup = vec![0u32; 64];
+    assert!(fill_in_set_lookup(&large, &mut lookup, 63, |_, _| Ok(0), |_| Err(SiftError::canceled())).is_err());
+    assert!(fill_in_set_lookup(&large, &mut lookup, 63, |_, _| Ok(1), |_| Ok(5)).is_ok());
+    assert!(
+        in_set_has_with(
+            &large,
+            Some((&lookup, 63)),
+            &CSiftPredValue { i: 5 },
+            |_, _| Err(SiftError::canceled()),
+            |_| Ok(5),
+        )
+        .is_err()
+    );
+    assert!(
+        in_set_has_with(
+            &large,
+            Some((&lookup, 63)),
+            &CSiftPredValue { i: 5 },
+            |_, _| Ok(0),
+            |_| Err(SiftError::canceled()),
+        )
+        .is_err()
+    );
+}
