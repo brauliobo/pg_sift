@@ -1,6 +1,8 @@
 use super::*;
+use crate::f2::consts::SIFT_SCOPE_READY;
 use crate::f2::manifest::core_f2_wrap::{sift_f2_pg_rel_is_derived, sift_f2_pg_rel_is_index};
 use crate::f2::storage::common::{pg_alloc_cur, pg_mcxt_reset, pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::root::dml::track::track_readiness;
 use crate::f2::storage::root::entry::sift_rs_f2_check_objects;
 use crate::f2::storage::root::pg_prims::{mf_read_parts, mf_read_range, sift_f2_pg_check_interrupts_try};
 use crate::guard::{opt_slice, run_ffi};
@@ -300,6 +302,11 @@ unsafe fn check_heap_impl(index: &HostRel) -> Result<(), SiftError> {
             (&raw mut tracker).cast(),
             moves
         ))?;
+        // An index that does not know every delete keeps rows the table lost: its reads look at the heap.
+        let extra = tracker.shown_only();
+        if extra != 0 && track_readiness(index, &*heap.cast::<HostRel>(), snap.as_ref())?.0 == SIFT_SCOPE_READY {
+            return Err(corrupt_err(format!("Rows that the index shows and the table does not have: {extra}.")));
+        }
         sift_f2s3_chk_test_bump(2, 1);
         while tracker.next_pass() {
             scan_index(&mut tracker)?;

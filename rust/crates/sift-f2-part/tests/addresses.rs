@@ -43,3 +43,20 @@ fn every_address_without_a_note_is_found_once_however_little_fits() {
         assert_eq!(lacking, absent, "{cap}");
     }
 }
+
+#[test]
+fn rows_the_heap_lacks_are_counted_however_little_fits() {
+    let tid = |row: u64| (row / 200) << 16 | (row % 200 * 2 + 1);
+    let gone = [0, 2100, 3999];
+    for cap in [450, 1000, 10_000] {
+        let mut tracker = HeapTidTracker::new(cap, 1);
+        (0..4000).for_each(|row| tracker.mark_live(tid(row)));
+        (0..4000).filter(|row| !gone.contains(row)).for_each(|row| {
+            tracker.check_heap_tid(tid(row));
+        });
+        while tracker.next_pass() {
+            (0..4000).for_each(|row| tracker.mark_live(tid(row)));
+        }
+        assert_eq!(tracker.shown_only(), 3, "{cap}");
+    }
+}

@@ -178,6 +178,8 @@ pub struct HeapTidTracker {
     twice: Option<u64>,
     recheck: Vec<u64>,
     recheck_cap: usize,
+    shown: u64,
+    seen: u64,
 }
 
 impl HeapTidTracker {
@@ -195,6 +197,8 @@ impl HeapTidTracker {
             twice: None,
             recheck: Vec::new(),
             recheck_cap,
+            shown: 0,
+            seen: 0,
         }
     }
 
@@ -312,6 +316,7 @@ impl HeapTidTracker {
     /// Notes the address of a live row, if this pass keeps it.
     pub fn mark_live(&mut self, tid: u64) {
         let blk = (tid >> 16) as u32;
+        self.shown += u64::from(self.from == 0);
         if self.count >= self.cap && (self.from..self.cut).contains(&blk) {
             self.apply_cut();
         }
@@ -346,6 +351,7 @@ impl HeapTidTracker {
 
     /// Checks one live heap TID against the kept set or queues it for recheck.
     pub fn check_heap_tid(&mut self, tid: u64) -> HeapTidAction {
+        self.seen += 1;
         let blk = (tid >> 16) as u32;
         if blk >= self.cut {
             self.recheck.push(tid);
@@ -355,6 +361,11 @@ impl HeapTidTracker {
         } else {
             HeapTidAction::Missing
         }
+    }
+
+    /// How many more rows the first pass showed than the heap has, once every heap row was checked and found.
+    pub const fn shown_only(&self) -> u64 {
+        self.shown.saturating_sub(self.seen)
     }
 
     /// Sorts the pending recheck TIDs in place and returns them as a slice.
