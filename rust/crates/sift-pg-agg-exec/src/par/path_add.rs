@@ -393,7 +393,7 @@ pub unsafe fn sift_agg_par_add_rows(
             if !sources_par(&sp)? {
                 return Ok(c"the parallel scan is unavailable within work_mem".as_ptr());
             }
-            let gwb = gran_wb(root, rel.cast(), &sp, sc_p)?;
+            let gwb = gran_wb(&mut *root, &mut *rel.cast(), &sp, &*sc_p)?;
             let max_w = (f64::from(max_parallel_workers_per_gather)).min(gwb) as i32;
             let wk = sift_agg_par_fit_workers(max_w, true, false);
             if wk < 1 {
@@ -571,13 +571,13 @@ pub unsafe fn sift_agg_par_add_path(
                 values: false,
                 nkeys: sp.keys.count(),
             };
-            pk.serial_ms =
-                pk.scan_ms + if groups >= COLD_GROUPS { pk.rows * cold_ns(root, rel.cast(), &sp)? / 1e6 } else { 0.0 };
+            pk.serial_ms = pk.scan_ms
+                + if groups >= COLD_GROUPS { pk.rows * cold_ns(&mut *root, &mut *rel.cast(), &sp)? / 1e6 } else { 0.0 };
             for j in 0..sp.calls.len() {
                 let a = &sp.calls[j];
                 pk.values |= is_distinct_kind(a.kind);
                 if a.kind == SAGG_OSA {
-                    let nd = key_dist(root, rel.cast(), &sp, &a.arg)?;
+                    let nd = key_dist(&mut *root, &mut *rel.cast(), &sp, &a.arg)?;
                     pk.pairs += pk.rows.min(pk.groups * if nd > 0.0 { nd } else { pk.rows });
                 }
             }
@@ -604,7 +604,7 @@ pub unsafe fn sift_agg_par_add_path(
                 nsets: sp.sets.count(),
                 _pad0: [0; 8],
                 est_rows: rel_rows,
-                granule_workers: gran_wb(root, rel.cast(), &sp, sc)?,
+                granule_workers: gran_wb(&mut *root, &mut *rel.cast(), &sp, &*sc)?,
                 est_groups: groups,
                 state_bytes: (size_of::<CSiftAggSlot64>() + sp.calls.len() * size_of::<Acc>() + 16) as f64,
                 hash_limit: get_hash_memory_limit() as f64,

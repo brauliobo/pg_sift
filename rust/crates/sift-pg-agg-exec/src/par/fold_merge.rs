@@ -662,7 +662,7 @@ pub unsafe extern "C" fn sift_agg_par_local_group(loc: *mut CParLocal) -> *mut C
     unsafe {
         pwt_pg_entry(|| {
             let l = &mut *loc;
-            scan_into_inner(l)?;
+            scan_into_inner(&mut *l)?;
             Ok(l.g)
         })
     }

@@ -349,7 +349,8 @@ unsafe extern "C" fn batch_to_local_cb(
 ) {
     unsafe { pwt_pg_entry(|| batch_to_local_inner(arg.cast(), &*bs, kv, av)) };
 }
-unsafe fn open_scan(e: *mut CParEnv, ch: u32) -> Result<*mut sift_abi::handles::SiftAggScan, SiftError> {
+fn open_scan(e: &mut CParEnv, ch: u32) -> Result<*mut sift_abi::handles::SiftAggScan, SiftError> {
+    let e: *mut CParEnv = e;
     unsafe {
         let src = &*(*e).sources.add(ch as usize);
         let ops = sift_agg_src_par(src)?;
@@ -389,7 +390,8 @@ unsafe fn open_scan(e: *mut CParEnv, ch: u32) -> Result<*mut sift_abi::handles::
         Ok(sc)
     }
 }
-pub unsafe fn scan_into_inner(l: *mut CParLocal) -> Result<(), SiftError> {
+pub fn scan_into_inner(l: &mut CParLocal) -> Result<(), SiftError> {
+    let l: *mut CParLocal = l;
     phase_visit(2);
     unsafe {
         let e = (*l).env;
@@ -415,7 +417,8 @@ pub unsafe fn scan_into_inner(l: *mut CParLocal) -> Result<(), SiftError> {
     }
     Ok(())
 }
-unsafe fn local_make(e: *mut CParEnv, sp: &CSiftAggSpec, whole: bool, scan: bool) -> Result<*mut CParLocal, SiftError> {
+fn local_make(e: &mut CParEnv, sp: &CSiftAggSpec, whole: bool, scan: bool) -> Result<*mut CParLocal, SiftError> {
+    let e: *mut CParEnv = e;
     unsafe {
         let l = &mut *mcxt_alloc0(&*((*e).cx).cast(), size_of::<CParLocal>())?.cast::<CParLocal>();
         let bgt = sift_agg_par_share((*e).hdr);
@@ -473,7 +476,7 @@ pub unsafe extern "C" fn par_lnew(env: *mut c_void, whole: bool) -> *mut c_void 
         pwt_pg_entry(|| {
             let e = env.cast::<CParEnv>();
             let sp = if whole { (*e).spec } else { &raw const (*e).part_spec };
-            local_make(e, &*sp, whole, false).map(|p| p.cast())
+            local_make(&mut *e, &*sp, whole, false).map(|p| p.cast())
         })
     }
 }
@@ -482,7 +485,7 @@ pub unsafe extern "C" fn par_snew(env: *mut c_void) -> *mut c_void {
         pwt_pg_entry(|| {
             let e = env.cast::<CParEnv>();
             let sp = &raw const (*e).scan_spec;
-            local_make(e, &*sp, false, true).map(|p| p.cast())
+            local_make(&mut *e, &*sp, false, true).map(|p| p.cast())
         })
     }
 }
@@ -529,8 +532,8 @@ pub unsafe extern "C" fn par_sunmatched(loc: *mut c_void) {
         pwt_pg_entry(|| {
             let l = loc.cast::<CParLocal>();
             let e = (*l).env;
-            let sc = if !(*(*e).scan).is_null() { *(*e).scan } else { open_scan(e, 0)? };
-            scan_into_inner(l)?;
+            let sc = if !(*(*e).scan).is_null() { *(*e).scan } else { open_scan(&mut *e, 0)? };
+            scan_into_inner(&mut *l)?;
             let unm = sift_pg_base::guard::require_cb(sift_agg_src_par(&*(*e).sources)?.unmatched, "unmatched")?;
             c_try(|| unm(sc))
         });
@@ -543,13 +546,16 @@ pub unsafe extern "C" fn par_smorsel(loc: *mut c_void, m: *const Morsel, st: *mu
             let l = loc.cast::<CParLocal>();
             let e = (*l).env;
             let (hdr, mut rng) = (ParHdr::from_raw((*e).hdr), *m);
-            scan_into_inner(l)?;
+            scan_into_inner(&mut *l)?;
             while rng.n != 0 {
                 let (u, rf) =
                     par_read_unit(hdr, (*e).reader.cast::<super::units::CSiftAggParReader>().as_mut(), &mut rng)?;
                 let k = u32::from((*rf).child_idx);
-                let sc =
-                    if !(*(*e).scan.add(k as usize)).is_null() { *(*e).scan.add(k as usize) } else { open_scan(e, k)? };
+                let sc = if !(*(*e).scan.add(k as usize)).is_null() {
+                    *(*e).scan.add(k as usize)
+                } else {
+                    open_scan(&mut *e, k)?
+                };
                 let morsel_fn = sift_pg_base::guard::require_cb(
                     sift_agg_src_par(&*(*e).sources.add(k as usize))?.morsel,
                     "morsel",

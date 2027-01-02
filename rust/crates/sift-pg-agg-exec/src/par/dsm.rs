@@ -155,8 +155,7 @@ fn admit_bounds(sh: &CSiftAggParShape, plan_window: usize) -> (usize, usize, usi
         (bytes, pool, fixed, min_pool, priv_b, consumers)
     }
 }
-pub unsafe fn sift_agg_par_admit_fits(sh_raw: *const CSiftAggParShape, plan_window: usize) -> bool {
-    let sh = unsafe { &*sh_raw };
+pub fn sift_agg_par_admit_fits(sh: &CSiftAggParShape, plan_window: usize) -> bool {
     if sh.nworkers <= 0 {
         return false;
     }

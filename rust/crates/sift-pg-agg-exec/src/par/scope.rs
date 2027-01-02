@@ -23,11 +23,10 @@ use crate::host::{
 };
 use crate::par::dsm::sift_agg_par_dsm_block;
 use crate::par::exec::{
-    sift_agg_par_export, sift_agg_par_finish_stages, sift_agg_par_run_end, sift_agg_par_run_new, sift_agg_par_scan,
+    radix_relief_cb, sift_agg_par_export, sift_agg_par_finish_stages, sift_agg_par_run_end, sift_agg_par_run_new,
+    sift_agg_par_scan,
 };
-use crate::par::fold::{
-    sift_agg_par_engine_end, sift_agg_par_engine_make, sift_agg_par_local_cap, sift_agg_par_merge_group,
-};
+use crate::par::fold::{sift_agg_par_engine_end, sift_agg_par_engine_make, sift_agg_par_merge_group};
 use crate::par::node::{
     sift_agg_par_node_begin, sift_agg_par_node_end, sift_agg_par_node_estimate_planned, sift_agg_par_node_initialize,
     sift_agg_par_node_list_units,
@@ -129,19 +128,6 @@ unsafe fn rtk_size(rt: *mut u8, nrt: i32) -> Result<usize, SiftError> {
         Ok(b)
     }
 }
-unsafe extern "C" fn scope_relief_cb(a: *mut c_void) {
-    unsafe {
-        pwt_pg_entry(|| {
-            let r = &mut *a.cast::<CSiftAggParRun>();
-            let eng = &*r.eng;
-            let load_fn = sift_pg_base::guard::require_cb(eng.local_load, "local_load")?;
-            if c_try(|| load_fn(r.local))? >= sift_agg_par_local_cap(&*eng.env.cast(), r.export_cap) {
-                c_try(|| sift_agg_par_export(r))?;
-            }
-            Ok(())
-        });
-    }
-}
 fn scope_fold(r: &mut CSiftAggParRun, pid: i32) -> Result<(), SiftError> {
     unsafe {
         r.pid = pid;
@@ -150,7 +136,7 @@ fn scope_fold(r: &mut CSiftAggParRun, pid: i32) -> Result<(), SiftError> {
         r.local = c_try(|| scan_new(eng.env))?;
         r.rl = radix_local_new_raw(r.exchange())?.cast();
         c_try(|| {
-            sift_agg_par_scan(r, scope_relief_cb);
+            sift_agg_par_scan(r, radix_relief_cb);
             sift_agg_par_export(r);
             sift_agg_par_finish_stages(r);
         })?;
@@ -358,7 +344,7 @@ pub unsafe fn sift_agg_par_run(
                 let inner = (|| -> Result<(), SiftError> {
                     let ss = c_try(|| nodeToString(sift_agg_spec_pack((*pn).spec).cast()))?;
                     let sl = sift_pg_base::cstr::cstr_bytes_with_nul(ss).len();
-                    let rs = c_try(|| sift_agg_par_node_estimate_planned(&mut *pn, pcxt))?;
+                    let rs = c_try(|| sift_agg_par_node_estimate_planned(&mut *pn, &mut *pcxt))?;
                     let mut pinfo = fast_workers(&*pcxt.cast());
                     let usage_sz = sift_pwt_usage_size();
                     let ub = (pinfo[0] as usize) * usage_sz;

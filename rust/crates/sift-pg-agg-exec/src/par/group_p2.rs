@@ -63,7 +63,7 @@ unsafe extern "C" fn group_phase2(
             let g = &*vg.cast::<CSiftParGroup>();
             let folds = g.folds.sealed();
             let bound = folds.iter().map(|w| w.raw.records(part as usize) + w.pa.records(part as usize)).sum();
-            let ok = tab_open(g.layout, work, bound).is_some_and(|mut tab| {
+            let ok = tab_open(g.layout, &mut *work, bound).is_some_and(|mut tab| {
                 folds.iter().all(|w| {
                     [(&w.raw, false), (&w.pa, true)].into_iter().all(|(from, partial)| {
                         from.chunks(part as usize).all(|chunk| fold_chunk(&g.sp, &mut tab, partial, chunk))
@@ -213,18 +213,19 @@ pub static sift_par_group_ops: CParOps = CParOps {
     finish: Some(group_finish),
     overflow_drain: Some(group_overflow),
 };
-pub unsafe fn sift_par_group_records(g_raw: *const CSiftParGroup) -> u64 {
-    let g = unsafe { &*g_raw.cast::<CSiftParGroup>() };
-    if g.dict_fast.load(Ordering::Acquire) {
-        return unsafe { dict_fast_records(g.folds.sealed()) };
-    }
-    let mut n = 0u64;
-    for wt in unsafe { g.results.sealed() } {
-        for p in 0..SIFT_RADIX_PARTS {
-            n += wt.fin.records(p);
+pub fn sift_par_group_records(g: &CSiftParGroup) -> u64 {
+    unsafe {
+        if g.dict_fast.load(Ordering::Acquire) {
+            return dict_fast_records(g.folds.sealed());
         }
+        let mut n = 0u64;
+        for wt in g.results.sealed() {
+            for p in 0..SIFT_RADIX_PARTS {
+                n += wt.fin.records(p);
+            }
+        }
+        n
     }
-    n
 }
 pub unsafe extern "C" fn sift_par_group_create(
     ar: *mut CParArenas,

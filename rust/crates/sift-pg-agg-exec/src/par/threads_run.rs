@@ -212,7 +212,7 @@ unsafe extern "C" fn op_fin(vp: *mut c_void) {
             && p.sh.gs.topk == 0
             && p.sh.gs.strs == 0
             && (*p.spec).topk == 0
-            && sift_agg_group_bulk_begin(&mut *p.g.cast(), sift_par_group_records(p.op.cast()))
+            && sift_agg_group_bulk_begin(&mut *p.g.cast(), sift_par_group_records(&*p.op.cast()))
         {
             if let Some(fin_fn) = k.ops.finish {
                 fin_fn(p.op.cast());
@@ -365,7 +365,8 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                     (*p).job_of = palloc(size_of::<u32>() * (items as usize))?.cast();
                     let create_fn = sift_pg_base::guard::require_cb(kind.create, "create")?;
                     let mut err: CSiftErr = sift_pg_base::zero::FromZeros::new_zeroed();
-                    (*p).op = c_try(|| create_fn(&mut *p, ar, sift_pin_win_rows(&*(*p).win.cast()), &mut err))?.cast();
+                    (*p).op =
+                        c_try(|| create_fn(&mut *p, &mut *ar, sift_pin_win_rows(&*(*p).win.cast()), &mut err))?.cast();
                     if (*p).op.is_null() {
                         return Ok(false);
                     }
@@ -616,7 +617,7 @@ unsafe extern "C" fn grp_emit(arg: *mut c_void, _w: c_int, row: *const CSiftParG
         }
     })
 }
-unsafe fn grp_create(p: &mut CSiftAggParScan, ar: *mut CParArenas, rows: u64, err: &mut CSiftErr) -> *mut c_void {
+fn grp_create(p: &mut CSiftAggParScan, ar: &mut CParArenas, rows: u64, err: &mut CSiftErr) -> *mut c_void {
     unsafe {
         let stats = &*p.stats.cast::<CSiftAggScanStats>();
         if p.sh.gs.topk > 0 && (stats.rows > 0 || stats.grans_preagg > 0 || sift_pin_win_refused(p.win.cast()) > 0) {

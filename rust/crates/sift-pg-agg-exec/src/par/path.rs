@@ -144,12 +144,13 @@ pub unsafe extern "C" fn sift_agg_granule_rows(
         })
     }
 }
-pub unsafe fn gran_wb(
-    r: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRel,
+pub fn gran_wb(
+    r: &mut sift_abi::HostPlannerInfo,
+    rel: &mut sift_abi::HostRel,
     sp: &CSiftAggSpec,
-    sc: *const CSiftAggAggPrice,
+    sc: &CSiftAggAggPrice,
 ) -> Result<f64, SiftError> {
+    let (r, rel): (*mut sift_abi::HostPlannerInfo, *mut sift_abi::HostRel) = (r, rel);
     unsafe {
         let mut pg = 0.0;
 
@@ -168,12 +169,13 @@ pub unsafe fn gran_wb(
         ))
     }
 }
-pub unsafe fn key_dist(
-    r: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRel,
+pub fn key_dist(
+    r: &mut sift_abi::HostPlannerInfo,
+    rel: &mut sift_abi::HostRel,
     sp: &CSiftAggSpec,
     c: &CSiftAggCol,
 ) -> Result<f64, SiftError> {
+    let (r, rel): (*mut sift_abi::HostPlannerInfo, *mut sift_abi::HostRel) = (r, rel);
     unsafe {
         let a = spec_hatt(sp, i32::from(c.attno))?;
         if a <= 0 {
@@ -190,24 +192,22 @@ pub unsafe fn key_dist(
         Ok(if nd > 0.0 { nd } else { -nd * rel_tups })
     }
 }
-pub unsafe fn cold_ns(
-    r: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRel,
+pub fn cold_ns(
+    r: &mut sift_abi::HostPlannerInfo,
+    rel: &mut sift_abi::HostRel,
     sp: &CSiftAggSpec,
 ) -> Result<f64, SiftError> {
-    unsafe {
-        for k in &*sp.keys {
-            let cns = col_ns(sp, k, 1.0, 0.0) - if k.derive > 0 { 40.0 } else { 0.0 };
-            if cns > 0.0 {
-                let is_small_dict = if k.derive == 0 {
-                    let nd = key_dist(r, rel, sp, k)?;
-                    nd > 0.0 && nd <= DICT_MAX
-                } else {
-                    false
-                };
-                if !is_small_dict {
-                    return Ok(150.0);
-                }
+    for k in &*sp.keys {
+        let cns = col_ns(sp, k, 1.0, 0.0) - if k.derive > 0 { 40.0 } else { 0.0 };
+        if cns > 0.0 {
+            let is_small_dict = if k.derive == 0 {
+                let nd = key_dist(r, rel, sp, k)?;
+                nd > 0.0 && nd <= DICT_MAX
+            } else {
+                false
+            };
+            if !is_small_dict {
+                return Ok(150.0);
             }
         }
     }
@@ -448,8 +448,12 @@ pub unsafe fn sift_agg_threads_price(
             let rel_rows = f64::from_bits(rf[5]);
             let er = if ans > 0.0 { rel_rows.min(gr) } else { rel_rows };
             let sm = scan_ms_of(sp, gr, er, groups, 1.0 - ans)?;
-            let ser =
-                sm + if groups >= COLD_GROUPS { unnest_rows(sp, er) * cold_ns(root, rel, sp)? / 1e6 } else { 0.0 };
+            let ser = sm
+                + if groups >= COLD_GROUPS {
+                    unnest_rows(sp, er) * cold_ns(&mut *root, &mut *rel, sp)? / 1e6
+                } else {
+                    0.0
+                };
             let sh = sift_rs_par_threads_share(sm, ser, sift_par_pool_threads());
             let pf = node_fields::path(live(path)?);
             let old_st = f64::from_bits(pf[6]);

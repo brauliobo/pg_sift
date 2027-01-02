@@ -150,29 +150,27 @@ fn spill_local(g: &CSiftParGroup, w: &mut GroupFold, err: &mut CSiftErr) -> bool
     true
 }
 fn batch_room(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatch, err: &mut CSiftErr) -> bool {
-    unsafe {
-        let mut strbytes = 0usize;
-        let bytes = pgk_batch_bytes(&g.sp, ptr::from_ref(b), &mut strbytes);
-        if !w.radix && w.local.len() > SIFT_PAR_GROUP_LOW as usize && !spill_local(g, w, err) {
-            return false;
-        }
-        if w.radix {
-            return w.raw.has_room(bytes)
-                || fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
-        }
-        if !{ w.local.reserve(b.n.into(), u64::MAX) } {
-            return fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
-        }
-        if w.local.layout.strm {
-            return w.local.reserve_bytes(strbytes)
-                || fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
-        }
-        if g.sp.strs == 0 {
-            return true;
-        }
-        (w.local.reserve_texts((b.n * g.sp.strs.count_ones()) as usize, strbytes))
-            || fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch")
+    let mut strbytes = 0usize;
+    let bytes = pgk_batch_bytes(&g.sp, b, &mut strbytes);
+    if !w.radix && w.local.len() > SIFT_PAR_GROUP_LOW as usize && !spill_local(g, w, err) {
+        return false;
     }
+    if w.radix {
+        return w.raw.has_room(bytes)
+            || fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
+    }
+    if !w.local.reserve(b.n.into(), u64::MAX) {
+        return fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
+    }
+    if w.local.layout.strm {
+        return w.local.reserve_bytes(strbytes)
+            || fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
+    }
+    if g.sp.strs == 0 {
+        return true;
+    }
+    w.local.reserve_texts((b.n * g.sp.strs.count_ones()) as usize, strbytes)
+        || fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch")
 }
 fn scatter_words(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatch) -> bool {
     unsafe {
@@ -312,7 +310,7 @@ pub fn deliver_table(g: &CSiftParGroup, tab: &CompactTable, out: &mut GroupResul
 ///
 /// # Safety
 /// The arena is not reset while the table is used, and only this thread uses it.
-pub unsafe fn tab_open(layout: CompactLayout, work: *mut CSiftArena, groups: u64) -> Option<CompactTable> {
+pub fn tab_open(layout: CompactLayout, work: &mut CSiftArena, groups: u64) -> Option<CompactTable> {
     let cap = (groups.min(TAB_PART_MAX) * 2).max(TAB_FIRST).next_power_of_two();
     CompactTable::new(unsafe { TableMem::arena(work) }, layout, cap as usize)
 }

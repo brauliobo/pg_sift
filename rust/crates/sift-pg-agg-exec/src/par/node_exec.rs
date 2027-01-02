@@ -53,9 +53,9 @@ pub unsafe fn sift_agg_par_node_initialize(
             pn.hdr = h_ptr;
             pn.owner.launch = pcxt;
             if !pn.star.is_null() {
-                lookup_share(pn, pcxt, h, h.lookup_bytes)?;
+                lookup_share(pn, &mut *pcxt, h, h.lookup_bytes)?;
             } else if pn.alone {
-                set_alone(pn, pcxt, h, true)?;
+                set_alone(pn, &mut *pcxt, h, true)?;
             }
             pn.have_total = false;
             pn.total = FromZeros::new_zeroed();
@@ -110,7 +110,7 @@ pub unsafe fn sift_agg_par_node_reinitialize(
             // there takes the groups of its partitions with it.
             let groups = u32::from(h.strategy) != SAGG_P_ROWS && workers_keep_a_tuple_bound(pcxt);
             if pn.force_alone || h.nworkers_planned == 0 || groups {
-                return set_alone(pn, pcxt, h, true);
+                return set_alone(pn, &mut *pcxt, h, true);
             }
             pn.alone = false;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pn.mcx);
@@ -131,16 +131,16 @@ pub unsafe fn sift_agg_par_node_reinitialize(
             drop(_old_mcxt);
             let (reuse, lkb) = res?;
             if !units_share(pn, h) {
-                return set_alone(pn, pcxt, h, true);
+                return set_alone(pn, &mut *pcxt, h, true);
             }
             let gr = granules_of(pn);
             c_try(|| sift_agg_par_dsm_reinit(h_ptr, gr.as_ptr()))?;
             rebal_morsels(pn, h)?;
             if !pn.star.is_null() && !reuse {
-                lookup_share(pn, pcxt, h, lkb)
+                lookup_share(pn, &mut *pcxt, h, lkb)
             } else {
                 let alone = pn.alone;
-                set_alone(pn, pcxt, h, alone)
+                set_alone(pn, &mut *pcxt, h, alone)
             }
         });
     }
@@ -168,11 +168,8 @@ pub unsafe fn sift_agg_par_node_worker(pn: &mut CSiftAggParNode, chunk: *mut u8)
         });
     }
 }
-unsafe fn par_launched_inner(
-    o: &mut CSiftAggParOwner,
-    cx: *mut HostMemCtx,
-    b: &CSiftParMemBudget,
-) -> Result<(), SiftError> {
+fn par_launched_inner(o: &mut CSiftAggParOwner, cx: &mut HostMemCtx, b: &CSiftParMemBudget) -> Result<(), SiftError> {
+    let cx: *mut HostMemCtx = cx;
     unsafe {
         if o.launch.is_null() {
             return Ok(());
@@ -194,7 +191,7 @@ pub unsafe extern "C" fn sift_agg_par_launched(
     cx: *mut HostMemCtx,
     b: *mut CSiftParMemBudget,
 ) {
-    unsafe { pwt_pg_entry(|| par_launched_inner(&mut *o, cx, &*b)) };
+    unsafe { pwt_pg_entry(|| par_launched_inner(&mut *o, &mut *cx, &*b)) };
 }
 pub unsafe extern "C" fn sift_agg_par_node_next(pn: *mut CSiftAggParNode, v: *mut u64, nl: *mut bool) -> bool {
     unsafe {
@@ -204,7 +201,7 @@ pub unsafe extern "C" fn sift_agg_par_node_next(pn: *mut CSiftAggParNode, v: *mu
             if h.alone.load(Ordering::Relaxed) {
                 return Ok(false);
             }
-            par_launched_inner(&mut pn.owner, pn.mcx, &h.mem_budget)?;
+            par_launched_inner(&mut pn.owner, &mut *pn.mcx, &h.mem_budget)?;
             if pn.run.is_null() {
                 pn.run_cx = c_try(|| sift_mem_allocset_exact_create(pn.mcx, c"sift agg participant".as_ptr()))?.cast();
             }
@@ -259,7 +256,7 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                 return Ok(());
             }
             let gen_v = h.mem_budget.generation.load(Ordering::Relaxed);
-            par_launched_inner(&mut pn.owner, pn.mcx, &h.mem_budget)?;
+            par_launched_inner(&mut pn.owner, &mut *pn.mcx, &h.mem_budget)?;
             let joined = c_try(|| sift_par_budget_join(h.budget(), gen_v))?;
             invariant_check(joined, "a parallel row scan takes an unclaimed slot")?;
             let body_res = (|| -> Result<(), SiftError> {

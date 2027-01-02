@@ -52,8 +52,8 @@ pub struct CParLoad {
 }
 sift_pg_base::from_zeros!(CParLoad);
 #[inline]
-unsafe fn vx_strlen(d: &CSiftAggDerive, p: *const u8, len: u32) -> u32 {
-    if d.utf8 { unsafe { sift_vx_utf8_len(opt_slice(p, len as usize)) } } else { len }
+fn vx_strlen(d: &CSiftAggDerive, bytes: &[u8]) -> u32 {
+    if d.utf8 { sift_vx_utf8_len(bytes) } else { bytes.len() as u32 }
 }
 /// C-ABI mirror of `SiftStrRef` (`src/agg/par/ffi.h`, size 16).
 #[repr(C)]
@@ -121,7 +121,7 @@ pub unsafe extern "C" fn par_src_ints(
             for_each_active_bit(active, |i, r| {
                 out_s[i] = {
                     let v = par_str_at(ld, cv, r);
-                    u64::from(vx_strlen(d, v.p, v.len)) ^ xor_mask
+                    u64::from(vx_strlen(d, opt_slice(v.p, v.len as usize))) ^ xor_mask
                 };
             });
             return true;
@@ -218,7 +218,7 @@ pub fn par_fill_int_src(
             if d.kind == SVD_STRLEN {
                 let had_n = fill_active_int_with(active, isnull_s, xor_mask, out_s, kn_s, kbit, nc_s, |r| {
                     let v = par_str_at(ld, cv, r);
-                    u64::from(vx_strlen(d, v.p, v.len))
+                    u64::from(vx_strlen(d, opt_slice(v.p, v.len as usize)))
                 });
                 (true, had_n)
             } else {

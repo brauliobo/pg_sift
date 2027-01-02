@@ -92,8 +92,8 @@ pub struct CSiftAggParReader {
     rec: UnitRecHdr,
 }
 #[inline]
-unsafe fn units_arena(u: *mut UnitsHdr) -> *mut CSiftSpoolArena {
-    unsafe { u.add(1).cast() }
+fn units_arena(u: &mut UnitsHdr) -> *mut CSiftSpoolArena {
+    unsafe { ptr::from_mut(u).add(1).cast() }
 }
 fn spec_zord(sp: &CSiftAggSpec) -> Result<Option<(bool, bool, i16)>, SiftError> {
     if !sp.rows || (sp.par_strategy as u32) != SAGG_P_ROWS || sp.rows_unbounded || sp.ntopk <= 0 {
@@ -166,17 +166,15 @@ unsafe extern "C" fn write_page_cb(arg: *mut c_void, pg: *const CSiftParPlan) {
                         w.zbuf = sift_pg_base::pg::repalloc_checked(w.zbuf, sz)?;
                         w.zcap = nc;
                     }
-                    if c_try(|| zones_fn(w.scan, &raw const one, w.attno, w.zbuf.cast()))? {
-                        let mut best = 0i64;
-                        if sift_rs_par_reduce_unit_zones(
+                    if c_try(|| zones_fn(w.scan, &raw const one, w.attno, w.zbuf.cast()))?
+                        && let Some(best) = sift_rs_par_reduce_unit_zones(
                             opt_slice(w.zbuf.cast(), h.ngranules as usize),
                             w.desc,
                             w.nulls_first,
-                            &raw mut best,
-                        ) {
-                            rec.known = 1;
-                            rec.best_val = best;
-                        }
+                        )
+                    {
+                        rec.known = 1;
+                        rec.best_val = best;
                     }
                 }
                 h.child_idx = w.child;
@@ -234,7 +232,7 @@ pub fn sift_agg_par_stream_units(pn: &mut CSiftAggParNode, budget: usize) -> u64
             );
             let bytes = size_of::<UnitsHdr>() + sift_spool_arena_size(acap);
             let mut u = palloc0(bytes)?.cast::<UnitsHdr>();
-            let ar = units_arena(u);
+            let ar = units_arena(&mut *u);
             let mut w = UWriter {
                 units: u,
                 refs: ptr::null_mut(),
@@ -321,7 +319,7 @@ pub fn sift_agg_par_stream_units(pn: &mut CSiftAggParNode, budget: usize) -> u64
                         sift_spool_read(inp, raw.as_mut_ptr().cast(), tot);
                         sift_spool_close(inp);
                     })?;
-                    sift_rs_par_sort_stream_units(raw.as_ptr(), sorted.as_mut_ptr(), stride, u_r.nrefs, zd);
+                    sift_rs_par_sort_stream_units(&raw, &mut sorted, stride, u_r.nrefs, zd);
                     c_try(|| {
                         sift_spool_delete(ar, fs.cast(), c"refs".as_ptr(), rref);
                         let out = sift_spool_shared(ar, fs.cast(), c"refs".as_ptr());

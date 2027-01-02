@@ -17,17 +17,16 @@ pub fn pgk_word_rec_size(s: &CSiftParGroupSpec, partial: bool) -> u32 {
     };
     8 * words
 }
-pub unsafe fn pgk_batch_bytes(sp: &CSiftParGroupSpec, b: *const CSiftParGroupBatch, strbytes: &mut usize) -> u64 {
+pub fn pgk_batch_bytes(sp: &CSiftParGroupSpec, batch: &CSiftParGroupBatch, strbytes: &mut usize) -> u64 {
     unsafe {
-        let (s, batch) = (sp, &*b);
-        let base_rec = if s.strs != 0 {
-            8 * (u64::from(s.nk) + u64::from(s.nsum))
+        let base_rec = if sp.strs != 0 {
+            8 * (u64::from(sp.nk) + u64::from(sp.nsum))
         } else {
             u64::from(pgk_word_rec_size(sp, false))
         };
         let (mut bytes, mut sb) = (u64::from(batch.n) * base_rec, 0usize);
-        for j in 0..s.nk as usize {
-            if !is_str(s, j) {
+        for j in 0..sp.nk as usize {
+            if !is_str(sp, j) {
                 continue;
             }
             let col = crate::guard::opt_slice(batch.str_vals[j], batch.n as usize);

@@ -176,12 +176,13 @@ pub fn lookup_read(pn: &mut CSiftAggParNode) -> Result<usize, SiftError> {
         Ok(sift_agg_star_flat_bytes(star) as usize)
     }
 }
-pub unsafe fn set_alone(
+pub fn set_alone(
     pn: &mut CSiftAggParNode,
-    pcxt: *mut sift_pg_sys::pg::ParallelContext,
+    pcxt: &mut sift_pg_sys::pg::ParallelContext,
     h: ParHdr<'_>,
     a: bool,
 ) -> Result<(), SiftError> {
+    let pcxt: *mut sift_pg_sys::pg::ParallelContext = pcxt;
     unsafe {
         if a != h.alone.load(Ordering::Relaxed) {
             let info = fast_workers(&*pcxt.cast());
@@ -193,9 +194,9 @@ pub unsafe fn set_alone(
     }
     Ok(())
 }
-pub unsafe fn lookup_share(
+pub fn lookup_share(
     pn: &mut CSiftAggParNode,
-    pcxt: *mut sift_pg_sys::pg::ParallelContext,
+    pcxt: &mut sift_pg_sys::pg::ParallelContext,
     h: ParHdr<'_>,
     bytes: usize,
 ) -> Result<(), SiftError> {
@@ -425,11 +426,12 @@ pub fn sift_agg_par_node_list_units(pn: &mut CSiftAggParNode) -> u64 {
         })
     }
 }
-unsafe fn estimate_shape(
+fn estimate_shape(
     pn: &mut CSiftAggParNode,
-    pcxt: *mut sift_pg_base::sys::pg::ParallelContext,
+    pcxt: &mut sift_pg_base::sys::pg::ParallelContext,
     lkb: usize,
 ) -> Result<usize, SiftError> {
+    let pcxt: *mut sift_pg_base::sys::pg::ParallelContext = pcxt;
     unsafe {
         let sp = &*pn.spec;
         let ldr = sift_agg_par_leader_bytes(pn);
@@ -449,7 +451,7 @@ unsafe fn estimate_shape(
                 mem_budget: sift_mem_raw_bytes(SIFT_BUDGET_WORK_MEM) as u64,
                 ..Default::default()
             };
-            if !pn.alone && sift_agg_par_admit_fits((&raw const pn.shape).cast(), pn.plan_window) {
+            if !pn.alone && sift_agg_par_admit_fits(&pn.shape, pn.plan_window) {
                 return c_try(|| sift_agg_par_admit((&raw mut pn.shape).cast(), pn.plan_window));
             }
             pn.alone = true;
@@ -489,7 +491,7 @@ unsafe fn estimate_shape(
             ..par_shape(&*pn.spec, st, nw, bgt)
         };
         pn.shape.leader_bytes = ldr;
-        if !sift_agg_par_admit_fits((&raw const pn.shape).cast(), pn.plan_window) {
+        if !sift_agg_par_admit_fits(&pn.shape, pn.plan_window) {
             pn.alone = true;
             pn.shape = CSiftAggParShape {
                 strategy: SAGG_P_ROWS,
@@ -507,11 +509,11 @@ unsafe fn estimate_shape(
         c_try(|| sift_agg_par_admit((&raw mut pn.shape).cast(), pn.plan_window))
     }
 }
-pub unsafe fn sift_agg_par_node_estimate_planned(
+pub fn sift_agg_par_node_estimate_planned(
     pn: &mut CSiftAggParNode,
-    pcxt: *mut sift_pg_base::sys::pg::ParallelContext,
+    pcxt: &mut sift_pg_base::sys::pg::ParallelContext,
 ) -> usize {
-    unsafe { pwt_pg_entry(|| estimate_shape(&mut *pn, pcxt, 0)) }
+    pwt_pg_entry(|| estimate_shape(pn, pcxt, 0))
 }
 pub unsafe extern "C" fn sift_agg_par_node_estimate(pn: *mut CSiftAggParNode, pcxt: *mut ParallelContext) -> usize {
     unsafe {
@@ -533,7 +535,7 @@ pub unsafe extern "C" fn sift_agg_par_node_estimate(pn: *mut CSiftAggParNode, pc
                 }
                 lkb
             };
-            estimate_shape(pn, pcxt.cast(), lkb)
+            estimate_shape(pn, &mut *pcxt.cast(), lkb)
         })
     }
 }

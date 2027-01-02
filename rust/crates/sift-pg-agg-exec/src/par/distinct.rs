@@ -141,15 +141,12 @@ pub const fn rec_bytes(d: &CSiftParDistinct) -> usize {
     if d.grouped { size_of::<CSiftDuPair>() } else { size_of::<u64>() }
 }
 #[inline]
-pub unsafe fn keytab_key(e: *const u64) -> CSiftTabKey {
-    unsafe {
-        let header = crate::guard::opt_slice(e, SIFT_KEY_HEAD);
-        CSiftTabKey {
-            h: header[0],
-            w: e.add(SIFT_KEY_HEAD),
-            p: crate::abi::pg_leaves::u64_p::<u8>(header[1]),
-            len: header[2] as u32,
-        }
+pub fn keytab_key(e: &[u64]) -> CSiftTabKey {
+    CSiftTabKey {
+        h: e[0],
+        w: e[SIFT_KEY_HEAD..].as_ptr(),
+        p: crate::abi::pg_leaves::u64_p::<u8>(e[1]),
+        len: e[2] as u32,
     }
 }
 #[inline]
@@ -170,25 +167,24 @@ fn dist_cache_seen(cache: &mut [CSiftDistCache], hash: u64, tag: u32, bytes: &[u
     }
     false
 }
-pub unsafe fn dist_mm_offer(s: *mut u64, is_max: bool, p: *const u8, len: u32, own: *mut CSiftArena) -> bool {
+pub fn dist_mm_offer(s: &mut [u64], is_max: bool, cand: &[u8], own: Option<&mut CSiftArena>) -> bool {
     unsafe {
-        let s = &mut *s.cast::<[u64; 3]>();
+        let len = cand.len() as u32;
         let s1 = s[1];
         if s1 != 0 {
             let current = crate::abi::pg_leaves::u64_p::<u8>(s[0]);
-            let (cur, cand) =
-                (crate::guard::opt_slice(current, (s1 - 1) as usize), crate::guard::opt_slice(p, len as usize));
+            let cur = crate::guard::opt_slice(current, (s1 - 1) as usize);
             let c = cand.cmp(cur);
             let better = if is_max { c == core::cmp::Ordering::Greater } else { c == core::cmp::Ordering::Less };
             if !better {
                 return true;
             }
         }
-        if !own.is_null() {
+        if let Some(own) = own {
             let cur_cap = s[2];
             if u64::from(len) > cur_cap || cur_cap == 0 {
                 let cap = u64::from(len).max(32).max(cur_cap.saturating_mul(2));
-                let copy = (*own).alloc(cap as usize, 1, false).cast::<u8>();
+                let copy = own.alloc(cap as usize, 1, false).cast::<u8>();
                 if copy.is_null() {
                     return false;
                 }
@@ -196,10 +192,10 @@ pub unsafe fn dist_mm_offer(s: *mut u64, is_max: bool, p: *const u8, len: u32, o
                 s[2] = cap;
             }
             if len > 0 {
-                sift_pg_base::guard::copy_opt(p, crate::abi::pg_leaves::u64_p::<u8>(s[0]), len as usize);
+                sift_pg_base::guard::copy_opt(cand.as_ptr(), crate::abi::pg_leaves::u64_p::<u8>(s[0]), len as usize);
             }
         } else {
-            s[0] = p as usize as u64;
+            s[0] = cand.as_ptr() as usize as u64;
             s[2] = 0;
         }
         s[1] = u64::from(len) + 1;
@@ -354,8 +350,8 @@ unsafe fn rows_in(
                     continue;
                 }
                 let kid = if !d.grouped { 0 } else { kids[i] };
-                let slot = w.keys.payload_mut(kid)[off_mm..].as_mut_ptr();
-                if !dist_mm_offer(slot, is_max, sr.p, sr.len, arena) {
+                let slot = &mut w.keys.payload_mut(kid)[off_mm..];
+                if !dist_mm_offer(slot, is_max, crate::guard::opt_slice(sr.p, sr.len as usize), arena.as_mut()) {
                     return false;
                 }
             }
