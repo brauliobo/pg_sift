@@ -25,7 +25,7 @@ use sift_abi::handles::*;
 use sift_f2_part::tid::TidHashHdr;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::view::{require_mut, require_ref};
 use sift_pg_col::host::types::PartReader;
 pub unsafe extern "C" fn sift_part_prefer_extents(rel: *mut HostRel, ext: *const CExtent, n: c_int) {
@@ -95,19 +95,12 @@ pub fn sift_f2_pin_daymask<'a>(rel: &HostRel, pin: &'a SiftF2PartPin) -> Option<
     pg_try_out(rel, None, || unsafe { sift_rs_f2_pin_daymask(rel, &mut *pin.as_ptr().cast()) })
 }
 pub fn sift_part_decoded_size(rel: &HostRel, part: &SiftPart, sec: &CSecDirEntry) -> u64 {
-    unsafe {
-        pg_result_out(rel.as_ptr(), 0u64, |out| {
-            *out = section_decoded_size(
-                rel,
-                section_of(
-                    sift_pg_col::host::types::OpenPart::borrow(part.as_ptr().cast())
-                        .map(crate::storage::abi::PartViewRef::from)?,
-                    (*sec).tag,
-                )?,
-            )?;
-            Ok(())
-        })
-    }
+    pg_try_out(rel, 0u64, || {
+        let view = unsafe {
+            sift_pg_col::host::types::OpenPart::borrow(part.as_ptr().cast()).map(crate::storage::abi::PartViewRef::from)
+        }?;
+        section_decoded_size(rel, section_of(view, sec.tag)?)
+    })
 }
 pub fn sift_tid_hash_find(
     rel: &HostRel,
@@ -116,17 +109,11 @@ pub fn sift_tid_hash_find(
     tid: u64,
     cached: &mut TidHashHdr,
 ) -> Result<Vec<CTidHashHit>, sift_host::SiftError> {
-    unsafe {
-        let found = sift_rs_tid_hash_find(
-            rel,
-            sift_pg_col::host::types::OpenPart::borrow(part.as_ptr().cast())
-                .map(crate::storage::abi::PartViewRef::from)?,
-            nrows,
-            tid,
-            Some(cached),
-        )?;
-        Ok(found.to_vec())
-    }
+    let view = unsafe {
+        sift_pg_col::host::types::OpenPart::borrow(part.as_ptr().cast()).map(crate::storage::abi::PartViewRef::from)
+    }?;
+    let found = sift_rs_tid_hash_find(rel, view, nrows, tid, Some(cached))?;
+    Ok(found.to_vec())
 }
 pub unsafe extern "C" fn sift_skip_build(
     rows: *const SiftRows,

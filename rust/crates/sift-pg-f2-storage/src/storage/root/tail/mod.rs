@@ -34,28 +34,43 @@ use sift_f2_wire::tail_pass::relocate::{Cursor, Holders, Host, Item, PiecesMove,
 use sift_f2_wire::tail_plan;
 use sift_f2_wire::tail_plan::{Part, Pick, Span};
 use sift_host::SiftError;
+struct RelocateCx {
+    guard: Option<sift_pg_base::pg::PgMcxtGuard>,
+    cx: *mut sift_abi::HostMemCtx,
+}
+impl RelocateCx {
+    const fn empty() -> Self {
+        Self { guard: None, cx: ptr::null_mut() }
+    }
+    fn open(&mut self, name: &core::ffi::CStr) -> Result<(), SiftError> {
+        unsafe {
+            sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(name.as_ptr(), &mut self.cx))?;
+            self.guard = Some(sift_pg_base::pg::PgMcxtGuard::switch(self.cx));
+        }
+        Ok(())
+    }
+    fn reset(&self) {
+        unsafe { pg_mcxt_reset(self.cx) };
+    }
+    fn close(&mut self, measure: bool) -> usize {
+        let freed = if measure { unsafe { sift_f2s3_tail_mcxt_bytes(self.cx, true) } } else { 0 };
+        self.guard.take();
+        unsafe { pg_mcxt_delete(self.cx) };
+        self.cx = ptr::null_mut();
+        freed
+    }
+}
 struct RelocateHost<'r> {
     rel: &'r HostRel,
     store: &'r sift_pg_table::types::CSiftF2Store,
     horizon: u64,
-    outer_mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
-    pass: *mut sift_abi::HostMemCtx,
-    run_mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
-    move_cx: *mut sift_abi::HostMemCtx,
+    pass: RelocateCx,
+    run: RelocateCx,
     tail: CTail,
 }
 impl<'r> RelocateHost<'r> {
     fn new(rel: &'r HostRel, store: &'r sift_pg_table::types::CSiftF2Store, horizon: u64) -> Self {
-        Self {
-            rel,
-            store,
-            horizon,
-            outer_mcxt: None,
-            pass: ptr::null_mut(),
-            run_mcxt: None,
-            move_cx: ptr::null_mut(),
-            tail: FromZeros::new_zeroed(),
-        }
+        Self { rel, store, horizon, pass: RelocateCx::empty(), run: RelocateCx::empty(), tail: FromZeros::new_zeroed() }
     }
     fn snap(&self) -> Result<CTailRelSnap, SiftError> {
         sift_f2s3_tail_rel_snap_try(self.rel, Some(self.store), false)
@@ -122,50 +137,34 @@ impl<'t> Host<'t> for RelocateHost<'_> {
         unsafe { run_rehome_impl(self.rel, sift_f2_spec_key_sig(&raw const self.store.spec)) }
     }
     fn open_pass(&mut self) -> Result<(), SiftError> {
-        unsafe {
-            sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift tail relocate".as_ptr(), &mut self.pass))
-        }?;
-        self.outer_mcxt = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.pass) });
-        Ok(())
+        self.pass.open(c"sift tail relocate")
     }
     fn reset_pass(&mut self) -> Result<(), SiftError> {
-        unsafe { pg_mcxt_reset(self.pass) };
+        self.pass.reset();
         Ok(())
     }
     fn close_pass(&mut self, release: bool) -> Result<(), SiftError> {
-        let freed = unsafe { sift_f2s3_tail_mcxt_bytes(self.pass, true) };
-        self.outer_mcxt.take();
-        unsafe {
-            pg_mcxt_delete(self.pass);
-        }
-        self.pass = ptr::null_mut();
+        let freed = self.pass.close(release);
         if release {
             (crate::host::bindings().crt.sift_mem_release_os)(freed);
         }
         Ok(())
     }
     fn open_run(&mut self) -> Result<(), SiftError> {
-        unsafe {
-            sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift tail move".as_ptr(), &mut self.move_cx))
-        }?;
-        self.run_mcxt = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.move_cx) });
+        self.run.open(c"sift tail move")?;
         unsafe { sift_pg_base::host_result!(sift_f2_pg_horizon_vac_begin_try(self.rel.as_ptr())) }?;
         Ok(())
     }
     fn close_run(&mut self) -> Result<(), SiftError> {
-        self.run_mcxt.take();
-        unsafe {
-            pg_mcxt_delete(self.move_cx);
-            (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(self.rel.as_ptr());
-        }
-        self.move_cx = ptr::null_mut();
+        self.run.close(false);
+        unsafe { (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(self.rel.as_ptr()) };
         Ok(())
     }
     fn collect(&mut self, key: &mut [u8; SIFT_BOUND_BYTES]) -> Result<Holders<'t>, SiftError> {
         unsafe {
             let s = self.snap()?;
             let slab_lo = slab_run_start(self.rel, s.high_water)?;
-            let _pass_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.pass);
+            let _pass_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.pass.cx);
             let t_res = tail_collect(self.rel, s.high_water, s.nscopes, slab_lo, key, None);
             drop(_pass_mcxt);
             self.tail = t_res?;
@@ -186,7 +185,7 @@ impl<'t> Host<'t> for RelocateHost<'_> {
         }
     }
     fn reset_move(&mut self) -> Result<(), SiftError> {
-        unsafe { pg_mcxt_reset(self.move_cx) };
+        self.run.reset();
         Ok(())
     }
     fn move_pieces(&mut self, at: usize, cut: u32, whole: Option<&Pick>) -> Result<PiecesMove, SiftError> {
