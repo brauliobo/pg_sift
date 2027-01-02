@@ -361,74 +361,79 @@ pub(super) fn leaf_accum(
     pass: ScorePass,
     wk: &mut RankWork,
 ) -> Result<(), SiftError> {
-    unsafe {
+    // SAFETY: `leaf < p.nleaves` and `rs.s < p.segments.len()`.
+    let (l, nt) = unsafe {
         let l = &*p.leaves.add(leaf);
-        let nt = *l.nterms.add(rs.s) as usize;
-        let first = rs.first[leaf];
-        let knorm = if l.field != 0 { wk.lknorm[usize::from(l.field - 1)] } else { wk.knorm.as_ptr() };
-        let (cand_in, dst) = match pass {
-            ScorePass::Candidates => (&wk.cand, &mut wk.scores),
-            ScorePass::Survivors => (&wk.res, &mut wk.scores),
-            ScorePass::Partial => (&wk.res, &mut wk.part),
-        };
-        let candidates = if !rs.phrase_group.is_empty() && l.optional >= 0 {
-            if !rs.phrase_group[l.optional as usize].as_ref().is_some_and(|g| term_mask(g, b, &mut wk.flt)) {
-                return Ok(());
-            }
-            combine(&mut wk.flt, None, cand_in, SIFT_VEC_PRED_AND);
-            &wk.flt
-        } else {
-            cand_in
-        };
-        let mut np = 0usize;
-        for j in 0..nt {
-            let t = &rs.term[first + j];
-            if t.act && term_group(t, b).is_some() {
-                np += 1;
-            }
-        }
-        if np == 0 {
+        (l, *l.nterms.add(rs.s) as usize)
+    };
+    let first = rs.first[leaf];
+    let knorm = if l.field != 0 { wk.lknorm[usize::from(l.field - 1)] } else { wk.knorm.as_ptr() };
+    let (cand_in, dst) = match pass {
+        ScorePass::Candidates => (&wk.cand, &mut wk.scores),
+        ScorePass::Survivors => (&wk.res, &mut wk.scores),
+        ScorePass::Partial => (&wk.res, &mut wk.part),
+    };
+    let candidates = if !rs.phrase_group.is_empty() && l.optional >= 0 {
+        if !rs.phrase_group[l.optional as usize].as_ref().is_some_and(|g| term_mask(g, b, &mut wk.flt)) {
             return Ok(());
         }
-        if np > 1 {
-            wk.lu = [OffsetMask::default(); SIFT_BLK_PAGES];
-            for j in 0..nt {
-                let t = &rs.term[first + j];
-                if t.act
-                    && let Some(g) = term_group(t, b)
-                {
-                    term_mask(g, b, &mut wk.tm);
-                    combine(&mut wk.tmc, Some(&wk.tm), candidates, SIFT_VEC_PRED_AND);
-                    combine(&mut wk.lu, None, &wk.tmc, SIFT_VEC_PRED_OR);
-                }
-            }
-            if !mask_any(&wk.lu) {
-                return Ok(());
-            }
-            zero_rows(&mut wk.leafbuf, &wk.lu);
+        combine(&mut wk.flt, None, cand_in, SIFT_VEC_PRED_AND);
+        &wk.flt
+    } else {
+        cand_in
+    };
+    let mut np = 0usize;
+    for j in 0..nt {
+        let t = &rs.term[first + j];
+        if t.act && term_group(t, b).is_some() {
+            np += 1;
         }
-        let kern = &*sift_kern.load(AtomOrd::Acquire);
-        let mut is_first = true;
+    }
+    if np == 0 {
+        return Ok(());
+    }
+    if np > 1 {
+        wk.lu = [OffsetMask::default(); SIFT_BLK_PAGES];
         for j in 0..nt {
-            if (j & 63) == 0 {
-                check_interrupts_err()?;
+            let t = &rs.term[first + j];
+            if t.act
+                && let Some(g) = term_group(t, b)
+            {
+                term_mask(g, b, &mut wk.tm);
+                combine(&mut wk.tmc, Some(&wk.tm), candidates, SIFT_VEC_PRED_AND);
+                combine(&mut wk.lu, None, &wk.tmc, SIFT_VEC_PRED_OR);
             }
-            let t = &mut rs.term[first + j];
-            let Some(g) = term_group(t, b).filter(|_| t.act).copied() else { continue };
-            term_mask(&g, b, &mut wk.tm);
-            combine(&mut wk.tmc, Some(&wk.tm), candidates, SIFT_VEC_PRED_AND);
-            if !mask_any(&wk.tmc) {
-                continue;
-            }
-            let out_ptr = if !is_first {
-                zero_rows(&mut wk.tmp, &wk.tmc);
-                wk.tmp.as_mut_ptr()
-            } else if np == 1 {
-                dst.as_mut_ptr()
-            } else {
-                wk.leafbuf.as_mut_ptr()
-            };
-            let tf_ptr = term_block_tf(t, &g, b, &mut wk.blk_tf)?.map_or(ptr::null(), <[u8]>::as_ptr);
+        }
+        if !mask_any(&wk.lu) {
+            return Ok(());
+        }
+        zero_rows(&mut wk.leafbuf, &wk.lu);
+    }
+    // SAFETY: `sift_kern` points to a static kernel dispatch table.
+    let kern = unsafe { &*sift_kern.load(AtomOrd::Acquire) };
+    let mut is_first = true;
+    for j in 0..nt {
+        if (j & 63) == 0 {
+            check_interrupts_err()?;
+        }
+        let t = &mut rs.term[first + j];
+        let Some(g) = term_group(t, b).filter(|_| t.act).copied() else { continue };
+        term_mask(&g, b, &mut wk.tm);
+        combine(&mut wk.tmc, Some(&wk.tm), candidates, SIFT_VEC_PRED_AND);
+        if !mask_any(&wk.tmc) {
+            continue;
+        }
+        let out_ptr = if !is_first {
+            zero_rows(&mut wk.tmp, &wk.tmc);
+            wk.tmp.as_mut_ptr()
+        } else if np == 1 {
+            dst.as_mut_ptr()
+        } else {
+            wk.leafbuf.as_mut_ptr()
+        };
+        let tf_ptr = term_block_tf(t, &g, b, &mut wk.blk_tf)?.map_or(ptr::null(), <[u8]>::as_ptr);
+        // SAFETY: `out_ptr`, `wk.tm`, `candidates`, and `knorm` cover `SIFT_BLK_PAGES` pages.
+        unsafe {
             (kern.bm25_sel)(
                 out_ptr,
                 wk.tm[0].as_ptr(),
@@ -441,11 +446,11 @@ pub(super) fn leaf_accum(
             if !is_first {
                 (kern.max_merge)(wk.leafbuf.as_mut_ptr(), wk.tmp.as_ptr(), wk.tmc[0].as_ptr(), SIFT_BLK_PAGES as i32);
             }
-            is_first = false;
         }
-        if np > 1 {
-            add_rows(dst, &wk.leafbuf, &wk.lu);
-        }
+        is_first = false;
+    }
+    if np > 1 {
+        add_rows(dst, &wk.leafbuf, &wk.lu);
     }
     Ok(())
 }

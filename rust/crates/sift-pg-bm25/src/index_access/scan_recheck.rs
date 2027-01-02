@@ -95,92 +95,90 @@ pub(crate) fn cscan_explain_rs(
     kpasses: i64,
     tot: &sift_bm25::planner_rules::CScanTotals,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let a = guarded_call(|| {
-            requests::ExplainScan::run_checked(|r| {
-                r.node = node.as_ptr().cast();
-                r.scan = pg_handles.0.as_ptr().cast();
-                r.state = ancestors.as_ptr().cast();
-                r.explain = es.as_ptr().cast();
-                r.kind = i64::from(mode);
-            })
-        })?;
-        let (idx, q_str, sf_str, ks_list, plan_p, idx_oid) =
-            (a.node, a.scan.cast::<c_char>(), a.state.cast::<c_char>(), a.explain, a.info, a.value as u32);
-        let (has_grp, has_bm, es_verbose, es_analyze) = (a.verbose, a.analyze, a.costs, a.buffers);
-        es.text(c"Index", CStr::from_ptr(sift_pg_base::sys::pg::RelationGetRelationName(idx.cast())))?;
-        guarded_call(|| sift_explain_index(es.as_ptr(), idx_oid))?;
-        es.text(c"Query", CStr::from_ptr(q_str))?;
-        if !sf_str.is_null() {
-            es.text(c"Score Filter", CStr::from_ptr(sf_str))?;
-        }
-        if mode == SIFT_MODE_RANKED {
-            let keys = list_iter_ptr::<c_char>(ks_list.cast()).map(|key| CStr::from_ptr(key));
-            es.list(c"Sort Key", &keys.chain([c"score DESC"]).collect::<Vec<_>>())?;
-            if k > 0 {
-                es.integer(c"Candidate Limit Hint", k)?;
-            }
-            if ties {
-                es.boolean(c"Includes Ties", true)?;
-            }
-            if has_grp {
-                es.boolean(c"Shared Score Threshold", true)?;
-            }
-            if nattr_disp > 0 {
-                es.integer(c"Included-Column and Join Tests", i64::from(nattr_disp))?;
-            }
-            if has_bm && gated && es_verbose {
-                es.float(c"Filter Mask Match Threshold", gate, 0)?;
-                if !gate_to.is_infinite() {
-                    es.float(c"Filter Mask Match Cap", gate_to, 0)?;
-                }
-            }
-        }
-        if es_analyze && !secure {
-            let mut tt = *tot;
-            if !plan_p.is_null() {
-                let ps = sift_plan_stats(&*plan_p.cast::<CSiftPlan>());
-                tt.searches += ps.searches;
-                tt.sb_scanned += ps.sb_scanned;
-                tt.blocks_scored += ps.blocks_scored;
-                tt.blocks_skipped += ps.blocks_skipped;
-                tt.candidates += ps.candidates;
-                tt.verified += ps.verified;
-            }
-            tt.heap_checks += a.count;
-            tt.heap_pages += a.limit;
-            tt.filter_sbs += a.keys;
-            tt.filter_exact += a.rows;
-            tt.filter_lossy += a.mode;
-            let mut work = ExplainLine::new(es, c"Search Work");
-            work.integer(c"Index Searches", "index searches", nsearches, Show::Always)?;
-            if nkeys > 0 {
-                work.integer(c"Key Passes", "key passes", kpasses, Show::Always)?;
-            }
-            work.integer(c"Superblocks Scanned", "superblocks", tt.sb_scanned, Show::Always)?;
-            if mode == SIFT_MODE_RANKED {
-                if tt.searches > 1 {
-                    work.integer(c"Ranking Searches", "ranking searches", tt.searches, Show::Always)?;
-                }
-                work.integer(c"Blocks Scored", "blocks scored", tt.blocks_scored, Show::Always)?;
-                work.integer(c"Blocks Skipped", "skipped", tt.blocks_skipped, Show::Detail)?;
-            }
-            if mode != SIFT_MODE_COUNT || tt.candidates > 0 {
-                work.integer(c"Candidate Rows", "candidate rows", tt.candidates, Show::Always)?;
-            }
-            work.integer(c"Heap Checks", "heap checks", tt.heap_checks, Show::NonZeroText)?;
-            work.integer(c"Heap Pages", "heap pages", tt.heap_pages, Show::NonZeroText)?;
-            work.show()?;
-            if has_bm {
-                let mut mask = ExplainLine::new(es, c"Filter Mask");
-                mask.integer(c"Filter Superblocks", "superblocks", tt.filter_sbs, Show::Always)?;
-                mask.integer(c"Exact Filter Pages", "exact pages", tt.filter_exact, Show::Always)?;
-                mask.integer(c"Lossy Filter Pages", "lossy pages", tt.filter_lossy, Show::Always)?;
-                mask.show()?;
-            }
-        }
-        Ok(())
+    let a = guarded_call(|| {
+        requests::ExplainScan::run_checked(|r| {
+            r.node = node.as_ptr().cast();
+            r.scan = pg_handles.0.as_ptr().cast();
+            r.state = ancestors.as_ptr().cast();
+            r.explain = es.as_ptr().cast();
+            r.kind = i64::from(mode);
+        })
+    })?;
+    let (idx, q_str, sf_str, ks_list, plan_p, idx_oid) =
+        (a.node, a.scan.cast::<c_char>(), a.state.cast::<c_char>(), a.explain, a.info, a.value as u32);
+    let (has_grp, has_bm, es_verbose, es_analyze) = (a.verbose, a.analyze, a.costs, a.buffers);
+    es.text(c"Index", unsafe { CStr::from_ptr(sift_pg_base::sys::pg::RelationGetRelationName(idx.cast())) })?;
+    guarded_call(|| unsafe { sift_explain_index(es.as_ptr(), idx_oid) })?;
+    es.text(c"Query", unsafe { CStr::from_ptr(q_str) })?;
+    if !sf_str.is_null() {
+        es.text(c"Score Filter", unsafe { CStr::from_ptr(sf_str) })?;
     }
+    if mode == SIFT_MODE_RANKED {
+        let keys = unsafe { list_iter_ptr::<c_char>(ks_list.cast()) }.map(|key| unsafe { CStr::from_ptr(key) });
+        es.list(c"Sort Key", &keys.chain([c"score DESC"]).collect::<Vec<_>>())?;
+        if k > 0 {
+            es.integer(c"Candidate Limit Hint", k)?;
+        }
+        if ties {
+            es.boolean(c"Includes Ties", true)?;
+        }
+        if has_grp {
+            es.boolean(c"Shared Score Threshold", true)?;
+        }
+        if nattr_disp > 0 {
+            es.integer(c"Included-Column and Join Tests", i64::from(nattr_disp))?;
+        }
+        if has_bm && gated && es_verbose {
+            es.float(c"Filter Mask Match Threshold", gate, 0)?;
+            if !gate_to.is_infinite() {
+                es.float(c"Filter Mask Match Cap", gate_to, 0)?;
+            }
+        }
+    }
+    if es_analyze && !secure {
+        let mut tt = *tot;
+        if let Some(plan_ref) = unsafe { plan_p.cast::<CSiftPlan>().as_ref() } {
+            let ps = sift_plan_stats(plan_ref);
+            tt.searches += ps.searches;
+            tt.sb_scanned += ps.sb_scanned;
+            tt.blocks_scored += ps.blocks_scored;
+            tt.blocks_skipped += ps.blocks_skipped;
+            tt.candidates += ps.candidates;
+            tt.verified += ps.verified;
+        }
+        tt.heap_checks += a.count;
+        tt.heap_pages += a.limit;
+        tt.filter_sbs += a.keys;
+        tt.filter_exact += a.rows;
+        tt.filter_lossy += a.mode;
+        let mut work = ExplainLine::new(es, c"Search Work");
+        work.integer(c"Index Searches", "index searches", nsearches, Show::Always)?;
+        if nkeys > 0 {
+            work.integer(c"Key Passes", "key passes", kpasses, Show::Always)?;
+        }
+        work.integer(c"Superblocks Scanned", "superblocks", tt.sb_scanned, Show::Always)?;
+        if mode == SIFT_MODE_RANKED {
+            if tt.searches > 1 {
+                work.integer(c"Ranking Searches", "ranking searches", tt.searches, Show::Always)?;
+            }
+            work.integer(c"Blocks Scored", "blocks scored", tt.blocks_scored, Show::Always)?;
+            work.integer(c"Blocks Skipped", "skipped", tt.blocks_skipped, Show::Detail)?;
+        }
+        if mode != SIFT_MODE_COUNT || tt.candidates > 0 {
+            work.integer(c"Candidate Rows", "candidate rows", tt.candidates, Show::Always)?;
+        }
+        work.integer(c"Heap Checks", "heap checks", tt.heap_checks, Show::NonZeroText)?;
+        work.integer(c"Heap Pages", "heap pages", tt.heap_pages, Show::NonZeroText)?;
+        work.show()?;
+        if has_bm {
+            let mut mask = ExplainLine::new(es, c"Filter Mask");
+            mask.integer(c"Filter Superblocks", "superblocks", tt.filter_sbs, Show::Always)?;
+            mask.integer(c"Exact Filter Pages", "exact pages", tt.filter_exact, Show::Always)?;
+            mask.integer(c"Lossy Filter Pages", "lossy pages", tt.filter_lossy, Show::Always)?;
+            mask.show()?;
+        }
+    }
+    Ok(())
 }
 pub(crate) enum SemiSet<'a> {
     Set { column: c_int, values: PgSlice<'a, i64> },

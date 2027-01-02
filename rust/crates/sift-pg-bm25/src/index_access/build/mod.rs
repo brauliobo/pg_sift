@@ -177,94 +177,92 @@ pub(crate) fn build_begin<'a>(
     is_worker: bool,
     storage: Option<RunStorage<'a>>,
 ) -> Result<BuildCtx<'a>, SiftError> {
-    unsafe {
-        let parent_cx = bm25a_mcxt_current();
-        let cxt = super::create_child_mcxt(sift_pg_base::pg::context(parent_cx), c"sift build", false)?;
-        let res = cxt.switch(|| {
-            let cfg = index_analyzer_config(index)?;
-            let scancxt = super::create_child_mcxt(cxt, c"sift build scan", false)?;
-            let tmpcxt = super::create_child_mcxt(scancxt, c"sift build tuple", false)?;
-            let streamcxt = super::create_child_mcxt(scancxt, c"sift build document run", false)?;
-            let positions = info.positions && !cfg.keyword;
-            let key_space = bm25a_build_key_space(index);
-            let analyzer = build_analyzer(cfg, positions, scan_budget)?;
-            let keys = KeyColumns::open(index, scancxt)?;
-            let mut attr_types = [0u32; SIFT_ATTR_MAXCOLS];
-            let attr_layout = build_attr_layout(index, &mut attr_types)?;
-            let inv = crate::host::guarded(|| {
-                crate::inv_api::build_buffer(
-                    budget,
-                    scan_budget,
-                    fill,
-                    &*cxt,
-                    positions,
-                    f21,
-                    attr_layout,
-                    c_int::from(cfg.nfields),
-                )
-            })?;
-            let blcksz = bm25a_blcksz();
-            let pt_knob = test_setting(KNOB_PAGE_TEXT);
-            let page_text = if pt_knob > 0 { (pt_knob as usize).min(blcksz) } else { blcksz };
-            let maxdocs = (blcksz / core::mem::size_of::<PageDoc>()).max(1);
-            #[cfg(feature = "testing")]
-            crate::planner_maintenance::watch_memory(&*cxt)?;
-            let (shared, worker, resident_budget) =
-                storage.map_or((None, 0, 0), |s| (Some(s.shared), s.worker, s.resident_budget));
-            let cxt = &*cxt;
-            let home = build_home_init_rs(cxt, shared, worker, resident_budget)?;
-            Ok(BuildCtx {
-                index,
-                cxt,
-                scan: Some(Scan { context: &*scancxt, tuple: &*tmpcxt, stream: &*streamcxt, keys }),
-                cfg,
-                analyzer,
-                inv: Some(inv),
-                attr_types,
-                attr_layout,
-                uniq: None,
-                unique_keys: [const { None }; UNIQUE_PARTITIONS],
-                unique_partitions: 0,
+    let parent_cx = unsafe { sift_pg_base::pg::context(bm25a_mcxt_current()) };
+    let cxt = super::create_child_mcxt(parent_cx, c"sift build", false)?;
+    let res = cxt.switch(|| {
+        let cfg = index_analyzer_config(index)?;
+        let scancxt = super::create_child_mcxt(cxt, c"sift build scan", false)?;
+        let tmpcxt = super::create_child_mcxt(scancxt, c"sift build tuple", false)?;
+        let streamcxt = super::create_child_mcxt(scancxt, c"sift build document run", false)?;
+        let positions = info.positions && !cfg.keyword;
+        let key_space = bm25a_build_key_space(index);
+        let analyzer = build_analyzer(cfg, positions, scan_budget)?;
+        let keys = KeyColumns::open(index, scancxt)?;
+        let mut attr_types = [0u32; SIFT_ATTR_MAXCOLS];
+        let attr_layout = build_attr_layout(index, &mut attr_types)?;
+        let inv = crate::host::guarded(|| {
+            crate::inv_api::build_buffer(
                 budget,
                 scan_budget,
-                shared_budget: budget,
-                key_space,
-                page_text,
-                wt: None,
-                sref: CSiftScoreRef { k1: info.k1, b: info.b, avgdl: 0.0, avgdl_ref: [0.0; SIFT_MAX_FIELDS] },
-                page: u32::MAX,
-                docs: Vec::with_capacity(maxdocs.min(256)),
-                maxdocs,
-                text: Vec::with_capacity(page_text),
-                bounds: Vec::new(),
-                nextbound: 0,
-                runs: Vec::with_capacity(16),
-                segs: Vec::new(),
-                indexed: 0.0,
+                fill,
+                &*cxt,
                 positions,
                 f21,
-                shared,
-                pcxt: None,
-                home,
-                worker,
-                is_worker,
-                nparticipants: 1,
-                nworkers_launched: 0,
-                write_docs: 0,
-                write_blocks: 1,
-                phase: 0,
-                reported: 0.0,
-                scanned: false,
-                written: 0,
-                scan_bytes: 0,
-                spills: 0,
-            })
-        });
-        if res.is_err() {
-            bm25a_mcxt_delete(Some(cxt));
-        }
-        res
+                attr_layout,
+                c_int::from(cfg.nfields),
+            )
+        })?;
+        let blcksz = bm25a_blcksz();
+        let pt_knob = test_setting(KNOB_PAGE_TEXT);
+        let page_text = if pt_knob > 0 { (pt_knob as usize).min(blcksz) } else { blcksz };
+        let maxdocs = (blcksz / core::mem::size_of::<PageDoc>()).max(1);
+        #[cfg(feature = "testing")]
+        crate::planner_maintenance::watch_memory(&*cxt)?;
+        let (shared, worker, resident_budget) =
+            storage.map_or((None, 0, 0), |s| (Some(s.shared), s.worker, s.resident_budget));
+        let cxt = &*cxt;
+        let home = build_home_init_rs(cxt, shared, worker, resident_budget)?;
+        Ok(BuildCtx {
+            index,
+            cxt,
+            scan: Some(Scan { context: &*scancxt, tuple: &*tmpcxt, stream: &*streamcxt, keys }),
+            cfg,
+            analyzer,
+            inv: Some(inv),
+            attr_types,
+            attr_layout,
+            uniq: None,
+            unique_keys: [const { None }; UNIQUE_PARTITIONS],
+            unique_partitions: 0,
+            budget,
+            scan_budget,
+            shared_budget: budget,
+            key_space,
+            page_text,
+            wt: None,
+            sref: CSiftScoreRef { k1: info.k1, b: info.b, avgdl: 0.0, avgdl_ref: [0.0; SIFT_MAX_FIELDS] },
+            page: u32::MAX,
+            docs: Vec::with_capacity(maxdocs.min(256)),
+            maxdocs,
+            text: Vec::with_capacity(page_text),
+            bounds: Vec::new(),
+            nextbound: 0,
+            runs: Vec::with_capacity(16),
+            segs: Vec::new(),
+            indexed: 0.0,
+            positions,
+            f21,
+            shared,
+            pcxt: None,
+            home,
+            worker,
+            is_worker,
+            nparticipants: 1,
+            nworkers_launched: 0,
+            write_docs: 0,
+            write_blocks: 1,
+            phase: 0,
+            reported: 0.0,
+            scanned: false,
+            written: 0,
+            scan_bytes: 0,
+            spills: 0,
+        })
+    });
+    if res.is_err() {
+        bm25a_mcxt_delete(Some(cxt));
     }
+    res
 }
 fn build_key(bs: &mut BuildCtx<'_>, blk: u32, off: u16, key: u64) -> Result<(), SiftError> {
     if let Some(shared) = bs.shared {

@@ -385,92 +385,89 @@ pub(crate) fn ranges_exec_write_rs(
     progress: Option<crate::index_access::build::WriteProgress>,
     entry: &mut SiftSegEntry,
 ) -> Result<(), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            if spool && !has_attrs {
+    guarded_call(|| {
+        if spool && !has_attrs {
+            unwrap_or_raise(sh.publish_ranges(ncuts, writers, false));
+        }
+        let BuildStorage { budget, npart, .. } = sh.storage();
+        let cx = unwrap_or_raise(super::create_child_mcxt(
+            unsafe { crate::pg::context(pg_mcxt_current()) },
+            c"sift segment write",
+            true,
+        ));
+        #[cfg(feature = "testing")]
+        let nruns = rs.len() as c_int;
+        let sw =
+            unwrap_or_raise(sift_runs_write_docs(rs, budget * (npart as usize), wt, seg_gen, sref, &*cx, progress));
+        let rinfo;
+        if !spool {
+            writers = writers.min(ncuts + 1);
+            let mut receivers = Vec::with_capacity(writers as usize);
+            for worker in 0..writers {
+                receivers.push(unwrap_or_raise(attach_queue(sh, QueueEndpoint::Receiver { context: pcxt, worker })));
+            }
+            sift_segw_finish_docs(sw);
+            unwrap_or_raise(sh.publish_ranges(ncuts, writers, true));
+            rinfo = unwrap_or_raise(sh.ranges());
+            for i in 0..rinfo.nranges {
+                let r = &mut receivers[(i % rinfo.writers) as usize];
+                let mut len = 0u8;
+                unwrap_or_raise(r.read(core::slice::from_mut(&mut len)));
+                while len > 0 {
+                    let mut term = [0u8; SIFT_MAX_TERM_BYTES];
+                    let term = &mut term[..usize::from(len)];
+                    unwrap_or_raise(r.read(term));
+                    let mut bytes = [0u8; size_of::<SiftTermInfo>()];
+                    unwrap_or_raise(r.read(&mut bytes));
+                    let info = SiftTermInfo::from_range_bytes(bytes);
+                    unwrap_or_raise(crate::writer::receive_term(sw, term, info, |out| r.read(out)));
+                    unwrap_or_raise(sh.test_step(TestStep::Postings(info.df.into())));
+                    unwrap_or_raise(r.read(core::slice::from_mut(&mut len)));
+                }
+            }
+            unwrap_or_raise(sh.wait(Wait::Streams(rinfo.writers)));
+            for receiver in receivers {
+                unwrap_or_raise(receiver.detach());
+            }
+            unwrap_or_raise(sift_runs_close(rs));
+            sift_segw_finish(sw, entry);
+        } else {
+            if has_attrs {
+                sift_segw_finish_docs(sw);
                 unwrap_or_raise(sh.publish_ranges(ncuts, writers, false));
             }
-            let BuildStorage { budget, npart, .. } = sh.storage();
-            let cx = unwrap_or_raise(super::create_child_mcxt(
-                crate::pg::context(pg_mcxt_current()),
-                c"sift segment write",
-                true,
-            ));
-            #[cfg(feature = "testing")]
-            let nruns = rs.len() as c_int;
-            let sw =
-                unwrap_or_raise(sift_runs_write_docs(rs, budget * (npart as usize), wt, seg_gen, sref, &*cx, progress));
-            let rinfo;
-            if !spool {
-                writers = writers.min(ncuts + 1);
-                let mut receivers = Vec::with_capacity(writers as usize);
-                for worker in 0..writers {
-                    receivers
-                        .push(unwrap_or_raise(attach_queue(sh, QueueEndpoint::Receiver { context: pcxt, worker })));
-                }
-                sift_segw_finish_docs(sw);
-                unwrap_or_raise(sh.publish_ranges(ncuts, writers, true));
-                rinfo = unwrap_or_raise(sh.ranges());
-                for i in 0..rinfo.nranges {
-                    let r = &mut receivers[(i % rinfo.writers) as usize];
-                    let mut len = 0u8;
-                    unwrap_or_raise(r.read(core::slice::from_mut(&mut len)));
-                    while len > 0 {
-                        let mut term = [0u8; SIFT_MAX_TERM_BYTES];
-                        let term = &mut term[..usize::from(len)];
-                        unwrap_or_raise(r.read(term));
-                        let mut bytes = [0u8; size_of::<SiftTermInfo>()];
-                        unwrap_or_raise(r.read(&mut bytes));
-                        let info = SiftTermInfo::from_range_bytes(bytes);
-                        unwrap_or_raise(crate::writer::receive_term(&mut *sw, term, info, |out| r.read(out)));
-                        unwrap_or_raise(sh.test_step(TestStep::Postings(info.df.into())));
-                        unwrap_or_raise(r.read(core::slice::from_mut(&mut len)));
-                    }
-                }
-                unwrap_or_raise(sh.wait(Wait::Streams(rinfo.writers)));
-                for receiver in receivers {
-                    unwrap_or_raise(receiver.detach());
-                }
-                unwrap_or_raise(sift_runs_close(rs));
-                sift_segw_finish(sw, entry);
-            } else {
-                if has_attrs {
-                    sift_segw_finish_docs(sw);
-                    unwrap_or_raise(sh.publish_ranges(ncuts, writers, false));
-                }
-                unwrap_or_raise(crate::index_access::build::ranges::ranges_stitch_impl(sh, idx, &mut *sw, entry));
-                unwrap_or_raise(sift_runs_close(rs));
-                rinfo = unwrap_or_raise(sh.ranges());
+            unwrap_or_raise(crate::index_access::build::ranges::ranges_stitch_impl(sh, idx, sw, entry));
+            unwrap_or_raise(sift_runs_close(rs));
+            rinfo = unwrap_or_raise(sh.ranges());
+        }
+        let starts_ref = unwrap_or_raise(sh.run_starts());
+        #[cfg(feature = "testing")]
+        if let Some(mut pl) = LAST_RUN_PLAN.with(|c| c.borrow_mut().take()) {
+            let mut cut_starts_sz = 0u64;
+            for i in 0..rinfo.nranges {
+                let (starts, cuts) = unwrap_or_raise(sh.start_bytes(i));
+                pl.reads += starts;
+                cut_starts_sz = cuts;
             }
-            let starts_ref = unwrap_or_raise(sh.run_starts());
-            #[cfg(feature = "testing")]
-            if let Some(mut pl) = LAST_RUN_PLAN.with(|c| c.borrow_mut().take()) {
-                let mut cut_starts_sz = 0u64;
-                for i in 0..rinfo.nranges {
-                    let (starts, cuts) = unwrap_or_raise(sh.start_bytes(i));
-                    pl.reads += starts;
-                    cut_starts_sz = cuts;
-                }
-                let msg = format!(
-                    "sift run cuts: {} {} {} {} {} {} {} {} {} {} {} {}",
-                    rinfo.writers,
-                    nruns,
-                    pl.disk,
-                    ncuts,
-                    pl.samples,
-                    pl.live,
-                    pl.decodes,
-                    pl.comparisons,
-                    pl.trailer,
-                    pl.reads + pl.copied,
-                    pl.copied + starts_ref.len,
-                    pl.peak + cut_starts_sz as usize,
-                );
-                let _ = crate::bm25::raise_ereport(sift_pg_base::abi::engine::PG_ELEVEL_DEBUG1, 0, &msg, None, None);
-            }
-            let mut nm = [0u8; 48];
-            unwrap_or_raise(sh.files().delete(fmt_rfile(&mut nm, rinfo.seg_gen, 0, 's'), starts_ref));
-            pg_mcxt_delete(Some(cx));
-        })
-    }
+            let msg = format!(
+                "sift run cuts: {} {} {} {} {} {} {} {} {} {} {} {}",
+                rinfo.writers,
+                nruns,
+                pl.disk,
+                ncuts,
+                pl.samples,
+                pl.live,
+                pl.decodes,
+                pl.comparisons,
+                pl.trailer,
+                pl.reads + pl.copied,
+                pl.copied + starts_ref.len,
+                pl.peak + cut_starts_sz as usize,
+            );
+            let _ = crate::bm25::raise_ereport(sift_pg_base::abi::engine::PG_ELEVEL_DEBUG1, 0, &msg, None, None);
+        }
+        let mut nm = [0u8; 48];
+        unwrap_or_raise(sh.files().delete(fmt_rfile(&mut nm, rinfo.seg_gen, 0, 's'), starts_ref));
+        pg_mcxt_delete(Some(cx));
+    })
 }
