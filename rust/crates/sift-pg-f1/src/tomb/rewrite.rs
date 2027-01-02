@@ -110,7 +110,7 @@ pub(crate) fn tomb_lock_seg_rs(rel: &sift_abi::HostRel, t: &CSiftTombLog) -> Res
         })
     }
 }
-pub(crate) unsafe fn tomb_prep_rs(
+pub(crate) fn tomb_prep_rs(
     rel: &sift_abi::HostRel,
     log: Option<&mut CSiftTombLog>,
     e: &CSiftSegEntry,
@@ -166,7 +166,7 @@ pub(crate) unsafe fn tomb_append_seg_rs(
     mut entries: &[CSiftTomb],
 ) -> Result<u32, SiftError> {
     while !entries.is_empty() {
-        let mut ap = unsafe { tomb_prep_rs(rel, log.as_deref_mut(), e, tail, entries)? };
+        let mut ap = tomb_prep_rs(rel, log.as_deref_mut(), e, tail, entries)?;
         let res = unsafe {
             pg_leaf!(StoreWal; p0: rel.as_ptr(), p1: ptr::from_mut(&mut ap), p2: entries.as_ptr().cast_mut(), n0: 10)
                 .try_call()

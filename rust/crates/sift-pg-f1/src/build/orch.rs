@@ -260,7 +260,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_colb_scope_rollup_bytes(
+pub(crate) fn sift_rs_colb_scope_rollup_bytes(
     index: &HostRel,
     mcxt: &HostMemCtx,
     segs: &[SiftSegEntry],

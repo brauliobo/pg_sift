@@ -56,12 +56,7 @@ use sift_pg_base::pg::{PgMcxtGuard, PgMemCtx};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_clear, sift_bound_pack};
 const SCOPE_RUN_SLICE: u32 = 1024;
-pub unsafe fn sift_rs_maint_set_unordered(
-    sp: &mut SiftCPaggSpecC,
-    sc: &SiftColSchema,
-    overlay_rows: u64,
-    index_rows: u64,
-) {
+pub fn sift_rs_maint_set_unordered(sp: &mut SiftCPaggSpecC, sc: &SiftColSchema, overlay_rows: u64, index_rows: u64) {
     let mut cap = u64::MAX;
     for (c, col) in sc.cols().iter().enumerate() {
         if sp.gorder[c] {

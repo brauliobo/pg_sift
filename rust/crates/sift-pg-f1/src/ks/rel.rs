@@ -376,10 +376,10 @@ pub unsafe extern "C" fn sift_rs_ks_drop_unused(err: *mut SiftErrBuf) -> SiftSta
         sift_pg_base::guard::run_ffi(err, _f)
     }
 }
-pub unsafe fn sift_rs_ks_follow_owner(heapoid: u32) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_ks_follow_owner(heapoid: u32) -> Result<(), sift_host::SiftError> {
     host_result!(sift_ks_follow_owner_try(heapoid))
 }
-pub unsafe fn sift_rs_ks_follow_names(heapoid: u32) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_ks_follow_names(heapoid: u32) -> Result<(), sift_host::SiftError> {
     host_result!(sift_ks_follow_names_try(heapoid))
 }
 const _: Option<(c_char, c_int)> = None;

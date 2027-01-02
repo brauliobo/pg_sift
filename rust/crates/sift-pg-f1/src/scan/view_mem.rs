@@ -60,7 +60,7 @@ pub(crate) unsafe fn scan_view_load_impl(
         Ok(false)
     }
 }
-pub unsafe fn sift_col_view_size(src: &SiftColSourceC) -> usize {
+pub fn sift_col_view_size(src: &SiftColSourceC) -> usize {
     COLVIEW_DIR_OFF + dir_bytes(src.directory())
 }
 pub(crate) unsafe fn sift_col_view_export(src: &SiftColSourceC, buf: &mut [core::mem::MaybeUninit<u8>]) {

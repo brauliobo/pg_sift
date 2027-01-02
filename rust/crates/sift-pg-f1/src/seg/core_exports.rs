@@ -23,7 +23,7 @@ use sift_abi::HostRel;
 use sift_f1_store::wire::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
 #[cfg(feature = "testing")]
-pub unsafe fn with_test_segment(
+pub fn with_test_segment(
     index: &HostRel,
     entry: &SiftSegEntry,
     mcxt: &HostMemCtx,

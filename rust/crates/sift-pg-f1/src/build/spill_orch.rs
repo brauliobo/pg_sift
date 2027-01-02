@@ -47,7 +47,7 @@ fn emit_notice(msg: &str) -> Result<(), SiftError> {
     let cmsg = CString::new(msg).unwrap_or_default();
     unsafe { sift_pg_base::host_result!(sift_cpg_ereport_msg(PG_NOTICE, cmsg.as_ptr(), ptr::null(), ptr::null())) }
 }
-pub unsafe fn sift_rs_colb_scope_say_rollup(
+pub fn sift_rs_colb_scope_say_rollup(
     index: &HostRel,
     fname: &str,
     opt: &str,
@@ -55,29 +55,27 @@ pub unsafe fn sift_rs_colb_scope_say_rollup(
     segs: &[SiftSegEntry],
     total_bytes: f64,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let opt_s = opt;
-        if opt_s.is_empty() || opt_s.eq_ignore_ascii_case("off") || opt_s.eq_ignore_ascii_case("auto") {
-            return Ok(());
-        }
-        let cols = opt_s.strip_prefix("auto:").map(|r| r.trim_start_matches(' ')).unwrap_or(opt_s);
-        let bytes = crate::build::orch::sift_rs_colb_scope_rollup_bytes(index, mcxt, segs)?;
-        if bytes == 0.0 {
-            return Ok(());
-        }
-        let nm = fname;
-        let msg = if total_bytes >= 1_000_000.0 {
-            format!(
-                "sift_col index \"{nm}\": the rollup of the rows ({cols}) takes {:.1} MB of the index (+{:.1}%)",
-                bytes / 1e6,
-                100.0 * bytes / (total_bytes - bytes)
-            )
-        } else {
-            format!("sift_col index \"{nm}\": the rollup of the rows ({cols}) is kept in the units and key groups")
-        };
-        emit_notice(&msg)?;
-        Ok(())
+    let opt_s = opt;
+    if opt_s.is_empty() || opt_s.eq_ignore_ascii_case("off") || opt_s.eq_ignore_ascii_case("auto") {
+        return Ok(());
     }
+    let cols = opt_s.strip_prefix("auto:").map(|r| r.trim_start_matches(' ')).unwrap_or(opt_s);
+    let bytes = crate::build::orch::sift_rs_colb_scope_rollup_bytes(index, mcxt, segs)?;
+    if bytes == 0.0 {
+        return Ok(());
+    }
+    let nm = fname;
+    let msg = if total_bytes >= 1_000_000.0 {
+        format!(
+            "sift_col index \"{nm}\": the rollup of the rows ({cols}) takes {:.1} MB of the index (+{:.1}%)",
+            bytes / 1e6,
+            100.0 * bytes / (total_bytes - bytes)
+        )
+    } else {
+        format!("sift_col index \"{nm}\": the rollup of the rows ({cols}) is kept in the units and key groups")
+    };
+    emit_notice(&msg)?;
+    Ok(())
 }
 fn fmt_count(n: u64) -> String {
     let mut text = String::new();
