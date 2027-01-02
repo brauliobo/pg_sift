@@ -119,9 +119,13 @@ pub struct Build<'r> {
 
 impl<'r> Build<'r> {
     pub fn begin(heap: &'r HostRel, index: &'r HostRel, participants: c_int) -> Result<Self, SiftError> {
-        // SAFETY: the caller promises it.
-        let cx = unsafe { sift_pg_base::pg::context(sift_r3_mcxt_current()) };
-        let rel = unsafe { &*crate::storage::root::rel::rel::sift_f2_rel(index.as_ptr()).cast::<CSiftF2Rel>() };
+        // SAFETY: the caller promises `index` is open in the active memory context.
+        let (cx, rel) = unsafe {
+            (
+                sift_pg_base::pg::context(sift_r3_mcxt_current()),
+                &*crate::storage::root::rel::rel::sift_f2_rel(index.as_ptr()).cast::<CSiftF2Rel>(),
+            )
+        };
         let rows_budget = rows_budget()?;
         let row_cx = sift_pg_base::pg::PgMemCtx::small(cx, c"sift f2 build row")?;
         let run_cx = crate::storage::abi::base::sift_f2d_mcxt_create(Some(cx), c"sift f2 build run")?;

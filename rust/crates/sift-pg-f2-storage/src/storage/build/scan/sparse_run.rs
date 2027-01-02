@@ -303,7 +303,7 @@ pub(crate) fn load_decode_payload(
         }
     }
     let mut tids_out = ptr::null_mut();
-    if payload_tids {
+    let mut tids_sl = if payload_tids {
         let nu = n.max(1) as usize;
         tids_out = pg_alloc_cur(nu * size_of::<u64>(), false)?.cast();
         let lim = if info.rowwin_fwd && !info.flag(FLG_HAS_CD) {
@@ -311,17 +311,20 @@ pub(crate) fn load_decode_payload(
         } else {
             n
         };
-        super::op_dispatch_ops::scan_granule_tids_head(v, lim, unsafe { opt_slice_mut(tids_out, nu) })?;
-    }
+        let sl = unsafe { opt_slice_mut(tids_out, nu) };
+        super::op_dispatch_ops::scan_granule_tids_head(v, lim, sl)?;
+        Some(sl)
+    } else {
+        None
+    };
     if let Some(gm_ref) = gm {
-        let tids_opt = payload_tids.then(|| unsafe { opt_slice_mut(tids_out, n.max(1) as usize) });
         if defer {
-            if let Some(ts) = tids_opt {
+            if let Some(ts) = tids_sl.as_deref_mut() {
                 sift_rs_cdi_remap_tids(gm_ref, &mut ts[..n as usize])?;
             }
         } else {
             let gl = F2GroupLoadCtx { rel: rel.as_ptr(), schema, lg, v, n };
-            super::op_dispatch_ops::scan_cdi_patch_granule(schema, gcx, gm_ref, views, tids_opt, n, &gl)?;
+            super::op_dispatch_ops::scan_cdi_patch_granule(schema, gcx, gm_ref, views, tids_sl, n, &gl)?;
         }
         hit = gran_remaps(Some(gm_ref)) && px.is_some();
     }

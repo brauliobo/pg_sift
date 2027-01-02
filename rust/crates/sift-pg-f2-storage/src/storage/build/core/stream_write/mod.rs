@@ -229,6 +229,9 @@ pub(crate) fn stream_flush_granule_impl(w: &mut StreamWriter<'_>) -> Result<(), 
             dir_sl[gu].data_off = w.gdata_bytes;
             w.gdata_bytes += enc.len;
             stream_write_bytes_impl(w, opt_slice(enc.data.cast(), enc.len as usize), false, 0)?;
+            let gcols_sl = opt_slice(gcols, cnt.max(0) as usize);
+            let dicts_sl = (!gi.dicts.is_null())
+                .then(|| opt_slice(gi.dicts.cast::<*const core::ffi::c_void>(), cnt.max(0) as usize));
             if !w.pa.is_null() {
                 if g >= w.pa_cap {
                     let old_cap = w.pa_cap;
@@ -236,16 +239,10 @@ pub(crate) fn stream_flush_granule_impl(w: &mut StreamWriter<'_>) -> Result<(), 
                     crate::f2::storage::preagg::v2_add::sift_rs_preagg_v2_grow(&mut *w.pa.cast(), new_cap)?;
                     w.pa_cap = new_cap;
                 }
-                let gcols_sl = opt_slice(gcols, cnt.max(0) as usize);
-                let dicts_sl = (!gi.dicts.is_null())
-                    .then(|| opt_slice(gi.dicts.cast::<*const core::ffi::c_void>(), cnt.max(0) as usize));
                 let added = sift_r3_bs_preagg_add_granule_try(&mut *w.pa.cast(), g, gcols_sl, dicts_sl, enc.len)?;
                 opt_slice_mut(w.dir, gu + 1)[gu].flags |=
                     SIFT_GDESC_HAS_PREAGG | if added { 0 } else { SIFT_GDESC_PREAGG_SKIP };
             }
-            let gcols_sl = opt_slice(gcols, cnt.max(0) as usize);
-            let dicts_sl = (!gi.dicts.is_null())
-                .then(|| opt_slice(gi.dicts.cast::<*const core::ffi::c_void>(), cnt.max(0) as usize));
             sift_r3_bs_derived_add_try(
                 w.derived.cast::<crate::f2::storage::lookup::build_read::SiftDerivedListBuild>().as_mut(),
                 g,

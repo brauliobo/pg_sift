@@ -332,14 +332,19 @@ pub(super) fn scan_prefetch_pages(rel: &HostRel, part: &CSiftPart, pages: &[u64]
     if pages.is_empty() {
         return Ok(());
     }
-    let mut reqs = Vec::with_capacity(pages.len());
-    for &p in pages {
-        let blk = unsafe { crate::f2::storage::part::base::api::sift_part_page_block(part, p) };
-        reqs.push(crate::f2::manifest::rt::io_meta::CSiftBlockReq {
-            blkno: blk,
-            logical_page: p as u32,
-            ..sift_pg_base::zero::FromZeros::new_zeroed()
-        });
+    let mut stack_reqs = [crate::f2::manifest::rt::io_meta::CSiftBlockReq::default(); 64];
+    let mut heap_reqs = Vec::new();
+    let reqs: &mut [crate::f2::manifest::rt::io_meta::CSiftBlockReq] = if pages.len() <= stack_reqs.len() {
+        &mut stack_reqs[..pages.len()]
+    } else {
+        heap_reqs.resize(pages.len(), crate::f2::manifest::rt::io_meta::CSiftBlockReq::default());
+        &mut heap_reqs
+    };
+    unsafe {
+        for (slot, &p) in reqs.iter_mut().zip(pages) {
+            slot.blkno = crate::f2::storage::part::base::api::sift_part_page_block(part, p);
+            slot.logical_page = p as u32;
+        }
     }
     let mut ios: crate::f2::manifest::rt::io_meta::CSiftExtentReadStream = sift_pg_base::zero::FromZeros::new_zeroed();
     let pv = crate::f2::storage::abi::PartViewRef::from(sift_pg_col::host::types::OpenPart::from_non_null(
@@ -349,7 +354,7 @@ pub(super) fn scan_prefetch_pages(rel: &HostRel, part: &CSiftPart, pages: &[u64]
     crate::f2::manifest::rt::io_meta::ios_begin_reqs(
         &mut ios,
         rel,
-        &reqs,
+        reqs,
         SIFT_PT_DATA_U32,
         pgen,
         pid,
@@ -357,25 +362,27 @@ pub(super) fn scan_prefetch_pages(rel: &HostRel, part: &CSiftPart, pages: &[u64]
     )?;
     let ios_p = &raw mut ios;
     let mut res = Ok(());
-    loop {
-        let mut meta: crate::f2::manifest::rt::io_meta::CSiftIoBufMeta = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mp = &raw mut meta;
-        match unsafe { pg_try(move || crate::f2::manifest::rt::io_meta::sift_ios_next(ios_p, mp)) } {
-            Ok(buf) if buf != INVALID_BUFFER => {
-                if let Err(e) = unsafe { pg_try(move || UnlockReleaseBuffer(buf)) } {
+    unsafe {
+        loop {
+            let mut meta: crate::f2::manifest::rt::io_meta::CSiftIoBufMeta =
+                sift_pg_base::zero::FromZeros::new_zeroed();
+            let mp = &raw mut meta;
+            match pg_try(move || crate::f2::manifest::rt::io_meta::sift_ios_next(ios_p, mp)) {
+                Ok(buf) if buf != INVALID_BUFFER => {
+                    if let Err(e) = pg_try(move || UnlockReleaseBuffer(buf)) {
+                        res = Err(e);
+                        break;
+                    }
+                }
+                Ok(_) => break,
+                Err(e) => {
                     res = Err(e);
                     break;
                 }
             }
-            Ok(_) => break,
-            Err(e) => {
-                res = Err(e);
-                break;
-            }
         }
+        res.and(pg_try(move || crate::f2::manifest::rt::io_meta::sift_ios_end(ios_p)))
     }
-    let end_r = unsafe { pg_try(move || crate::f2::manifest::rt::io_meta::sift_ios_end(ios_p)) };
-    res.and(end_r)
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) fn scan_sparse_preload_zones(

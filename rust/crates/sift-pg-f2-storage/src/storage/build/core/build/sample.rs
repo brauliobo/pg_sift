@@ -24,10 +24,8 @@ use crate::f2::storage::build::core::pg::build::{
     sift_r3_bld_sample_visit_try, sift_r3_bld_stats_monotonic,
 };
 use crate::f2::storage::build::core::staging::pool_memory;
-use crate::f2::storage::build::core::{
-    CBuildRange, bs_allocset_create, sift_r3_bs_granule_rows, sift_r3_bs_shred_reset_keys_try,
-};
-use crate::f2::storage::common::{MAX_ALLOC_SIZE, pg_mcxt_delete};
+use crate::f2::storage::build::core::{CBuildRange, sift_r3_bs_granule_rows, sift_r3_bs_shred_reset_keys_try};
+use crate::f2::storage::common::MAX_ALLOC_SIZE;
 use crate::f2::storage::l0::rowbuf::{FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES};
 use crate::f2::storage::part::base::format_abi::sift_r3_pf_temp_file_limit;
 
@@ -273,22 +271,17 @@ impl Build<'_> {
         if !has_int_key(self) || plan.pages == 0 || plan.tuples < 2.0 {
             return Ok(());
         }
-        // SAFETY: the index is open, and nothing uses the context of the sample when it is deleted.
-        let (bounds, first) = unsafe {
-            sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_SAMPLE);
-            let cx = bs_allocset_create(Some(&*self.cx), c"sift f2 build sample")?;
-            let in_sample = PgMcxtGuard::switch(cx);
-            let bounds = self.sample_bounds(info, plan)?;
-            if bounds.is_empty() {
-                drop(in_sample);
-                pg_mcxt_delete(cx);
-                return Ok(());
-            }
-            let first = sift_r3_bld_manifest_split_empty_try(self.index, &bounds)?;
+        sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_SAMPLE);
+        let cx = crate::storage::abi::base::sift_f2d_mcxt_create(Some(self.cx), c"sift f2 build sample")?;
+        let in_sample = unsafe { PgMcxtGuard::switch(cx.mcxt().as_ptr()) };
+        let bounds = self.sample_bounds(info, plan)?;
+        if bounds.is_empty() {
             drop(in_sample);
-            pg_mcxt_delete(cx);
-            (bounds, first)
-        };
+            return Ok(());
+        }
+        let first = sift_r3_bld_manifest_split_empty_try(self.index, &bounds)?;
+        drop(in_sample);
+        drop(cx);
         self.ranges.to_mut().extend(bounds.into_iter().zip(first..).map(|(lo, id)| CBuildRange { lo, id }));
         Ok(())
     }

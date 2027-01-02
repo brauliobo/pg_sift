@@ -24,15 +24,6 @@ sift_pg_base::pg_status! {
         last: *mut sift_pg_sys::pg::HeapTupleHeader,
     );
 }
-/// The page in the buffer at `page`.
-///
-/// # Safety
-/// `page` is a page which this backend holds exclusively, for as long as the reference lives.
-#[inline]
-pub(crate) unsafe fn page_mut<'a>(page: *mut c_char) -> &'a mut [u8; BLCKSZ] {
-    // SAFETY: as the caller promises.
-    unsafe { &mut *page.cast::<[u8; BLCKSZ]>() }
-}
 /// # Safety
 /// `page` is held exclusively, and `batch` has as many bytes as the record says.
 pub unsafe fn sift_rs_l0_apply_page(page: *mut c_char, rec_raw: *const c_void, batch: *const c_char) {
@@ -40,6 +31,6 @@ pub unsafe fn sift_rs_l0_apply_page(page: *mut c_char, rec_raw: *const c_void, b
     unsafe {
         let rec = &*rec_raw.cast::<CXlL0Append>();
         let append = rec.append(opt_slice(batch.cast::<u8>(), usize::from(rec.batch_bytes)));
-        pg_global::result(|| append.ready(page_mut(page)).map(|ready| ready.apply()));
+        pg_global::result(|| append.ready(&mut *page.cast::<[u8; BLCKSZ]>()).map(|ready| ready.apply()));
     }
 }

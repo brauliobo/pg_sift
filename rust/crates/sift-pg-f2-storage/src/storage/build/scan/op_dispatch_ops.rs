@@ -397,12 +397,12 @@ pub(super) fn scan_part_open_desc<'a>(
     part_id: u32,
     _cx: sift_pg_base::pg::McxtRef<'a>,
 ) -> Result<&'a mut CSiftPart, SiftError> {
-    let p = unsafe {
-        pg_try(move || {
+    unsafe {
+        let p = pg_try(move || {
             crate::f2::storage::part::base::api::sift_part_open_desc(rel.as_ptr(), from_ref(desc).cast(), part_id)
-        })?
-    };
-    unsafe { p.as_mut() }.ok_or_else(|| SiftError::corrupt_data("part_open_desc returned null"))
+        })?;
+        p.as_mut().ok_or_else(|| SiftError::corrupt_data("part_open_desc returned null"))
+    }
 }
 pub(super) fn scan_part_read_gdesc(rel: &HostRel, part: &CSiftPart, g: u32) -> Result<CGranuleDesc, SiftError> {
     let part = unsafe { sift_pg_col::host::types::OpenPart::borrow(part)? };

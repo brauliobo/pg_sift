@@ -122,8 +122,16 @@ pub(crate) fn scan_run_granule_impl(
             {
                 let (strides_ptr, nstrides) = super::op_dispatch::scan_read_tstride(rel, part, g, n)?;
                 let strides = opt_slice(strides_ptr, nstrides.max(0) as usize);
-                let pairs: Vec<(i64, i64)> = strides.iter().map(|st| (st.time_min, st.time_max)).collect();
-                let pruned = time_stride_prune(&pairs, pp.stride_lo, pp.stride_hi, &mut active[..nwords]);
+                let pruned = if strides.len() <= 64 {
+                    let mut pairs = [(0i64, 0i64); 64];
+                    for (dst, st) in pairs.iter_mut().zip(strides) {
+                        *dst = (st.time_min, st.time_max);
+                    }
+                    time_stride_prune(&pairs[..strides.len()], pp.stride_lo, pp.stride_hi, &mut active[..nwords])
+                } else {
+                    let pairs: Vec<(i64, i64)> = strides.iter().map(|st| (st.time_min, st.time_max)).collect();
+                    time_stride_prune(&pairs, pp.stride_lo, pp.stride_hi, &mut active[..nwords])
+                };
                 sift_scan_pg_stat(STAT_STRIDES_PRUNED, pruned);
                 crate::c::sift_host_free(strides_ptr);
             }

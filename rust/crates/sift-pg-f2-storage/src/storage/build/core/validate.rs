@@ -69,7 +69,7 @@ pub use crate::f2::storage::build::core::pg::par_val::{
 };
 fn plan_validation(heap: &HostRel, spill: &mut c_int) -> Result<*mut CValidationPlan, SiftError> {
     unsafe {
-        let nblocks = (*heap.as_ptr()).blocks()?;
+        let nblocks = heap.blocks()?;
         let nwords = (nblocks as u64).div_ceil(64) as u32;
         let capacity = limit_of(c"validation_words", 1024) as u32;
         let plan_ptr = scope_alloc(plan_size(capacity), true)?.leak().as_mut_ptr().cast::<CValidationPlan>();

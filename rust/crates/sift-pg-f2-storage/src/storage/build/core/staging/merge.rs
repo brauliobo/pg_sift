@@ -484,8 +484,7 @@ impl BuildStage<'_> {
             self.pool.counts().add(Count::MergedRows, rows);
         }
         drop(in_part);
-        // SAFETY: the sink is finished, and nothing else of the part is kept.
-        unsafe { pg_mcxt_reset(cx) };
+        build.run_cx.reset()?;
         self.drop_reduced(REDUCED_KEEP.max(self.plan.budget))?;
         (crate::host::bindings().crt.sift_progress_build_unit)();
         Ok(())

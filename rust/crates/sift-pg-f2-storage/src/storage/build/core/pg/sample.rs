@@ -144,14 +144,14 @@ unsafe extern "C" fn sample_slot(slot: *mut c_void, range: c_int, context: *mut 
 }
 
 pub fn sift_r3_bld_forget_file_try(rel: &HostRel) -> Result<(), SiftError> {
+    let loc = rel.locator();
+    sift_r3_stage_discard(rel)?;
+    sift_f2_gbuf_forget(rel);
+    sift_fsm_cache_discard_rel(rel);
+    sift_manifest_anchor_forget();
+    sift_uniq_filters_forget(&loc);
+    sift_uniq_shm_release(&loc);
     unsafe {
-        let loc = (*rel.as_ptr()).locator();
-        sift_r3_stage_discard(rel)?;
-        sift_f2_gbuf_forget(rel);
-        sift_fsm_cache_discard_rel(rel);
-        sift_manifest_anchor_forget();
-        sift_uniq_filters_forget(&loc);
-        sift_uniq_shm_release(&loc);
         guard(|| {
             sift_plan_cache_forget(&raw const loc);
             (crate::host::bindings().runtime.sift_shm_manifest_invalidate)((&raw const loc).cast());

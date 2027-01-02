@@ -282,9 +282,7 @@ pub fn sift_f2d_compact_release_outputs_try(
     }
 }
 pub fn sift_f2d_compact_release_outputs_quiet(rel: &HostRel, part_id: u64, out: &mut [CSiftPartDesc]) {
-    unsafe {
-        if sift_f2d_compact_release_outputs_try(rel, part_id, out).is_err() {
-            sift_fsm_note_orphans(&(*rel.as_ptr()).locator());
-        }
+    if sift_f2d_compact_release_outputs_try(rel, part_id, out).is_err() {
+        sift_fsm_note_orphans(&rel.locator());
     }
 }
