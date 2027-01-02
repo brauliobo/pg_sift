@@ -321,3 +321,48 @@ pub fn sift_test_f2_probe_stats(call: SqlCall<'_>) -> Result<u64, PgError> {
 pub fn sift_test_f2_vac_stats(call: SqlCall<'_>) -> Result<u64, PgError> {
     sift_pg_f2_storage::storage::root::dml::test_stats_sql(call.host(), 1, call.value::<bool>(0)).map_err(PgError::from)
 }
+
+#[pg_entry(export)]
+pub fn sift_merge_worker(
+    seg: &sift_pg_base::sys::pg::dsm_segment,
+    toc: &sift_pg_base::sys::pg::shm_toc,
+) -> Result<(), PgError> {
+    Ok(sift_pg_bm25::planner_maintenance::merge_ranges::merge_worker_entry(seg, toc)?)
+}
+
+macro_rules! bm25_sql_entries {
+    ($($(#[$m:meta])* $name:ident => $id:expr;)*) => {
+        $(
+            $(#[$m])*
+            #[pg_entry(sql)]
+            pub fn $name(call: SqlCall<'_>) -> Result<Option<u64>, PgError> {
+                sift_pg_bm25::pg_am::bm25_sql_call($id, &call)
+            }
+        )*
+    };
+}
+
+bm25_sql_entries! {
+    sift_segments => 4;
+    sift_index_info => 5;
+    sift_worker_state_dir => 6;
+    sift_worker_history_dir => 7;
+    sift_segment_postings => 8;
+    #[cfg(feature = "testing")] sift_test_wbuf_walk_calls => 1;
+    #[cfg(feature = "testing")] sift_test_merge_work => 2;
+    #[cfg(feature = "testing")] sift_test_merge_claim => 3;
+    #[cfg(feature = "testing")] sift_test_wbuf_legacy_summary => 10;
+    #[cfg(feature = "testing")] sift_test_postings => 11;
+    #[cfg(feature = "testing")] sift_test_segment_parts => 12;
+    #[cfg(feature = "testing")] sift_test_attr_dump => 13;
+    #[cfg(feature = "testing")] sift_test_segment_formats => 14;
+    #[cfg(feature = "testing")] sift_test_bm25_upgrade_format => 15;
+    #[cfg(feature = "testing")] sift_test_blob_check => 16;
+    #[cfg(feature = "testing")] sift_test_term_blob => 17;
+    #[cfg(feature = "testing")] sift_test_blob_read => 18;
+    #[cfg(feature = "testing")] sift_test_posblk => 19;
+    #[cfg(feature = "testing")] sift_test_bridge_search => 20;
+    #[cfg(feature = "testing")] sift_test_read_stats => 21;
+    #[cfg(feature = "testing")] sift_test_wbuf_reads => 22;
+    #[cfg(feature = "testing")] sift_test_bm25_wbuf_seal => 23;
+}

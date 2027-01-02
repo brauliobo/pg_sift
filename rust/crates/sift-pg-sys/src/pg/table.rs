@@ -385,6 +385,161 @@ unsafe extern "C-unwind" {
     );
     pub fn defGetString(def: *mut super::DefElem) -> *mut core::ffi::c_char;
     pub fn ExecFetchSlotHeapTupleDatum(slot: *mut TupleTableSlot) -> Datum;
+    #[cfg(feature = "pg17")]
+    pub fn standard_ExecutorRun(
+        queryDesc: *mut super::QueryDesc,
+        direction: super::ScanDirection,
+        count: u64,
+        execute_once: bool,
+    );
+    #[cfg(not(feature = "pg17"))]
+    pub fn standard_ExecutorRun(queryDesc: *mut super::QueryDesc, direction: super::ScanDirection, count: u64);
+    pub fn standard_ProcessUtility(
+        pstmt: *mut super::PlannedStmt,
+        queryString: *const core::ffi::c_char,
+        readOnlyTree: bool,
+        context: super::ProcessUtilityContext,
+        params: super::ParamListInfo,
+        queryEnv: *mut super::QueryEnvironment,
+        dest: *mut super::DestReceiver,
+        qc: *mut super::QueryCompletion,
+    );
+}
+
+/// Fills a `LOCKTAG` for `LOCKTAG_OBJECT` (`DEFAULT_LOCKMETHOD = 1`, `LOCKTAG_OBJECT = 8`).
+#[inline(always)]
+pub const fn set_locktag_object(dbid: Oid, classid: Oid, objid: u32, objsubid: u16) -> super::LOCKTAG {
+    super::LOCKTAG {
+        locktag_field1: dbid,
+        locktag_field2: classid,
+        locktag_field3: objid,
+        locktag_field4: objsubid,
+        locktag_type: 8,
+        locktag_lockmethodid: 1,
+    }
+}
+
+use core::cell::UnsafeCell;
+
+struct HookSlot<T>(UnsafeCell<T>);
+// SAFETY: PostgreSQL backend hooks are installed once during `_PG_init` on the single backend thread.
+unsafe impl<T> Sync for HookSlot<T> {}
+
+type ExecRunBody = fn(&super::QueryDesc, &mut dyn FnMut());
+type PlannerBody = fn(
+    core::ptr::NonNull<super::Query>,
+    &mut dyn FnMut() -> Option<core::ptr::NonNull<super::PlannedStmt>>,
+) -> Option<core::ptr::NonNull<super::PlannedStmt>>;
+
+static EXEC_RUN_PREV: HookSlot<super::ExecutorRun_hook_type> = HookSlot(UnsafeCell::new(None));
+static EXEC_RUN_CB: HookSlot<Option<ExecRunBody>> = HookSlot(UnsafeCell::new(None));
+static PLANNER_PREV: HookSlot<super::planner_hook_type> = HookSlot(UnsafeCell::new(None));
+static PLANNER_CB: HookSlot<Option<PlannerBody>> = HookSlot(UnsafeCell::new(None));
+
+#[cfg(feature = "pg17")]
+unsafe extern "C-unwind" fn exec_run_tramp(
+    qd: *mut super::QueryDesc,
+    dir: super::ScanDirection,
+    count: u64,
+    execute_once: bool,
+) {
+    // SAFETY: installed by `install_executor_run_hook` on the backend main thread.
+    unsafe {
+        if let Some(cb) = *EXEC_RUN_CB.0.get() {
+            let prev = *EXEC_RUN_PREV.0.get();
+            let mut next = || match prev {
+                Some(f) => f(qd, dir, count, execute_once),
+                None => standard_ExecutorRun(qd, dir, count, execute_once),
+            };
+            cb(&*qd, &mut next);
+        }
+    }
+}
+
+#[cfg(not(feature = "pg17"))]
+unsafe extern "C-unwind" fn exec_run_tramp(qd: *mut super::QueryDesc, dir: super::ScanDirection, count: u64) {
+    // SAFETY: installed by `install_executor_run_hook` on the backend main thread.
+    unsafe {
+        if let Some(cb) = *EXEC_RUN_CB.0.get() {
+            let prev = *EXEC_RUN_PREV.0.get();
+            let mut next = || match prev {
+                Some(f) => f(qd, dir, count),
+                None => standard_ExecutorRun(qd, dir, count),
+            };
+            cb(&*qd, &mut next);
+        }
+    }
+}
+
+/// # Safety
+/// Must be called during `_PG_init` on the backend main thread.
+pub unsafe fn install_executor_run_hook(cb: ExecRunBody) {
+    // SAFETY: backend startup owns the PG hook chain.
+    unsafe {
+        *EXEC_RUN_CB.0.get() = Some(cb);
+        *EXEC_RUN_PREV.0.get() = super::ExecutorRun_hook;
+        super::ExecutorRun_hook = Some(exec_run_tramp);
+    }
+}
+
+#[cfg(not(feature = "pg19"))]
+unsafe extern "C-unwind" fn planner_tramp(
+    parse: *mut super::Query,
+    qs: *const core::ffi::c_char,
+    opts: c_int,
+    params: super::ParamListInfo,
+) -> *mut super::PlannedStmt {
+    // SAFETY: installed by `install_planner_hook` on the backend main thread.
+    unsafe {
+        let prev = *PLANNER_PREV.0.get();
+        let mut next = || {
+            core::ptr::NonNull::new(match prev {
+                Some(f) => f(parse, qs, opts, params),
+                None => super::standard_planner(parse, qs, opts, params),
+            })
+        };
+        match (*PLANNER_CB.0.get(), core::ptr::NonNull::new(parse)) {
+            (Some(cb), Some(p)) => cb(p, &mut next),
+            _ => next(),
+        }
+        .map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr)
+    }
+}
+
+#[cfg(feature = "pg19")]
+unsafe extern "C-unwind" fn planner_tramp(
+    parse: *mut super::Query,
+    qs: *const core::ffi::c_char,
+    opts: c_int,
+    params: super::ParamListInfo,
+    es: *mut super::ExplainState,
+) -> *mut super::PlannedStmt {
+    // SAFETY: installed by `install_planner_hook` on the backend main thread.
+    unsafe {
+        let prev = *PLANNER_PREV.0.get();
+        let mut next = || {
+            core::ptr::NonNull::new(match prev {
+                Some(f) => f(parse, qs, opts, params, es),
+                None => super::standard_planner(parse, qs, opts, params, es),
+            })
+        };
+        match (*PLANNER_CB.0.get(), core::ptr::NonNull::new(parse)) {
+            (Some(cb), Some(p)) => cb(p, &mut next),
+            _ => next(),
+        }
+        .map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr)
+    }
+}
+
+/// # Safety
+/// Must be called during `_PG_init` on the backend main thread.
+pub unsafe fn install_planner_hook(cb: PlannerBody) {
+    // SAFETY: backend startup owns the PG hook chain.
+    unsafe {
+        *PLANNER_CB.0.get() = Some(cb);
+        *PLANNER_PREV.0.get() = super::planner_hook;
+        super::planner_hook = Some(planner_tramp);
+    }
 }
 
 #[repr(C)]

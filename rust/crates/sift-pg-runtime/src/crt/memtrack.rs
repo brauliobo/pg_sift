@@ -423,6 +423,7 @@ pub unsafe extern "C" fn sift_mem_end(t: *mut CMemTracker) {
         sift_mem_release_os(freed);
     }
 }
+#[unsafe(no_mangle)]
 pub extern "C" fn sift_mem_trim_os() {
     sift_r3_host_malloc_trim();
     TRIM_ACCUM.with(|c| c.set(0));

@@ -52,6 +52,7 @@ pub unsafe extern "C" fn sift_dsm_try(name: *const c_char, size: usize, init: Si
 
 /// # Safety
 /// As [`sift_dsm_try`].
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dsm_join(name: *const c_char, size: usize, init: SiftDsmInitFn) -> *mut c_void {
     let join = || {
         // SAFETY: as the caller promises.

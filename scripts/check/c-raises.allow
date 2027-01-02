@@ -19,8 +19,6 @@ ScanKeyEntryInitialize
 SplitIdentifierString
 SysCacheGetAttr
 attribute_info
-bm25_pg_start_xact_cmd
-bm25_run_with_agg_force
 cm_rel_info
 construct_array
 contain_agg_clause
@@ -65,7 +63,6 @@ sift_ap_plan_methods
 sift_ap_planner_settings
 sift_ap_scan_settings
 sift_ap_store_settings
-sift_bm25_maint_init
 sift_cb_raise_ed
 sift_cd_pg_locate_gate
 sift_cd_pg_moved_gate
@@ -289,7 +286,6 @@ sift_pg_plan_read_pg_atomic_fetch_add_u32
 sift_pg_plan_read_pg_atomic_fetch_add_u32_3_9
 sift_pg_plan_read_pg_atomic_read_u64
 sift_pg_plan_read_plan_disabled
-sift_planner_init
 sift_preagg_test_reloptions
 sift_proj_test_reloptions
 sift_quarantine_main

@@ -53,7 +53,7 @@ pub extern "C" fn promote_locked(
 pub fn sift_mops_promote(ops: &HostMaintOps, index: &HostRel, wait: bool, limit: c_int) -> Result<c_int, SiftError> {
     sift_rs_mops_promote(ops, index, wait, limit)
 }
-#[pg_entry(relation = index)]
+#[pg_entry(export, relation = index)]
 pub fn sift_mops_make_room(ops: &HostMaintOps, index: &HostRel) -> Result<bool, SiftError> {
     sift_rs_mops_make_room(ops, index)
 }
@@ -61,11 +61,11 @@ pub fn sift_mops_make_room(ops: &HostMaintOps, index: &HostRel) -> Result<bool, 
 pub fn sift_mops_merge_step(ops: &HostMaintOps, index: &HostRel, wait: bool) -> Result<bool, SiftError> {
     sift_rs_mops_merge_step(ops, index, wait)
 }
-#[pg_entry(relation = index)]
+#[pg_entry(export, relation = index)]
 pub fn sift_mops_after_seal(ops: &HostMaintOps, index: &HostRel, allow_self_promote: bool) -> Result<(), SiftError> {
     sift_rs_mops_after_seal(ops, index, true, allow_self_promote)
 }
-#[pg_entry(relation = index)]
+#[pg_entry(export, relation = index)]
 pub fn sift_mops_self_promote(ops: &HostMaintOps, index: &HostRel) -> Result<(), SiftError> {
     sift_rs_mops_after_seal(ops, index, false, true)
 }

@@ -167,6 +167,7 @@ macro_rules! run_vacuum_op {
         $s
     }};
 }
+#[unsafe(no_mangle)]
 pub extern "C" fn sift_mops_bulkdelete(
     ops: *const c_void,
     info: Option<&mut IndexVacuumInfo>,
@@ -190,6 +191,7 @@ pub extern "C" fn sift_mops_bulkdelete(
 pub extern "C" fn sift_vacuum_rewrite_cap() -> u64 {
     sift_rs_vacuum_rewrite_cap(maintenance_reads::vacuum_rewrite_limit() as i64 as i32)
 }
+#[unsafe(no_mangle)]
 pub extern "C" fn sift_vacuum_rewrite_budget(aggressive: bool) -> u64 {
     sift_rs_vacuum_rewrite_budget(
         maintenance_reads::vacuum_rewrite_limit() as i64 as i32,
@@ -320,6 +322,7 @@ pub(crate) extern "C" fn sift_rs_maint_vaccleanup_cb(arg: Option<&mut CVacuumCle
         });
     }
 }
+#[unsafe(no_mangle)]
 pub extern "C" fn sift_mops_vacuumcleanup(
     ops: Option<&sift_abi::HostMaintOps>,
     info: Option<&mut IndexVacuumInfo>,

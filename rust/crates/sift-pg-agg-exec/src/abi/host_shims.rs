@@ -48,6 +48,7 @@ pub fn sift_agg_two_plan_methods_ptr() -> *const c_void {
     }
     &raw const sift_agg_two_plan_methods
 }
+#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_live_register() {
     use sift_pg_sys::pg::RegisterCustomScanMethods;
     unsafe extern "C" {

@@ -76,7 +76,7 @@ extern PGDLLIMPORT const CustomScanMethods sift_scan_plan_methods;
 extern PGDLLIMPORT const CustomScanMethods sift_count_plan_methods;
 extern Node *sift_create_scan_state(CustomScan *cscan);
 extern int64 sift_attr_datum(Oid type, Datum d);
-#define sift_bm25_call_quiet ((bool (*)(Oid fid, List *args, const Query *in)) sift_vtbl_bm25_host_pg[1])
+#define sift_bm25_call_quiet ((bool (*)(Oid fid, List *args, const Query *in)) sift_vtbl_bm25_host_pg[0])
 typedef struct ScoreRefs
 {
 	Index		relid;

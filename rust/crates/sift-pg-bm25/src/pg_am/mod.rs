@@ -2,12 +2,15 @@
 
 #![allow(clippy::too_many_arguments)]
 
+mod hooks_maint;
 pub(crate) mod requests_build;
 mod requests_build_types;
 mod requests_fb;
 mod requests_plan;
 mod requests_scan;
+mod requests_wbuf;
 pub(crate) mod text_host;
+pub use hooks_maint::bm25_sql_call;
 
 use crate::bm25::{sift_errctx_pop, sift_errctx_push};
 #[cfg(feature = "testing")]
@@ -153,6 +156,8 @@ pub(super) struct SiftOptionsHead {
     pub(super) fields: c_int,
     pub(super) analyzer: c_int,
     pub(super) positions: bool,
+    pub(super) dead_rewrite_pct: c_int,
+    pub(super) vacuum_truncate: bool,
 }
 
 unsafe extern "C" {
@@ -191,8 +196,9 @@ macro_rules! bm25_req_exports {
 pub(super) use bm25_req_exports;
 
 macro_rules! bm25_c_exports {
-    ($($name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty => $body:expr;)*) => {
+    ($($(#[$meta:meta])* $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty => $body:expr;)*) => {
         $(
+            $(#[$meta])*
             #[unsafe(no_mangle)]
             #[allow(unused_braces, unused_unsafe)]
             pub(crate) extern "C" fn $name($($arg: $ty),*) -> $ret {

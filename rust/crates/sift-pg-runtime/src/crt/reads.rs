@@ -55,6 +55,7 @@ pub extern "C" fn sift_scans_note(index: Option<&HostRel>, meta: Option<&SiftMet
         reads_add_oid(oid, SIFT_READ_SCANS, 1, k);
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_decoded_note(index: *mut HostRel, gen_id: u64, rows: u64) {
     let oid = unsafe { (*index).oid() };
     READS.with_data(|st| {

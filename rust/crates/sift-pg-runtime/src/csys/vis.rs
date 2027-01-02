@@ -72,6 +72,7 @@ fn keep_visible(rows: &mut RowMask, visible: &[u64]) -> c_int {
     rows.iter().map(|rows| rows.count_ones() as c_int).sum()
 }
 
+#[unsafe(no_mangle)]
 pub extern "C" fn sift_vis_scope(on: bool) {
     VM_MEMO.with_borrow_mut(|memo| (memo.on, memo.len) = (on, 0));
 }

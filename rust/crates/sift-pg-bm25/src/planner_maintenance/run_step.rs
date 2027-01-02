@@ -14,7 +14,7 @@ use sift_pg_base::abi::consts::{SIFT_FORMAT_MAJOR, SIFT_WRITE_SHARED};
 use sift_pg_base::pg::{LockMode, guard};
 use sift_pg_sys::pg;
 
-pub(super) type StepFn = unsafe extern "C" fn(*mut HostRel, *mut HostWriteTarget, *mut c_void);
+pub(crate) type StepFn = unsafe extern "C" fn(*mut HostRel, *mut HostWriteTarget, *mut c_void);
 
 unsafe extern "C" {
     fn bm25_pg_run_subxact(

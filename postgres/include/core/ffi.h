@@ -505,7 +505,7 @@ extern PGDLLIMPORT int64 sift_maint_wait_max_us;
 #define sift_maint_relocate_test ((bool (*)(Relation rel, uint64 recut)) sift_vtbl_runtime_host_pg_testing[5])
 #endif
 typedef struct SiftSegEntry SiftSegEntry;
-#define sift_maint_worker_failed ((void (*)(const char *kind, Oid indexoid, const char *name, MemoryContext cx)) sift_vtbl_bm25_host_pg[2])
+#define sift_maint_worker_failed ((void (*)(const char *kind, Oid indexoid, const char *name, MemoryContext cx)) sift_vtbl_bm25_host_pg[1])
 typedef enum SiftStepResult
 {
 	SIFT_STEP_IDLE,				/* nothing to do */

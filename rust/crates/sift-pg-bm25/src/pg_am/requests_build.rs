@@ -33,7 +33,7 @@ use sift_pg_sys::pg::{
 
 unsafe extern "C" {
     fn sift_dir_update(index: &mut HostRel, chg: &DirChangeArg);
-    fn sift_options_fields(opts: *const SiftOptionsHead) -> *const c_char;
+    pub(super) fn sift_options_fields(opts: *const SiftOptionsHead) -> *const c_char;
     fn sift_par_worker_begin(w: &mut ParWorkerC, toc: &shm_toc);
     fn sift_syscache_register(cacheid: c_int, cb: unsafe extern "C" fn(u64, c_int, u32), arg: Datum);
     #[cfg(feature = "testing")]

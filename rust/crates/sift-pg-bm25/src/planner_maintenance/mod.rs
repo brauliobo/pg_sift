@@ -29,7 +29,7 @@ pub mod hook_callbacks;
 pub mod hook_dispatch;
 mod host;
 pub mod maint;
-pub(crate) mod merge_ranges;
+pub mod merge_ranges;
 mod open_segment;
 pub mod pg_syms;
 pub mod plan;
@@ -37,7 +37,7 @@ pub mod plan_match;
 pub mod planner;
 pub mod planner_costs;
 mod promotion;
-mod run_step;
+pub(crate) mod run_step;
 pub mod seg_sql;
 #[cfg(feature = "testing")]
 pub mod seg_test;
@@ -52,11 +52,11 @@ pub mod wbuf_open;
 pub mod wbuf_stage;
 pub mod wread;
 pub mod write_buffer;
-use sift_abi::{HostCallInfo, SiftErrBuf, SiftStatus};
+use sift_abi::HostCallInfo;
 use sift_host::SiftError;
 
 /// Runs a function of SQL. `None` is null; a function that returns a set has put its rows before.
-fn sql_function(id: i32, call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
+pub(crate) fn sql_function(id: i32, call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
     match id {
         1 => wread::walk_calls(call),
         4 => seg_sql::segments(call),
@@ -91,21 +91,5 @@ fn test_function(id: i32, call: &HostCallInfo) -> Result<Option<u64>, SiftError>
         22 => segment_diagnostics::buffer_reads(call),
         23 => segment_diagnostics::seal_buffer(call),
         _ => Err(SiftError::invariant(format!("unknown function {id} of the text index"))),
-    }
-}
-
-pub extern "C" fn sift_rs_bm25_sql_entry(
-    id: i32,
-    call: &HostCallInfo,
-    out: &mut u64,
-    isnull: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let returned = sql_function(id, call)?;
-            (*out, *isnull) = (returned.unwrap_or(0), returned.is_none());
-            Ok(())
-        })
     }
 }

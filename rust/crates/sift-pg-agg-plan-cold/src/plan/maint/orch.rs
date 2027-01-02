@@ -55,6 +55,7 @@ impl Drop for ProgressGuard {
         sift_maint_host_progress_end(self.0);
     }
 }
+#[unsafe(no_mangle)]
 pub extern "C" fn sift_mops_register(ops: Option<&'static HostMaintOps>) {
     let Some(ops) = ops else {
         return;

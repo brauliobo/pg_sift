@@ -13,7 +13,7 @@ use crate::fielddl_api::sift_seg_index_nfields;
 use crate::host::{pg_mem_sample, unwrap_or_raise};
 use crate::index_access::build::ranges::{ranges_stitch_impl, ranges_worker_impl};
 use crate::index_access::shared_build::BuildShare;
-use crate::index_access::{in_context, pg_call, with_current};
+use crate::index_access::{in_context, with_current};
 use crate::runs::CSiftTermCut;
 use crate::runs::entry::sift_runs_write;
 use crate::runs::segs_api::{
@@ -346,20 +346,16 @@ fn merge_as_worker(shared: &BuildShare, index: &HostRel, seg: &DsmSegment) -> Re
 }
 
 /// The body of a parallel worker that merges ranges of terms.
-///
-/// # Safety
-/// Called by PostgreSQL with the shared memory of `ParallelMerge`.
-pub(crate) unsafe extern "C" fn sift_rs_bm25_merge_worker(seg: *mut DsmSegment, toc: *mut c_void) {
-    pg_call(None, || {
-        let mut worker = [0usize; 16];
-        let worker = worker.as_mut_ptr().cast::<c_void>();
-        let begun = host::worker_begin(worker, toc, seg.cast())?;
-        // SAFETY: PostgreSQL gives the worker its segment, which holds the state that the leader set up.
-        unsafe {
-            merge_as_worker(BuildShare::joined(begun.shared.cast::<BuildShare>().as_ref())?, &*begun.index, &*seg)
-        }?;
-        // SAFETY: the worker has begun above.
-        crate::pg_guard! { sift_par_worker_end(worker.cast()) }?;
-        Ok(())
-    });
+pub fn merge_worker_entry(seg: &sift_pg_sys::pg::dsm_segment, toc: &sift_pg_sys::pg::shm_toc) -> Result<(), SiftError> {
+    let mut worker = [0usize; 16];
+    let worker = worker.as_mut_ptr().cast::<c_void>();
+    let seg_ptr = ptr::from_ref(seg).cast_mut().cast::<DsmSegment>();
+    let begun = host::worker_begin(worker, ptr::from_ref(toc).cast_mut().cast(), seg_ptr.cast())?;
+    // SAFETY: PostgreSQL gives the worker its segment, which holds the state that the leader set up.
+    unsafe {
+        merge_as_worker(BuildShare::joined(begun.shared.cast::<BuildShare>().as_ref())?, &*begun.index, &*seg_ptr)
+    }?;
+    // SAFETY: the worker has begun above.
+    crate::pg_guard! { sift_par_worker_end(worker.cast()) }?;
+    Ok(())
 }

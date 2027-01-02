@@ -192,7 +192,7 @@
 	  "combined boost of a query term", "ERROR 54000", "-", 1) \
 	X(regex_bytes, "SIFT_MAX_REGEX_BYTES", "bm25/query/query.h", SIFT_MAX_REGEX_BYTES, "bytes", \
 	  "a regular expression of a query", "ERROR 54000", "-", 1) \
-	X(any_list_rows, "-", "postgres/am/text/wbuf.c", 100000, "rows", \
+	X(any_list_rows, "-", "rust/crates/sift-pg-bm25/src/pg_am/requests_wbuf.rs", 100000, "rows", \
 	  "rows a query list (= ANY(array)) may match in one scan", "normal plan", "-", 1) \
 	X(maint_backoff_ms, "-", "postgres/plan/maint/shmem.c", 3600000, "ms", \
 	  "longest wait before a failing background maintenance retries", "retried once an hour", "-", 1) \

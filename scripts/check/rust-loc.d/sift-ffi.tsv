@@ -1,4 +1,4 @@
-9949
+9991
 +19	bug fix: a panic in a callback that yields rows fails the query
 +55	bug fix: a panic of a pool worker stops the job and becomes an error
 +14	bug fix: a panic of a pool worker stops the job and becomes an error
@@ -24,3 +24,4 @@
 +188	postgres: am/table: port and delete page.c into Rust
 +2	runtime: maint,root: eliminate 20 ptr-arith sites and lift 15 unsafe fns to safe
 +442	postgres: scope: port am/scope/memo.c to Rust and delete memo.c
++42	postgres: am/text: port wbuf.c to Rust pg_am and delete C file

@@ -236,6 +236,7 @@ pub fn sift_maint_in_kind_backoff(m: &CMetaPageHead, p0: bool) -> bool {
 pub extern "C" fn in_backoff(meta: Option<&CMetaPageHead>) -> bool {
     meta.is_some_and(|meta| sift_maint_in_kind_backoff(meta, false))
 }
+#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_f1_has_sealed(index: Option<&sift_abi::HostRel>) -> bool {
     let Some(index) = index else { return false };
     let mut has = false;
@@ -327,6 +328,7 @@ pub extern "C" fn sift_maint_register_worker(index: Option<&sift_abi::HostRel>, 
     });
     ok
 }
+#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_stay_begin(indexoid: u32, kind: u32) -> bool {
     let mut ok = false;
     pg_call(|| {
@@ -335,6 +337,7 @@ pub extern "C" fn sift_maint_stay_begin(indexoid: u32, kind: u32) -> bool {
     });
     ok
 }
+#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_schedule_f1_retry(index: Option<&HostRel>, not_before: i64) {
     if let Some(index) = index {
         schedule_f1_retry(index, not_before);
@@ -420,6 +423,7 @@ pub unsafe extern "C" fn sift_maint_request_worker(index: *mut sift_abi::HostRel
 pub fn sift_maint_busy(max_active: c_int) -> bool {
     max_active > 0 && sift_pacer_running_backends(my_db_id()) > max_active
 }
+#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_worker_connect(
     main_arg: usize,
     errctx: Option<&mut core::mem::MaybeUninit<sift_pg_sys::pg::ErrorContextCallback>>,

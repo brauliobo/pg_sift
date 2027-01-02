@@ -62,9 +62,6 @@
 #include "col/ffi.h"
 #include "postgres/callbacks/rt.h"
 PG_MODULE_MAGIC_EXT(.name = "pg_sift", .version = SIFT_BUILD_ID);
-PG_FUNCTION_INFO_V1(sift_segments);
-PG_FUNCTION_INFO_V1(sift_segment_postings);
-PG_FUNCTION_INFO_V1(sift_index_info);
 PG_FUNCTION_INFO_V1(sift_worker_state);
 PG_FUNCTION_INFO_V1(sift_worker_history);
 PG_FUNCTION_INFO_V1(sift_col_handler);
@@ -633,4 +630,43 @@ void sift_test_hold(int64 key) {
 SiftStatus sift_test_hold_try(int64 key, SiftErrBuf *err) {
 	CORE_TRY(err, sift_test_hold(key));
 }
+void sift_test_bm25_spool_wait(void) {
+	if (!IsInParallelMode() && !IsParallelWorker())
+		SIFT_SPILL_GATE(SIFT_TEST_PHASE_BM25_MERGE_SPILL);
+}
 #endif
+int64 bm25_pg_merge_bound(int64 fanin, int64 readers) {
+	SiftPhaseInputs inp = sift_phase_inputs();
+	inp.fanin = sift_bound_value((int) fanin);
+	inp.feasible_readers = sift_bound_value((int) readers);
+	return (int64) sift_resource_bound(sift_resource_id(bm25_merge_step_select, inputs_segments, segments), &inp).value;
+}
+void bm25_pg_visit_merge_phase(bool claim) {
+	sift_phase_visit(claim ? sift_resource_id(bm25_merge_choose, claim_all_visits, count) : sift_resource_id(bm25_merge_choose, merge_locked_visits, count));
+}
+int64 bm25_pg_merge_input_limit(void) {
+	return (int64) sift_phase_inputs().lim_bm25_merge_inputs.value;
+}
+static void run_step_tramp(void *arg) {
+	void **step = arg;
+	SIFT_TEST_GATE(sift_test_step_gate && MyBackendType == B_BG_WORKER, 17);
+	((StepFn) step[2]) (step[0], step[1], step[3]);
+}
+BM25_TRY(bm25_pg_run_subxact, (Relation index, SiftWriteTarget *writer, void *callback, void *arg, void **result, SiftErrBuf *err)) {
+	void *step[] = {index, writer, callback, arg};
+	*result = sift_run_in_subxact(run_step_tramp, step, NULL, NULL, SIFT_SUBXACT_CATCH_CANCEL);
+} BM25_END
+BM25_TRY(bm25_pg_warn_failure, (const char *kind, const char *name, Relation index, ErrorData *error, bool damaged, SiftErrBuf *err)) {
+	if (damaged)
+		ereport(WARNING, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("%s index \"%s\" is quarantined; maintenance stopped", kind, name), index ? errhint("Queries and maintenance run without it. Rebuild online: REINDEX INDEX CONCURRENTLY %s;", sift_index_ident(index)) : 0));
+	else
+		ereport(WARNING, (errcode(error->sqlerrcode), errmsg("%s index \"%s\": maintenance failed: %s", kind, name, error->message), errdetail("It is retried later, after a growing delay."), index ? errhint("Inspect SELECT * FROM sift.health(%s); or retry with SELECT sift.merge(%s);", quote_literal_cstr(sift_index_ident(index)), quote_literal_cstr(sift_index_ident(index))) : 0));
+} BM25_END
+BM25_TRY(bm25_pg_warn_exhausted, (Relation index, uint64 bytes, int64 count, int64 total, SiftErrBuf *err)) {
+	ereport(
+		WARNING,
+		(errmsg("sift index \"%s\" merge exhausted: %d/%d segments irreducible under the merge size cap (%llu B)",
+				RelationGetRelationName(index), (int) count, (int) total, (unsigned long long) bytes),
+		 errdetail("Remaining directory entries exceed the merge pressure threshold, but no pair fits within the merge size cap."),
+		 errhint("Run VACUUM to reclaim dead documents, raise temp_file_limit if set, or REINDEX the index.")));
+} BM25_END

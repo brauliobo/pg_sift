@@ -351,6 +351,7 @@ pub(crate) fn lane_link_rs(index: &sift_abi::HostRel, at: LaneGrow, fill: LaneFi
     }
 }
 /* ---- Direct C-ABI exports (via `pg_result`) ---- */
+#[unsafe(no_mangle)]
 pub extern "C" fn sift_lane_read_locked(index: &sift_abi::HostRel, blk: u32, mode: c_int) -> i32 {
     crate::common::rel_result_out(Some(index), INVALID_BUFFER, |out| {
         *out = lane_read_locked(index, blk, mode)?.into_buffer();
