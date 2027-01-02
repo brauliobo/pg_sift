@@ -12,7 +12,7 @@ use sift_granule::granule_algo::{
 
 use super::*;
 use crate::c::CAbiHost;
-use crate::f2::storage::common::{maxalign, maxalign_u64, range_within, raw_slice};
+use crate::f2::storage::common::{maxalign, maxalign_u64, range_within, raw_slice, raw_slice_mut};
 
 const LAYOUT_SCRATCH_SHRINK_LEN: usize = 65_536;
 
@@ -408,9 +408,11 @@ pub fn dict_views<'a>(d: &CGranuleDict, cx: &'a sift_abi::HostMemCtx) -> Result<
     unsafe {
         let sv = sift_pg_base::pg::mem::palloc_aligned_in_checked(cx.as_ptr(), bytes, SIFT_VEC_ALIGN, false)?
             .cast::<SiftStrView>();
+        let sv_sl = raw_slice_mut(sv.cast::<core::mem::MaybeUninit<SiftStrView>>(), d.n as usize);
         let offsets = opt_slice(d.off, d.n as usize + 1);
-        for (i, pair) in offsets.windows(2).enumerate() {
-            sv.add(i).write(vstr_make(opt_slice(d.bytes.add(pair[0] as usize).cast(), (pair[1] - pair[0]) as usize)));
+        let dbytes = opt_slice(d.bytes.cast::<u8>(), offsets[d.n as usize] as usize);
+        for (slot, pair) in sv_sl.iter_mut().zip(offsets.windows(2)) {
+            slot.write(vstr_make(&dbytes[pair[0] as usize..pair[1] as usize]));
         }
         Ok(opt_slice_mut(sv, d.n as usize))
     }

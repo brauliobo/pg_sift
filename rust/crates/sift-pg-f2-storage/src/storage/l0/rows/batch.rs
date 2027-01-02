@@ -34,7 +34,9 @@ fn granule_batch(rows: &Rows, lent: &LentRows<'_>, span: Range<usize>) -> Result
         let room = rows_granule_len_impl(&*(&raw const **lent).cast(), span.start as i32)?;
         let end = span.end.min(span.start + room as usize);
         let first = |group: u16| match usize::from(group).checked_sub(1) {
-            Some(group) => *lent.cols[group].eoff.add(span.start) as i32,
+            Some(group) => {
+                sift_pg_base::guard::some_slice(lent.cols[group].eoff, span.start + 1).unwrap()[span.start] as i32
+            }
             None => span.start as i32,
         };
         let cols: Vec<_> = lent.cols.iter().map(|col| sift_colin_slice(col, first(col.group1))).collect();

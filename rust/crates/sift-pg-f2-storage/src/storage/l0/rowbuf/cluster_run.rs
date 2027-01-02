@@ -194,10 +194,11 @@ fn granule_key_range_impl(spec: &CSiftPartSpec, v: &CGranuleView, out: &mut CGra
         sift_rs_granule_tids_head(v, &mut tids[..n])?;
         let mut ints: [Vec<i64>; SIFT_KEY_ORDER_MAX] = Default::default();
         let mut nulls: [Vec<bool>; SIFT_KEY_ORDER_MAX] = Default::default();
+        let sort_cols = crate::storage::l0::spec_sort_cols(spec);
         for k in 0..nint {
             let mut iv = vec![0i64; n.max(1)];
             let mut nv = vec![false; n.max(1)];
-            let col = i32::from(*spec.sort_cols.add(k));
+            let col = i32::from(sort_cols[k]);
             (|| sift_rs_granule_ints(&*v, col, &mut iv, &mut nv))()?;
             ints[k] = iv;
             nulls[k] = nv;
@@ -205,7 +206,7 @@ fn granule_key_range_impl(spec: &CSiftPartSpec, v: &CGranuleView, out: &mut CGra
         let mut cells = vec![CSiftCell::default(); (spec.ncols as usize).max(1)];
         for r in 0..n {
             for k in 0..nint {
-                let col = (*spec.sort_cols.add(k)) as usize;
+                let col = usize::from(sort_cols[k]);
                 cells[col] = CSiftCell { isnull: nulls[k][r], i: ints[k][r], ..CSiftCell::default() };
             }
             let key = pack_row_key(spec, &cells, Some(tids[r]))?;

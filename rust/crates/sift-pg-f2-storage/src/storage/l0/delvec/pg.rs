@@ -12,7 +12,7 @@ use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::build::du::{
     DeleteMetadata, WriteDeletes, alloc_small_cx, maint_step_can_write_est, mf_find_entry_inner, reset_mcxt,
 };
-use crate::f2::storage::common::{corrupt_err, scope_alloc};
+use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::granule::part::part_ngranules;
 use crate::f2::storage::l0::delvec::dv::DvWalk;
 use crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_stamp;
@@ -327,12 +327,12 @@ fn dv_fold_prepare<'a>(
             let part = sift_r3_part_open_desc(rel, &*ptr::from_ref(d).cast(), part_id as u32)?.into_raw();
             let dir = { WriteDeletes::granule_directory(rel, part.cast()) }?;
             let ngranules = part_ngranules(&*part);
-            let grows =
-                scope_alloc((ngranules.max(1) as usize) * size_of::<u16>(), false)?.leak().as_mut_ptr().cast::<u16>();
-            for i in 0..ngranules as usize {
-                *grows.add(i) = (*dir.add(i)).nrows;
+            let dir_sl = crate::f2::storage::common::raw_slice(dir, ngranules as usize);
+            let mut grows = crate::storage::granule::ScopeSlice::<u16>::zeroed(ngranules.max(1) as usize)?;
+            for (dst, gd) in grows[..ngranules as usize].iter_mut().zip(dir_sl) {
+                *dst = gd.nrows;
             }
-            let grows = sift_pg_base::guard::opt_slice(grows, ngranules as usize);
+            let grows = &grows.leak()[..ngranules as usize];
             let mut w = DvWalk::begin(rel, &*ptr::from_ref(d).cast(), grows)?;
             let hz = dv_horizon_open()?;
             let dv_gen = new_gen_inner(rel, 1)?;

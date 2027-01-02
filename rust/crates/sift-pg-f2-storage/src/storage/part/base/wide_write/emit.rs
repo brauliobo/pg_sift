@@ -90,7 +90,8 @@ pub(crate) fn wide_write_impl(
                     }
                     &gbuf[..dlen as usize]
                 } else {
-                    sift_pg_base::guard::opt_slice(gran_sec.data.cast::<u8>().add(doff as usize), dlen as usize)
+                    &sift_pg_base::guard::opt_slice(gran_sec.data.cast::<u8>(), doff as usize + dlen as usize)
+                        [doff as usize..]
                 };
                 let nchunks = u16::from_ne_bytes([rec[6], rec[7]]) as u32;
                 let hdr_len = 16 + nchunks * 16;

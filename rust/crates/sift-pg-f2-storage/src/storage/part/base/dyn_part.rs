@@ -125,7 +125,7 @@ pub(crate) fn dyn_part_build_sec_impl(
                     old.switch(|| sift_r3_pf_call_fill_try(&gran_sec, off, &mut record[..len as usize]))?;
                     &record[..len as usize]
                 } else {
-                    opt_slice(gran_sec.data.add(off as usize), len as usize)
+                    &opt_slice(gran_sec.data, off as usize + len as usize)[off as usize..]
                 };
                 pg_mcxt_reset(row_cx);
                 let cx = McxtRef::from_raw(row_cx);

@@ -119,7 +119,7 @@ fn inline_varlena<'a>(datum: Datum) -> Option<&'a [u8]> {
             packed if packed & 2 != 0 => return None,
             _ => (4, (p.cast::<u32>().read_unaligned() >> 2) as usize),
         };
-        Some(opt_slice(p.add(header), len - header))
+        Some(&opt_slice(p, len)[header..])
     }
 }
 

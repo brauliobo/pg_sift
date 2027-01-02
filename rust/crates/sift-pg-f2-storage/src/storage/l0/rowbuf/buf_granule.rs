@@ -358,13 +358,13 @@ impl CRowBuf {
             }
             let ncomp = (spec_int_keys(spec) as usize).min(SIFT_BOUND_COMPS);
             let sort_cols = &crate::storage::l0::spec_sort_cols(spec)[..ncomp];
-            let mut null_ptrs = [ptr::null::<bool>(); SIFT_BOUND_COMPS];
-            let mut int_ptrs = [ptr::null::<i64>(); SIFT_BOUND_COMPS];
+            let mut null_sl: [&[bool]; SIFT_BOUND_COMPS] = [&[]; SIFT_BOUND_COMPS];
+            let mut int_sl: [&[i64]; SIFT_BOUND_COMPS] = [&[]; SIFT_BOUND_COMPS];
             for (k, &col) in sort_cols.iter().enumerate() {
                 let c = usize::from(col);
-                null_ptrs[k] = self.entry_at(NonNull::new(self.0.isnull), c).unwrap_or(ptr::null_mut());
-                int_ptrs[k] = self.entry_at(NonNull::new(self.0.i), c).unwrap_or(ptr::null_mut());
-                assert!(!null_ptrs[k].is_null() && !int_ptrs[k].is_null(), "sift: missing sort column {c}");
+                null_sl[k] = self.col_room(self.0.isnull, c);
+                int_sl[k] = self.col_room(self.0.i, c);
+                assert!(!null_sl[k].is_empty() && !int_sl[k].is_empty(), "sift: missing sort column {c}");
             }
             let push_tid = ncomp >= spec.nsort as usize;
             let mut bound: sift_pg_core::sys::root::range::SiftBound = FromZeros::new_zeroed();
@@ -374,10 +374,10 @@ impl CRowBuf {
                 let mut pushed = true;
                 for k in 0..ncomp {
                     let flags = u32::from(spec.sort_flags[k]);
-                    pushed = if *null_ptrs[k].add(at) {
+                    pushed = if null_sl[k][at] {
                         sift_pg_core::sys::root::range::sift_bound_push_key_null(&mut bound, flags)
                     } else {
-                        sift_pg_core::sys::root::range::sift_bound_push_key_i64(&mut bound, *int_ptrs[k].add(at), flags)
+                        sift_pg_core::sys::root::range::sift_bound_push_key_i64(&mut bound, int_sl[k][at], flags)
                     };
                     if !pushed {
                         break;

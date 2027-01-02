@@ -166,7 +166,7 @@ pub(super) fn subgran_prune_rows(
             let spec = &(&*f).spec;
             let nsort = spec.nsort.max(0) as usize;
             for k in 0..nsort {
-                let kcol = c_int::from(*spec.sort_cols.add(k));
+                let kcol = c_int::from(crate::storage::l0::spec_sort_cols(spec)[k]);
                 if pr.has_exc(g, kcol, true) || pr.has_exc(g, kcol, false) {
                     use_key = false;
                     break;

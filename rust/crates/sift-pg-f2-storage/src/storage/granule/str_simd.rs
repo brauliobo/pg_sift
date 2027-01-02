@@ -253,6 +253,7 @@ fn fsst_live(
         let mut out = ScopeSlice::<u8>::zeroed(cap as usize)?;
         dense.fill(0);
         let (mut at, mut next) = (0u64, 0u32);
+        let f_offs = sift_pg_base::guard::some_slice(f.off, nn as usize + 1).unwrap_or(&[]);
         let res: Result<(), SiftError> = (|| {
             for (w, mut bits) in live.iter().copied().enumerate() {
                 while bits != 0 {
@@ -263,9 +264,9 @@ fn fsst_live(
                     let ok = sift_fsst_decode_strs(
                         f.t.cast(),
                         f.coded,
-                        f.off.add(k as usize),
+                        f_offs[k as usize..].as_ptr(),
                         1,
-                        out.as_mut_ptr().add(at as usize),
+                        out[at as usize..].as_mut_ptr(),
                         cap - at,
                         decoded.as_mut_ptr(),
                     );

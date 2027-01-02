@@ -527,7 +527,10 @@ pub unsafe extern "C" fn sift_f2_key_plan(
             if col_idx < 0 || (col_idx == 0 && kr.n_in_vals > 0) {
                 continue;
             }
-            let cdef = (cols.cast::<CColDef>().add(p.col as usize)).cast();
+            let cdef = ptr::from_ref(
+                &sift_pg_base::guard::some_slice(cols.cast::<CColDef>(), p.col as usize + 1).unwrap()[p.col as usize],
+            )
+            .cast();
             if (crate::host::bindings().agg.sift_f2_undecided)(cdef, ptr::from_ref(p).cast()) {
                 continue;
             }
@@ -548,10 +551,9 @@ pub unsafe extern "C" fn sift_f2_key_plan(
             }
             kp.push(CKeyPred { col: col_idx as u8, op, nan, _pad: 0, nvals: p.nvals, vals: start as *const CKeyVal });
         }
-        let vals_base = vals.as_ptr();
         for item in &mut kp {
             let off = item.vals as usize;
-            item.vals = vals_base.add(off);
+            item.vals = vals[off..].as_ptr();
         }
         let in_vals = if kr.n_in_vals > 0 {
             sift_pg_base::guard::opt_slice(kr.extra.in_vals, kr.n_in_vals as usize)

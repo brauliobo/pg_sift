@@ -268,8 +268,10 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
                         pay[o + 7],
                     ]);
                     if (i as u32) < dc.nwords64 {
-                        let yes = *dc.bits.add(i);
-                        let maybe = if dc.maybe_bits.is_null() { 0 } else { *dc.maybe_bits.add(i) };
+                        let bits = sift_pg_base::guard::some_slice(dc.bits, dc.nwords64 as usize).unwrap_or(&[]);
+                        let mbits = sift_pg_base::guard::some_slice(dc.maybe_bits, dc.nwords64 as usize).unwrap_or(&[]);
+                        let yes = bits[i];
+                        let maybe = mbits.get(i).copied().unwrap_or(0);
                         any |= w & (yes | maybe);
                         rest |= w & !yes;
                     } else {

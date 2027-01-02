@@ -259,7 +259,7 @@ fn decoded<R>(
         let column = index.column(at).ok_or_else(short)?;
         // SAFETY: the cell holds a value of this column. The new value lives in the memory.
         values.push(guard(|| unsafe {
-            let (def, cell) = (schema.cols_ptr().add(usize::from(leaf)).cast(), (&raw const cell).cast());
+            let (def, cell) = (core::ptr::from_ref(&schema.cols()[usize::from(leaf)]).cast(), (&raw const cell).cast());
             let (len, by_value) = (column.len, column.by_value);
             (crate::host::bindings().root.sift_col_values_datum)(
                 def,

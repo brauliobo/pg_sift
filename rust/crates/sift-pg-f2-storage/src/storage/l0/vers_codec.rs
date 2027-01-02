@@ -87,7 +87,7 @@ pub unsafe extern "C" fn sift_vers_v2_encode(
         let pal_bytes = (palette_n as usize) * core::mem::size_of::<SiftRowVer>();
         sift_pg_base::guard::copy_opt(
             palette.as_ptr().cast::<u8>(),
-            buf.as_mut_ptr().add(core::mem::size_of::<SiftVersV2Hdr>()),
+            buf[core::mem::size_of::<SiftVersV2Hdr>()..].as_mut_ptr(),
             pal_bytes,
         );
         let packed = &mut buf[indices_off as usize..];
@@ -165,7 +165,7 @@ pub unsafe extern "C" fn sift_vers_v2_validate(sec: *const c_void, len: u64, exp
         }
         let idx_off = vers_v2_indices_off(h.palette_n) as usize;
         let idx_len = vers_v2_idx_bytes(u64::from(h.total_rows), h.bit_width) as usize;
-        sift_pg_base::guard::opt_slice(sec.cast::<u8>().add(idx_off), idx_len)
+        &sift_pg_base::guard::opt_slice(sec.cast::<u8>(), idx_off + idx_len)[idx_off..]
     };
     match h.bit_width {
         1 | 2 | 4 => {

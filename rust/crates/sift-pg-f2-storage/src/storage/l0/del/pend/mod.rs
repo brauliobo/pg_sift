@@ -165,6 +165,7 @@ pub fn sift_r3_pdel_idx_build(tids: &[u64]) -> Result<PendingIndex, SiftError> {
         let slots = (tids.len() * 2).max(16).next_power_of_two();
         let mut table = alloc_huge(slots * 8, true)?;
         let htab = table.as_mut_ptr().cast::<u64>();
+        let htab_sl = crate::f2::storage::common::raw_slice_mut(htab, slots);
         let mask = (slots - 1) as u32;
         let mut tid_min = u64::MAX;
         let (mut tid_max, mut blk_bloom) = (0u64, 0u64);
@@ -173,10 +174,10 @@ pub fn sift_r3_pdel_idx_build(tids: &[u64]) -> Result<PendingIndex, SiftError> {
             tid_min = tid_min.min(tid);
             tid_max = tid_max.max(tid);
             blk_bloom |= tid_block_bit(tid);
-            while *htab.add(slot as usize) != 0 && *htab.add(slot as usize) != tid {
+            while htab_sl[slot as usize] != 0 && htab_sl[slot as usize] != tid {
                 slot = (slot + 1) & mask;
             }
-            *htab.add(slot as usize) = tid;
+            htab_sl[slot as usize] = tid;
         }
         let header = crate::storage::granule::ScopeSlice::filled(
             1,
