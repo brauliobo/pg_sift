@@ -27,21 +27,6 @@ struct SiftPlanWork {
     legs: u64,
 }
 
-#[repr(C)]
-struct SiftCatalogPrefix {
-    _pad0: u32,
-    col_am: u32,
-    proj_am: u32,
-    preagg_am: u32,
-    scope_am: u32,
-    tbl_am: u32,
-    match_op: u32,
-    match_func: u32,
-    match_idx_func: u32,
-    score_func: u32,
-    max_score_func: u32,
-}
-
 unsafe extern "C" {
     static sift_enable_agg: bool;
     static sift_agg_force: bool;
@@ -83,7 +68,7 @@ fn limit_val(idx: usize, default: i64) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub static mut sift_ap_plan_gen: u64 = 0;
+pub static sift_ap_plan_gen: AtomicU64 = AtomicU64::new(0);
 static SIFT_AP_PLAN_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[unsafe(no_mangle)]
@@ -92,41 +77,35 @@ pub extern "C" fn sift_ap_plan_cache_begin() {
     if g == 0 {
         g = SIFT_AP_PLAN_SEQ.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
     }
-    unsafe { sift_ap_plan_gen = g };
+    sift_ap_plan_gen.store(g, Ordering::Relaxed);
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_ap_plan_cache_end() {
-    unsafe { sift_ap_plan_gen = 0 };
+    sift_ap_plan_gen.store(0, Ordering::Relaxed);
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_ap_set_without_agg(value: bool) {
-    unsafe {
-        sift_planning_without_sift_agg = value;
-        if sift_ap_plan_gen != 0 {
-            sift_ap_plan_cache_begin();
-        }
+    unsafe { sift_planning_without_sift_agg = value };
+    if sift_ap_plan_gen.load(Ordering::Relaxed) != 0 {
+        sift_ap_plan_cache_begin();
     }
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_ap_set_explain_refusals(value: bool) {
-    unsafe {
-        sift_explain_refusals = value;
-        if sift_ap_plan_gen != 0 {
-            sift_ap_plan_cache_begin();
-        }
+    unsafe { sift_explain_refusals = value };
+    if sift_ap_plan_gen.load(Ordering::Relaxed) != 0 {
+        sift_ap_plan_cache_begin();
     }
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_ap_set_hashjoin(value: bool) {
-    unsafe {
-        pg::enable_hashjoin = value;
-        if sift_ap_plan_gen != 0 {
-            sift_ap_plan_cache_begin();
-        }
+    unsafe { pg::enable_hashjoin = value };
+    if sift_ap_plan_gen.load(Ordering::Relaxed) != 0 {
+        sift_ap_plan_cache_begin();
     }
 }
 
@@ -151,7 +130,7 @@ pub extern "C" fn sift_ap_count_legs() {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ap_planner_settings(out: *mut ApPlannerSettings) {
+pub extern "C" fn sift_ap_planner_settings(out: &mut ApPlannerSettings) {
     let bit = |b: bool, shift: u32| u64::from(b) << shift;
     unsafe {
         let flags = bit(sift_enable_agg, 0)
@@ -195,39 +174,35 @@ pub unsafe extern "C" fn sift_ap_planner_settings(out: *mut ApPlannerSettings) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ap_expression_limits(out: *mut ApExpressionLimits) {
-    unsafe {
-        *out = ApExpressionLimits {
-            case_conds: limit_val(122, 4),
-            arith_tokens: limit_val(123, 32),
-            arith_stack: limit_val(124, 8),
-            topk_items: limit_val(125, 12),
-            topk_k: limit_val(127, 65_536),
-            lock_k: limit_val(128, 4_096),
-            union_arms: limit_val(185, 64),
-            union_distinct: limit_val(186, 512),
-        };
-    }
+pub extern "C" fn sift_ap_expression_limits(out: &mut ApExpressionLimits) {
+    *out = ApExpressionLimits {
+        case_conds: limit_val(122, 4),
+        arith_tokens: limit_val(123, 32),
+        arith_stack: limit_val(124, 8),
+        topk_items: limit_val(125, 12),
+        topk_k: limit_val(127, 65_536),
+        lock_k: limit_val(128, 4_096),
+        union_arms: limit_val(185, 64),
+        union_distinct: limit_val(186, 512),
+    };
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ap_plan_limits(out: *mut ApPlanLimits) {
-    unsafe {
-        *out = ApPlanLimits {
-            cte_steps: limit_val(178, 4_096),
-            derived: limit_val(117, 64),
-            in_elems: limit_val(179, 4_096),
-            memo_entries: limit_val(0, 256),
-            scope_members: limit_val(174, 1_073_741_799),
-            first_oid: FIRST_NORMAL_OID,
-            join_vars: u64::from(INNER_VAR) | (u64::from(OUTER_VAR) << 32),
-            index_vars: u64::from(INDEX_VAR) | (u64::from(FIRST_LOW_INVALID_ATTNO) << 32),
-        };
-    }
+pub extern "C" fn sift_ap_plan_limits(out: &mut ApPlanLimits) {
+    *out = ApPlanLimits {
+        cte_steps: limit_val(178, 4_096),
+        derived: limit_val(117, 64),
+        in_elems: limit_val(179, 4_096),
+        memo_entries: limit_val(0, 256),
+        scope_members: limit_val(174, 1_073_741_799),
+        first_oid: FIRST_NORMAL_OID,
+        join_vars: u64::from(INNER_VAR) | (u64::from(OUTER_VAR) << 32),
+        index_vars: u64::from(INDEX_VAR) | (u64::from(FIRST_LOW_INVALID_ATTNO) << 32),
+    };
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ap_planner_constants(out: *mut ApPlannerConstants) {
+pub extern "C" fn sift_ap_planner_constants(out: &mut ApPlannerConstants) {
     unsafe {
         let is_utf8 = u64::from(pg::GetDatabaseEncoding() == PG_UTF8);
         let max_len = pg::pg_database_encoding_max_length() as u64;
@@ -247,7 +222,7 @@ pub unsafe extern "C" fn sift_ap_planner_constants(out: *mut ApPlannerConstants)
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ap_plan_methods(out: *mut ApPlanMethods) {
+pub extern "C" fn sift_ap_plan_methods(out: &mut ApPlanMethods) {
     unsafe {
         *out = ApPlanMethods {
             group: (&raw const sift_agg_group_path_methods).cast_mut(),
@@ -259,7 +234,7 @@ pub unsafe extern "C" fn sift_ap_plan_methods(out: *mut ApPlanMethods) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ap_path_settings(out: *mut ApPathSettings) {
+pub extern "C" fn sift_ap_path_settings(out: &mut ApPathSettings) {
     unsafe {
         let flags = u64::from(pg::enable_sort)
             | (u64::from(pg::enable_mergejoin) << 1)
@@ -284,9 +259,10 @@ pub unsafe extern "C" fn sift_ap_path_settings(out: *mut ApPathSettings) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ap_store_settings(out: *mut ApStoreSettings) {
+pub extern "C" fn sift_ap_store_settings(out: &mut ApStoreSettings) {
     unsafe {
-        let cat = &*crate::plan_path_pg::hybrid::scope_cat::sift_catalog_ptr().cast::<SiftCatalogPrefix>();
+        let cat = &*crate::plan_path_pg::hybrid::scope_cat::sift_catalog_ptr()
+            .cast::<sift_pg_base::abi::sift_types::CSiftCatalog>();
         *out = ApStoreSettings {
             block_limits: SIFT_BLK_PAGES | (limit_val(116, 3) << 16) | (limit_val(100, 65_536) << 32),
             slot_sizes: 64u64 | (32u64 << 16) | (32u64 << 32) | (SIFT_RADIX_CHUNK_SIZE << 48),
@@ -301,9 +277,10 @@ pub unsafe extern "C" fn sift_ap_store_settings(out: *mut ApStoreSettings) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ap_scan_settings(out: *mut ApScanSettings) {
+pub extern "C" fn sift_ap_scan_settings(out: &mut ApScanSettings) {
     unsafe {
-        let cat = &*crate::plan_path_pg::hybrid::scope_cat::sift_catalog_ptr().cast::<SiftCatalogPrefix>();
+        let cat = &*crate::plan_path_pg::hybrid::scope_cat::sift_catalog_ptr()
+            .cast::<sift_pg_base::abi::sift_types::CSiftCatalog>();
         let flags = u64::from(sift_enable_col_scan)
             | (u64::from(pg::parallel_leader_participation) << 1)
             | (u64::from(sift_explain_refusals) << 2)

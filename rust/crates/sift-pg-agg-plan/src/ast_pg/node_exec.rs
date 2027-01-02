@@ -1,6 +1,8 @@
 //! Distinct, tournament, SIMD, and ordered-set helpers ported from `postgres/ast/node.c`.
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::Ordering;
+use sift_pg_agg_exec::generic::eval::CAggGenAggHead;
+use sift_pg_base::pg::borrow::PgListRef;
 use sift_pg_sys::pg;
 
 const AGGKIND_ORDERED_SET: i8 = b'o' as i8;
@@ -20,7 +22,7 @@ unsafe extern "C" {
 }
 
 #[inline]
-unsafe fn progress_value(id: c_int, value: u64) {
+fn progress_value(id: c_int, value: u64) {
     unsafe {
         let f: unsafe extern "C" fn(c_int, u64) = core::mem::transmute(sift_vtbl_runtime_crt[46]);
         f(id, value);
@@ -28,7 +30,7 @@ unsafe fn progress_value(id: c_int, value: u64) {
 }
 
 #[inline]
-unsafe fn progress_pass(phase: c_int) {
+fn progress_pass(phase: c_int) {
     unsafe {
         let f: unsafe extern "C" fn(c_int) = core::mem::transmute(sift_vtbl_runtime_crt[44]);
         f(phase);
@@ -63,15 +65,20 @@ pub unsafe extern "C" fn sift_distinct_varlena(
         let raw = d as *mut pg::varlena;
         let v = pg::pg_detoast_datum_packed(raw);
         let b = v.cast::<u8>();
-        let (ptr, len) = if (*b & 0x01) != 0 {
-            (b.add(1), ((*b >> 1) as c_int) - 1)
+        let b0 = *b;
+        let (ptr, len) = if (b0 & 0x01) != 0 {
+            let sz = usize::from(b0 >> 1);
+            let bytes = core::slice::from_raw_parts(b, sz);
+            (bytes[1..].as_ptr(), (sz as c_int) - 1)
         } else {
-            let sz = (u32::from_ne_bytes(b.cast::<[u8; 4]>().read()) >> 2) as c_int;
-            (b.add(4), sz - 4)
+            let hdr = core::slice::from_raw_parts(b, 4);
+            let sz = (u32::from_ne_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]) >> 2) as usize;
+            let bytes = core::slice::from_raw_parts(b, sz);
+            (bytes[4..].as_ptr(), (sz as c_int) - 4)
         };
-        *data = ptr.cast();
+        *data = ptr.cast_mut().cast();
         *copy = if v != raw { v.cast() } else { core::ptr::null_mut() };
-        if trim { pg::bpchartruelen(ptr.cast::<c_char>(), len) as u32 } else { len as u32 }
+        if trim { pg::bpchartruelen(ptr.cast_mut().cast::<c_char>(), len) as u32 } else { len as u32 }
     }
 }
 
@@ -80,11 +87,12 @@ pub unsafe extern "C" fn sift_distinct_wire(d: pg::Datum, data: *mut *mut c_void
     unsafe {
         let out_d = pg::DirectFunctionCall1Coll(Some(pg::numeric_send), 0, d);
         let wire = pg::pg_detoast_datum(out_d as *mut pg::varlena);
-        let body = wire.cast::<u8>().add(4);
-        core::ptr::write_bytes(body.add(6), 0, 2);
-        let total = u32::from_ne_bytes(wire.cast::<[u8; 4]>().read()) >> 2;
-        *data = body.cast();
-        *len = total - 4;
+        let hdr = core::slice::from_raw_parts(wire.cast::<u8>(), 4);
+        let total = (u32::from_ne_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]) >> 2) as usize;
+        let body = &mut core::slice::from_raw_parts_mut(wire.cast::<u8>(), total)[4..];
+        body[6..8].fill(0);
+        *data = body.as_mut_ptr().cast();
+        *len = (total - 4) as u32;
         wire.cast()
     }
 }
@@ -109,65 +117,55 @@ pub unsafe extern "C" fn sift_distinct_decimal(d: pg::Datum, text: *mut *mut c_c
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tourn_note_frontier() {
-    unsafe { progress_value(RES_FRONTIER, 1) };
+    progress_value(RES_FRONTIER, 1);
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tourn_note_push() {
-    unsafe { progress_value(RES_PUSH, 1) };
+    progress_value(RES_PUSH, 1);
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tourn_note_tokens(count: u64) {
-    unsafe { progress_value(RES_TOKENS, count) };
+    progress_value(RES_TOKENS, count);
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tourn_note_add() {
-    unsafe { progress_value(RES_ADD, 1) };
+    progress_value(RES_ADD, 1);
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tourn_note_winners(count: u64) {
-    unsafe { progress_value(RES_WINNERS, count) };
+    progress_value(RES_WINNERS, count);
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tourn_note_finish(tokens: u64, winners: u64) {
-    unsafe {
-        progress_value(RES_TOKENS, tokens);
-        progress_value(RES_WINNERS, winners);
-        progress_pass(PHASE_AGG_TOPN_F2_EXPAND);
-    }
+    progress_value(RES_TOKENS, tokens);
+    progress_value(RES_WINNERS, winners);
+    progress_pass(PHASE_AGG_TOPN_F2_EXPAND);
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ordered_eligible(ar: *const pg::Aggref) -> bool {
+pub extern "C" fn sift_ordered_eligible(a: &pg::Aggref) -> bool {
     unsafe {
-        let a = &*ar;
-        let ord_len = if a.aggorder.is_null() { 0 } else { (*a.aggorder).length };
-        let arg_len = if a.args.is_null() { 0 } else { (*a.args).length };
+        let ord = PgListRef::<pg::SortGroupClause>::from_raw(a.aggorder);
+        let arg_len = PgListRef::<pg::Node>::from_raw(a.args).len();
         if a.aggkind == AGGKIND_HYPOTHETICAL {
-            if ord_len != arg_len {
+            if ord.len() != arg_len {
                 return false;
             }
-        } else if a.aggkind != AGGKIND_ORDERED_SET || ord_len != 1 || arg_len != 1 {
+        } else if a.aggkind != AGGKIND_ORDERED_SET || ord.len() != 1 || arg_len != 1 {
             return false;
         }
-        if !a.aggorder.is_null() {
-            let cells = (*a.aggorder).elements;
-            for i in 0..(ord_len as usize) {
-                let sc = (*cells.add(i)).ptr_value.cast::<pg::SortGroupClause>();
-                if (*sc).sortop == 0 {
-                    return false;
-                }
-            }
-        }
-        true
+        ord.iter().flatten().all(|sc| (*sc.as_ptr()).sortop != 0)
     }
 }
 
+const _: () = assert!(core::mem::offset_of!(CAggGenAggHead, hyp) == 189);
+
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ordered_hypothetical(agg: *const u8) -> bool {
-    unsafe { *agg.add(189) != 0 }
+pub extern "C" fn sift_ordered_hypothetical(agg: &CAggGenAggHead) -> bool {
+    agg.hyp
 }

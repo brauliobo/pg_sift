@@ -1,8 +1,11 @@
 //! PG node inspection, method-flag classification, and proc lookup ported from `postgres/ast/node.c`.
 use crate::ast_pg::pg_try_status;
+use crate::plan::abi::scope::CSiftScopeOpsPrefix;
 use core::ffi::{CStr, c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_sys::pg;
 use sift_plan_ir::host_inspect_records::{ApIndexRelation, ApInterval, ApPartKey, ApRelation};
 
@@ -57,21 +60,21 @@ pub unsafe extern "C" fn sift_ap_parent_members(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ap_rel_flags(p: *const pg::RelOptInfo) -> u64 {
+pub extern "C" fn sift_ap_rel_flags(rel: &pg::RelOptInfo) -> u64 {
+    let mut dummy = false;
     unsafe {
-        let rel = &*p;
-        let mut dummy = false;
-        if !rel.pathlist.is_null() && (*rel.pathlist).length == 1 {
-            let first = (*(*rel.pathlist).elements).ptr_value.cast::<pg::Path>();
-            if (*first).type_ == pg::NodeTag::T_AppendPath {
-                let ap = first.cast::<pg::AppendPath>();
-                dummy = (*ap).subpaths.is_null() || (*(*ap).subpaths).length == 0;
-            }
+        let paths = PgListRef::<pg::Path>::from_raw(rel.pathlist);
+        if paths.len() == 1
+            && let Some(first) = paths.get(0)
+            && (*first.as_ptr()).type_ == pg::NodeTag::T_AppendPath
+        {
+            let ap = first.as_ptr().cast::<pg::AppendPath>();
+            dummy = PgListRef::<pg::Path>::from_raw((*ap).subpaths).is_empty();
         }
-        let simple = rel.reloptkind == pg::RelOptKind::RELOPT_BASEREL
-            || rel.reloptkind == pg::RelOptKind::RELOPT_OTHER_MEMBER_REL;
-        u64::from(dummy) | (u64::from(simple) << 1)
     }
+    let simple =
+        rel.reloptkind == pg::RelOptKind::RELOPT_BASEREL || rel.reloptkind == pg::RelOptKind::RELOPT_OTHER_MEMBER_REL;
+    u64::from(dummy) | (u64::from(simple) << 1)
 }
 
 #[unsafe(no_mangle)]
@@ -109,27 +112,27 @@ pub unsafe extern "C" fn sift_ap_scan_flags(p: *const pg::CustomScan) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ap_part_count(p: *const pg::RelOptInfo) -> u64 {
-    unsafe { if (*p).part_scheme.is_null() { 0 } else { (*(*p).part_scheme).partnatts as u64 } }
+pub extern "C" fn sift_ap_part_count(rel: &pg::RelOptInfo) -> u64 {
+    unsafe { if rel.part_scheme.is_null() { 0 } else { (*rel.part_scheme).partnatts as u64 } }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ap_part_key(p: *const pg::RelOptInfo, idx: i64) -> ApPartKey {
+pub extern "C" fn sift_ap_part_key(rel: &pg::RelOptInfo, idx: i64) -> ApPartKey {
+    let i = idx as usize;
     unsafe {
-        let i = idx as usize;
-        let ps = &*(*p).part_scheme;
+        let ps = &*rel.part_scheme;
+        let n = ps.partnatts as usize;
         ApPartKey {
-            exprs: *(*p).partexprs.add(i) as usize as u64,
-            family: u64::from(*ps.partopfamily.add(i)),
-            collation: u64::from(*ps.partcollation.add(i)),
+            exprs: opt_slice(rel.partexprs, n)[i] as usize as u64,
+            family: u64::from(opt_slice(ps.partopfamily, n)[i]),
+            collation: u64::from(opt_slice(ps.partcollation, n)[i]),
         }
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ap_index_metadata(rel: *const pg::RelationData) -> ApIndexRelation {
+pub extern "C" fn sift_ap_index_metadata(r: &pg::RelationData) -> ApIndexRelation {
     unsafe {
-        let r = &*rel;
         let mut info = ApIndexRelation {
             oid: r.rd_id,
             am: (*r.rd_rel).relam,
@@ -153,24 +156,26 @@ pub unsafe extern "C" fn sift_ap_index_metadata(rel: *const pg::RelationData) ->
 }
 
 #[inline]
-unsafe fn varsize_any(ptr: *const u8) -> u64 {
-    unsafe {
-        let b0 = *ptr;
-        if (b0 & 0x01) != 0 {
-            u64::from(b0 >> 1)
-        } else {
-            u64::from(u32::from_ne_bytes(ptr.cast::<[u8; 4]>().read()) >> 2)
-        }
+fn varsize_any(bytes: &[u8]) -> u64 {
+    if (bytes[0] & 0x01) != 0 {
+        u64::from(bytes[0] >> 1)
+    } else {
+        u64::from(u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) >> 2)
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ap_relation_info(p: *const pg::RelationData) -> ApRelation {
+pub extern "C" fn sift_ap_relation_info(r: &pg::RelationData) -> ApRelation {
     unsafe {
-        let r = &*p;
         let td = &*r.rd_att;
         let has_gen = !td.constr.is_null() && (*td.constr).has_generated_stored;
-        let opts_len = if r.rd_options.is_null() { 0 } else { varsize_any(r.rd_options.cast()) };
+        let opts_len = if r.rd_options.is_null() {
+            0
+        } else {
+            let ptr = r.rd_options.cast::<u8>();
+            let len = if (*ptr & 0x01) != 0 { 1 } else { 4 };
+            varsize_any(core::slice::from_raw_parts(ptr, len))
+        };
         ApRelation {
             natts: td.natts as u64,
             generated: u64::from(has_gen),
@@ -182,75 +187,71 @@ pub unsafe extern "C" fn sift_ap_relation_info(p: *const pg::RelationData) -> Ap
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ap_interval(p: *const pg::Const) -> ApInterval {
-    unsafe {
-        let iv = &*((*p).constvalue as *const pg::Interval);
-        let not_finite = (iv.time == i64::MIN && iv.day == i32::MIN && iv.month == i32::MIN)
-            || (iv.time == i64::MAX && iv.day == i32::MAX && iv.month == i32::MAX);
-        ApInterval {
-            infinite: u64::from(not_finite),
-            month: i64::from(iv.month) as u64,
-            day: i64::from(iv.day) as u64,
-            time: iv.time as u64,
-        }
+pub extern "C" fn sift_ap_interval(p: &pg::Const) -> ApInterval {
+    let iv = unsafe { &*(p.constvalue as *const pg::Interval) };
+    let not_finite = (iv.time == i64::MIN && iv.day == i32::MIN && iv.month == i32::MIN)
+        || (iv.time == i64::MAX && iv.day == i32::MAX && iv.month == i32::MAX);
+    ApInterval {
+        infinite: u64::from(not_finite),
+        month: i64::from(iv.month) as u64,
+        day: i64::from(iv.day) as u64,
+        time: iv.time as u64,
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ap_tid(p: *const pg::Const) -> u64 {
-    unsafe {
-        let c = &*p;
-        if c.constisnull || c.consttype != TIDOID {
-            return 0;
-        }
-        let ip = &*(c.constvalue as *const pg::ItemPointerData);
-        let blk = (u32::from(ip.ip_blkid.bi_hi) << 16) | u32::from(ip.ip_blkid.bi_lo);
-        (u64::from(blk) << 16) | u64::from(ip.ip_posid)
+pub extern "C" fn sift_ap_tid(c: &pg::Const) -> u64 {
+    if c.constisnull || c.consttype != TIDOID {
+        return 0;
     }
+    let ip = unsafe { &*(c.constvalue as *const pg::ItemPointerData) };
+    let blk = (u32::from(ip.ip_blkid.bi_hi) << 16) | u32::from(ip.ip_blkid.bi_lo);
+    (u64::from(blk) << 16) | u64::from(ip.ip_posid)
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ap_group_path(p: *const pg::CustomPath) -> u64 {
-    unsafe { u64::from((*p).methods.cast::<c_void>() == crate::plan::rewrites::plan::sift_agg_group_methods()) }
+pub extern "C" fn sift_ap_group_path(p: &pg::CustomPath) -> u64 {
+    u64::from(p.methods.cast::<c_void>() == crate::plan::rewrites::plan::sift_agg_group_methods())
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ap_agg_path(p: *const pg::CustomPath) -> u64 {
+pub extern "C" fn sift_ap_agg_path(p: &pg::CustomPath) -> u64 {
+    let m = p.methods.cast::<c_void>();
+    u64::from(
+        m == &raw const sift_agg_group_path_methods
+            || m == &raw const sift_agg_asof_path_methods
+            || m == &raw const sift_agg_first_path_methods
+            || m == &raw const sift_agg_batch_agg_path_methods
+            || m == &raw const sift_agg_join_path_methods
+            || m == &raw const sift_agg_push_path_methods
+            || m == &raw const sift_agg_scope_path_methods
+            || m == &raw const sift_agg_sip_path_methods
+            || m == &raw const sift_agg_col_scan_path_methods
+            || m == &raw const sift_agg_stream_path_methods
+            || m == &raw const sift_agg_topn_path_methods
+            || m == &raw const sift_agg_two_path_methods
+            || m == &raw const sift_agg_window_path_methods,
+    )
+}
+
+const _: () = assert!(core::mem::offset_of!(CSiftStoreOps, scope) == 112);
+const _: () = assert!(core::mem::offset_of!(CSiftScopeOpsPrefix, exec) == 72);
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_ap_method_flags(p: &pg::CustomScan) -> u64 {
+    let m = p.methods.cast::<c_void>();
     unsafe {
-        let m = (*p).methods.cast::<c_void>();
-        u64::from(
-            m == &raw const sift_agg_group_path_methods
-                || m == &raw const sift_agg_asof_path_methods
-                || m == &raw const sift_agg_first_path_methods
-                || m == &raw const sift_agg_batch_agg_path_methods
-                || m == &raw const sift_agg_join_path_methods
-                || m == &raw const sift_agg_push_path_methods
-                || m == &raw const sift_agg_scope_path_methods
-                || m == &raw const sift_agg_sip_path_methods
-                || m == &raw const sift_agg_col_scan_path_methods
-                || m == &raw const sift_agg_stream_path_methods
-                || m == &raw const sift_agg_topn_path_methods
-                || m == &raw const sift_agg_two_path_methods
-                || m == &raw const sift_agg_window_path_methods,
-        )
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ap_method_flags(p: *const pg::CustomScan) -> u64 {
-    unsafe {
-        let m = (*p).methods.cast::<c_void>();
         let mut sc = m == &raw const sift_agg_scope_scan_methods;
         let count_fn: unsafe extern "C" fn() -> c_int = core::mem::transmute(sift_vtbl_runtime_csys[12]);
-        let at_fn: unsafe extern "C" fn(c_int) -> *const u8 = core::mem::transmute(sift_vtbl_runtime_csys[11]);
+        let at_fn: unsafe extern "C" fn(c_int) -> *const CSiftStoreOps =
+            core::mem::transmute(sift_vtbl_runtime_csys[11]);
         let count = count_fn();
         let mut i = 0;
         while !sc && i < count {
             let ops = at_fn(i);
-            let scope = *ops.add(112).cast::<*const u8>();
+            let scope = (*ops).scope.cast::<CSiftScopeOpsPrefix>();
             if !scope.is_null() {
-                let exec = *scope.add(72).cast::<*const c_void>();
-                sc = m == exec;
+                sc = m == (*scope).exec.cast::<c_void>();
             }
             i += 1;
         }
@@ -277,18 +278,16 @@ pub unsafe extern "C" fn sift_ap_method_flags(p: *const pg::CustomScan) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ap_scan_order(p: *const pg::CustomScan) -> u64 {
-    unsafe {
-        let m = (*p).methods.cast::<c_void>();
-        if m == &raw const sift_agg_plan_methods || m == &raw const sift_agg_stream_plan_methods {
-            1
-        } else if m == &raw const sift_agg_ordered_plan_methods || m == &raw const sift_agg_topn_plan_methods {
-            2
-        } else if m == &raw const sift_agg_two_plan_methods {
-            3
-        } else {
-            0
-        }
+pub extern "C" fn sift_ap_scan_order(p: &pg::CustomScan) -> u64 {
+    let m = p.methods.cast::<c_void>();
+    if m == &raw const sift_agg_plan_methods || m == &raw const sift_agg_stream_plan_methods {
+        1
+    } else if m == &raw const sift_agg_ordered_plan_methods || m == &raw const sift_agg_topn_plan_methods {
+        2
+    } else if m == &raw const sift_agg_two_plan_methods {
+        3
+    } else {
+        0
     }
 }
 
@@ -307,8 +306,11 @@ pub unsafe extern "C" fn sift_ap_lookup_proc_row(
             *found = false;
             return;
         }
-        let tdata = (*tp).t_data;
-        let pf = &*(tdata.cast::<u8>().add((*tdata).t_hoff as usize).cast::<pg::FormData_pg_proc>());
+        let tp_ref = &*tp;
+        let tdata = tp_ref.t_data;
+        let hoff = (*tdata).t_hoff as usize;
+        let bytes = opt_slice(tdata.cast::<u8>(), tp_ref.t_len as usize);
+        let pf = &*(bytes[hoff..].as_ptr().cast::<pg::FormData_pg_proc>());
         *flags = u64::from(pf.proisstrict)
             | (u64::from(pf.provolatile == PROVOLATILE_IMMUTABLE) << 1)
             | (u64::from(pf.prolang == SQL_LANGUAGE_ID) << 2)

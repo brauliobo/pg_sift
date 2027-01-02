@@ -61,16 +61,16 @@ unsafe extern "C-unwind" fn ap_path_cost_cmp(a: *const pg::ListCell, b: *const p
 unsafe extern "C-unwind" fn ap_mut_buf_cb(n: *mut pg::Node, ctx: *mut c_void) -> *mut pg::Node {
     unsafe {
         let m = &mut *ctx.cast::<ApTreeBuf>();
+        let slot = sift_pg_base::guard::opt_slice_mut(m.buf, m.cap).get_mut(m.n);
         if m.apply {
-            if m.n < m.cap {
-                let ptr = *m.buf.add(m.n) as usize as *mut pg::Node;
+            if let Some(s) = slot {
                 m.n += 1;
-                return ptr;
+                return *s as usize as *mut pg::Node;
             }
             return n;
         }
-        if m.n < m.cap {
-            *m.buf.add(m.n) = n as usize as u64;
+        if let Some(s) = slot {
+            *s = n as usize as u64;
         }
         m.n += 1;
         n
@@ -111,12 +111,8 @@ unsafe extern "C-unwind" fn ap_cb_walk(n: *mut pg::Node, ctx: *mut c_void) -> bo
 }
 
 #[inline]
-unsafe fn is_leaf_node(n: *const pg::Node) -> bool {
-    if n.is_null() {
-        return true;
-    }
-    let tag = unsafe { (*n).type_ };
-    tag == pg::NodeTag::T_Var || tag == pg::NodeTag::T_Const || tag == pg::NodeTag::T_Param
+fn is_leaf_node(n: Option<&pg::Node>) -> bool {
+    n.is_none_or(|n| matches!(n.type_, pg::NodeTag::T_Var | pg::NodeTag::T_Const | pg::NodeTag::T_Param))
 }
 
 #[unsafe(no_mangle)]
@@ -257,27 +253,27 @@ pub unsafe extern "C" fn sift_ap_ast_has_vars(n: *mut pg::Node, out: *mut u64, e
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ap_ast_agg(n: *mut pg::Node, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus {
-    if unsafe { is_leaf_node(n) } {
-        unsafe { *out = 0 };
+pub unsafe extern "C" fn sift_ap_ast_agg(n: *mut pg::Node, out: &mut u64, err: *mut SiftErrBuf) -> SiftStatus {
+    if is_leaf_node(unsafe { n.as_ref() }) {
+        *out = 0;
         return SiftStatus::Ok;
     }
     pg_try_status(err, || unsafe { *out = u64::from(pg::contain_agg_clause(n)) })
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ap_ast_window(n: *mut pg::Node, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus {
-    if unsafe { is_leaf_node(n) } {
-        unsafe { *out = 0 };
+pub unsafe extern "C" fn sift_ap_ast_window(n: *mut pg::Node, out: &mut u64, err: *mut SiftErrBuf) -> SiftStatus {
+    if is_leaf_node(unsafe { n.as_ref() }) {
+        *out = 0;
         return SiftStatus::Ok;
     }
     pg_try_status(err, || unsafe { *out = u64::from(pg::contain_window_function(n)) })
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ap_ast_leaked_vars(n: *mut pg::Node, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus {
-    if unsafe { is_leaf_node(n) } {
-        unsafe { *out = 0 };
+pub unsafe extern "C" fn sift_ap_ast_leaked_vars(n: *mut pg::Node, out: &mut u64, err: *mut SiftErrBuf) -> SiftStatus {
+    if is_leaf_node(unsafe { n.as_ref() }) {
+        *out = 0;
         return SiftStatus::Ok;
     }
     pg_try_status(err, || unsafe { *out = u64::from(pg::contain_leaked_vars(n)) })
@@ -542,28 +538,30 @@ pub unsafe extern "C" fn sift_ap_mutate_expr_buffer(
     buffer: *mut u64,
     capacity: usize,
     apply: bool,
-    out: *mut u64,
+    out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut tb = ApTreeBuf { buf: buffer, n: 0, cap: capacity, apply };
-    if !apply && unsafe { is_leaf_node(node) } {
-        unsafe { *out = 0 };
-        return SiftStatus::Ok;
-    }
-    if !apply && unsafe { !pg::stack_is_too_deep() } {
-        let mut stopped = false;
-        let handled = unsafe {
-            sift_pg_base::pg::tree::sift_expr_visit_children(
-                sift_pg_base::pg::borrow::PgRef::from_raw(node),
-                false,
-                Some(ap_mut_visit_cb),
-                (&raw mut tb).cast(),
-                Some(&mut stopped),
-            )
-        };
-        if handled {
-            unsafe { *out = tb.n as u64 };
-            return SiftStatus::Ok;
+    if !apply {
+        unsafe {
+            if is_leaf_node(node.as_ref()) {
+                *out = 0;
+                return SiftStatus::Ok;
+            }
+            if !pg::stack_is_too_deep() {
+                let mut stopped = false;
+                let handled = sift_pg_base::pg::tree::sift_expr_visit_children(
+                    sift_pg_base::pg::borrow::PgRef::from_raw(node),
+                    false,
+                    Some(ap_mut_visit_cb),
+                    (&raw mut tb).cast(),
+                    Some(&mut stopped),
+                );
+                if handled {
+                    *out = tb.n as u64;
+                    return SiftStatus::Ok;
+                }
+            }
         }
     }
     pg_try_status(err, || unsafe {
@@ -580,29 +578,28 @@ pub unsafe extern "C" fn sift_ap_walk_expr(
     node: *mut pg::Node,
     callback: ApWalk,
     context: *mut c_void,
-    out: *mut u64,
+    out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if node.is_null() {
-        unsafe { *out = 0 };
+        *out = 0;
         return SiftStatus::Ok;
     }
     let mut cb = ApCbCtx { walk: Some(callback), mutate: None, ctx: context, st: SiftStatus::Ok, err };
     let mut hit = false;
-    let interrupt = unsafe { core::ptr::read_volatile(&raw const pg::InterruptPending) != 0 };
-    if !interrupt {
-        let handled = unsafe {
-            sift_pg_base::pg::tree::sift_expr_visit_children(
+    unsafe {
+        if core::ptr::read_volatile(&raw const pg::InterruptPending) == 0 {
+            let handled = sift_pg_base::pg::tree::sift_expr_visit_children(
                 sift_pg_base::pg::borrow::PgRef::from_raw(node),
                 false,
                 Some(ap_cb_walk),
                 (&raw mut cb).cast(),
                 Some(&mut hit),
-            )
-        };
-        if handled {
-            unsafe { *out = u64::from(hit) };
-            return cb.st;
+            );
+            if handled {
+                *out = u64::from(hit);
+                return cb.st;
+            }
         }
     }
     let st = pg_try_status(err, || unsafe {
@@ -917,10 +914,11 @@ pub unsafe extern "C" fn sift_ap_format_string(
             let tail = &fmt_b[pos + 2..];
             let total = pos + val_b.len() + tail.len() + 1;
             let dst = pg::MemoryContextAlloc(pg::CurrentMemoryContext, total).cast::<u8>();
-            ptr::copy_nonoverlapping(fmt_b.as_ptr(), dst, pos);
-            ptr::copy_nonoverlapping(val_b.as_ptr(), dst.add(pos), val_b.len());
-            ptr::copy_nonoverlapping(tail.as_ptr(), dst.add(pos + val_b.len()), tail.len());
-            *dst.add(total - 1) = 0;
+            let buf = core::slice::from_raw_parts_mut(dst, total);
+            buf[..pos].copy_from_slice(&fmt_b[..pos]);
+            buf[pos..pos + val_b.len()].copy_from_slice(val_b);
+            buf[pos + val_b.len()..total - 1].copy_from_slice(tail);
+            buf[total - 1] = 0;
             *out = dst.cast();
         } else {
             *out = pg::pstrdup(fmt);
