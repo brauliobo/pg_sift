@@ -54,12 +54,12 @@ static CD_REMAP_KIND: SyncCacheKind = SyncCacheKind(crate::host::CCacheKind {
     bytes: Some(super::remap::sift_rs_cd_remap_bytes_cb),
     ctx: ptr::null_mut(),
 });
-unsafe extern "C" fn cd_xact_cb_rs(event: c_int, _arg: *mut c_void) {
+extern "C" fn cd_xact_cb_rs(event: c_int, _arg: *mut c_void) {
     if matches!(event, 0..=4) {
         super::remap::sift_rs_cd_remap_xact_end_cb(event == 0 || event == 1);
     }
 }
-unsafe extern "C" fn cd_subxact_cb_rs(event: c_int, _my_subid: u32, _parent_subid: u32, _arg: *mut c_void) {
+extern "C" fn cd_subxact_cb_rs(event: c_int, _my_subid: u32, _parent_subid: u32, _arg: *mut c_void) {
     if event == 2 {
         super::remap::sift_rs_cd_remap_sub_abort_cb();
     }
@@ -84,7 +84,7 @@ pub(crate) fn horizon_pinned(rel: &HostRel) -> Result<bool, sift_host::SiftError
         sift_pg_base::pg::pg_try_call(move || (crate::host::bindings().crt.sift_horizon)(rel.as_ptr()).value < target)
     }
 }
-pub(crate) unsafe fn sift_cd_pg_serial_err_try(
+pub(crate) fn sift_cd_pg_serial_err_try(
     rel: &HostRel,
     recycled: bool,
     part_id: u64,

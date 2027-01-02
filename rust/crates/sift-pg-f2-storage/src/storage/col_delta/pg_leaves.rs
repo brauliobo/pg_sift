@@ -33,19 +33,20 @@ struct CDeltaWriterOps {
 use super::delta_reader::sift_f2_delta_ops;
 use crate::f2::storage::abi::sift_granule_open_part as abi_granule_open_part;
 use crate::f2::storage::root::stor::gbuf::{sift_f2_pin_hold, sift_f2_pin_unhold};
-pub(crate) unsafe fn sift_cd_pg_part_tail_read_captured_try(
+pub(crate) fn sift_cd_pg_part_tail_read_captured_try(
     rel: &HostRel,
     e: &CSiftPartitionEntry,
     ver: u64,
     tv: &mut CSiftPartTailView,
 ) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `rel` is an open relation and `e`/`tv` are live references for the call.
     unsafe {
         sift_pg_base::pg::pg_try_call(move || {
             crate::f2::manifest::mf::rt_tail::sift_part_tail_read_captured(rel, &*ptr::from_ref(e).cast(), ver, tv);
         })
     }
 }
-pub(crate) unsafe fn sift_cd_pg_col_delta_point_try(
+pub(crate) fn sift_cd_pg_col_delta_point_try(
     rel: &HostRel,
     part_id: u64,
     tv: &CSiftPartTailView,
@@ -54,6 +55,7 @@ pub(crate) unsafe fn sift_cd_pg_col_delta_point_try(
     ops: &CCdOps,
     collector: Option<&mut CSiftColDeltaCollector>,
 ) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `rel`, `tv`, `target`, `ops`, and `collector` are live references for the call.
     unsafe {
         sift_pg_base::pg::pg_try_call(move || {
             crate::host::sift_col_delta_point(
@@ -68,7 +70,7 @@ pub(crate) unsafe fn sift_cd_pg_col_delta_point_try(
         })
     }
 }
-pub(crate) unsafe fn sift_cd_pg_chain_load_try(
+pub(crate) fn sift_cd_pg_chain_load_try(
     rel: &HostRel,
     e: &CSiftPartitionEntry,
     tv: Option<&CSiftPartTailView>,
@@ -78,6 +80,7 @@ pub(crate) unsafe fn sift_cd_pg_chain_load_try(
     part_gen: u64,
     chain: &mut CSiftColDeltaChain,
 ) -> Result<bool, sift_host::SiftError> {
+    // SAFETY: `rel` is an open relation and all referenced structs are live for the call.
     unsafe {
         let mut loaded = false;
         let mut recycled = false;
@@ -180,16 +183,18 @@ pub(crate) unsafe fn sift_cd_pg_point_row_read_try(
         })
     }
 }
-pub(crate) unsafe fn sift_cd_pg_xid_cache_init(xc: &mut CXidCache, snap: Option<&HostSnap>) {
+pub(crate) fn sift_cd_pg_xid_cache_init(xc: &mut CXidCache, snap: Option<&HostSnap>) {
+    // SAFETY: `xc` is writable and `snap` is null or a live snapshot.
     unsafe { (crate::host::bindings().crt.sift_xid_cache_init)(xc, snap.map_or(ptr::null_mut(), HostSnap::as_ptr)) };
 }
 pub(crate) use crate::f2::storage::part::vis::sift_vis_inserted_cached as sift_cd_pg_vis_inserted;
-pub(super) unsafe fn stage_record(
+pub(super) fn stage_record(
     st: &mut CTxnStage,
     entry: &CSiftPartitionEntry,
     record: &[u8],
     anchor_tid: u64,
 ) -> Result<(), SiftError> {
+    // SAFETY: `st`, `entry`, and `record` are live for the call.
     unsafe {
         pg_try_call(move || {
             ((*sift_f2_delta_ops.writer.cast::<CDeltaWriterOps>()).stage)(
@@ -203,13 +208,14 @@ pub(super) unsafe fn stage_record(
         })
     }
 }
-pub(crate) unsafe fn sift_cd_pg_walk_reverse_try(
+pub(crate) fn sift_cd_pg_walk_reverse_try(
     rel: &HostRel,
     part_id: u32,
     ver: u64,
     anchor: &CCdAnchor,
     visit: PageVisit<'_, ReverseVisitFn>,
 ) -> Result<Option<&'static core::ffi::CStr>, sift_host::SiftError> {
+    // SAFETY: `rel` is an open relation and `anchor` is live for the call.
     unsafe {
         sift_pg_base::pg::pg_try_call(move || {
             let mut disk = CSiftColDeltaDiskReader {
@@ -224,7 +230,7 @@ pub(crate) unsafe fn sift_cd_pg_walk_reverse_try(
         })
     }
 }
-pub(crate) unsafe fn sift_cd_pg_move_deleted_try(
+pub(crate) fn sift_cd_pg_move_deleted_try(
     index: &HostRel,
     part_id: u32,
     part: &CSiftPartDesc,
@@ -232,6 +238,7 @@ pub(crate) unsafe fn sift_cd_pg_move_deleted_try(
     row: u16,
     xc: &mut CXidCache,
 ) -> Result<bool, sift_host::SiftError> {
+    // SAFETY: `index` is open and `part`/`xc` are live references for the call.
     unsafe {
         sift_pg_base::pg::pg_try_call(move || {
             let st = crate::f2::storage::store::sift_f2_store_open(index.as_ptr());
@@ -294,7 +301,8 @@ pub(crate) unsafe fn visit_slab_tids(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_cd_pg_store_spec_try(rel: &HostRel) -> Result<&CSiftPartSpec, sift_host::SiftError> {
+pub(crate) fn sift_cd_pg_store_spec_try(rel: &HostRel) -> Result<&CSiftPartSpec, sift_host::SiftError> {
+    // SAFETY: `rel` is an open relation; its store spec stays valid while open.
     unsafe {
         sift_pg_base::pg::pg_try_call(move || {
             let st = crate::f2::storage::store::sift_f2_store_open(rel.as_ptr());

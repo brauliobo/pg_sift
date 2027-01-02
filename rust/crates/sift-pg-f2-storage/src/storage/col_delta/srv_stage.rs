@@ -37,10 +37,14 @@ use crate::f2::consts::SIFT_STAGE_FLUSH;
 use crate::f2::storage::abi::{INVALID_BLOCK_NUMBER as INVALID_BLK, SIFT_PARTENTRY_TAIL_BACKED};
 static REMAP_MISSES: AtomicI64 = AtomicI64::new(0);
 static REMAP_BUILDS: AtomicI64 = AtomicI64::new(0);
-pub unsafe extern "C" fn sift_rs_cd_remap_builds_take(misses_out: *mut i64, builds_out: *mut i64) {
-    unsafe {
-        *misses_out = REMAP_MISSES.swap(0, Ordering::Relaxed);
-        *builds_out = REMAP_BUILDS.swap(0, Ordering::Relaxed);
+pub extern "C" fn sift_rs_cd_remap_builds_take(misses_out: Option<&mut i64>, builds_out: Option<&mut i64>) {
+    let misses = REMAP_MISSES.swap(0, Ordering::Relaxed);
+    let builds = REMAP_BUILDS.swap(0, Ordering::Relaxed);
+    if let Some(m) = misses_out {
+        *m = misses;
+    }
+    if let Some(b) = builds_out {
+        *b = builds;
     }
 }
 struct StageCache {

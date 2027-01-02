@@ -216,13 +216,14 @@ impl RestoreGuard {
         }
         Ok(Self { rc })
     }
-    unsafe fn step(
+    fn step(
         &self,
         st: &mut CTxnStage,
         new_tid: u64,
         old_tid: Option<u64>,
         by: CStageBy,
     ) -> Result<(), SiftError> {
+        // SAFETY: `self.rc` was opened by `RestoreGuard::open` and `st` is a live transaction stage.
         unsafe {
             sift_pg_base::host_result!(sift_cd_pg_restore_step_try(
                 self.rc,
@@ -235,13 +236,14 @@ impl RestoreGuard {
         }
     }
 }
-pub unsafe fn sift_cdi_restore_updates(index: &HostRel, st: &mut CTxnStage) {
-    run_pg(Some(index), || unsafe {
+pub fn sift_cdi_restore_updates(index: &HostRel, st: &mut CTxnStage) {
+    run_pg(Some(index), || {
         let restore = RestoreGuard::open(index)?;
 
         loop {
             check_interrupts()?;
-            let Some((tid, by)) = take_update(st, None)? else { return Ok(()) };
+            // SAFETY: `st` is a live transaction stage.
+            let Some((tid, by)) = (unsafe { take_update(st, None)? }) else { return Ok(()) };
             restore.step(st, tid, None, by)?;
         }
     });

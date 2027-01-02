@@ -271,12 +271,13 @@ struct SlabReader<'r> {
     spec: &'r CSiftPartSpec,
     image: [u8; BLCKSZ],
 }
-unsafe fn collect_slab(
+fn collect_slab(
     c: &mut SiftCdiValidation,
     reader: &mut SlabReader<'_>,
     part_id: u64,
     tv: &CSiftPartTailView,
 ) -> Result<(), SiftError> {
+    // SAFETY: `reader.spec` is the store spec of `reader.index`, loaded in `build_membership`.
     unsafe {
         if !c.built && tv.l0_head == INVALID_BLOCK_NUMBER {
             return Ok(());
@@ -325,7 +326,7 @@ unsafe fn collect_slab(
         Ok(())
     }
 }
-unsafe fn collect_part(
+fn collect_part(
     index: &HostRel,
     entry: &CSiftPartitionEntry,
     anchor: &CCdAnchor,
@@ -334,74 +335,73 @@ unsafe fn collect_part(
     max_heap_tuples: u64,
     version: u64,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut bound = moves.parts.len() as u64;
-        let why = sift_cd_pg_walk_reverse_try(
-            index,
-            entry.part_id as u32,
-            version,
-            anchor,
-            PageVisit::new(count_part_moves_cb as ReverseVisitFn, &mut bound),
-        )?;
-        if let Some(why) = why {
-            return Err(cd_corrupt(index, why, entry.part_id, true));
-        }
-        moves.capacity = (bound.saturating_mul(2)).max(1).next_power_of_two();
-        let bytes = (moves.capacity as usize).saturating_mul(size_of::<MoveSlot>());
-        moves.pages = RemapPages::new(bytes.min(REMAP_RESIDENT_BYTES));
-        let res2 = sift_cd_pg_walk_reverse_try(
-            index,
-            entry.part_id as u32,
-            version,
-            anchor,
-            PageVisit::new(part_moves_page_cb as ReverseVisitFn, moves),
-        );
-        if let Some(e) = moves.err.take() {
-            return Err(e);
-        }
-        let why = res2?;
-        if let Some(why) = why {
-            return Err(cd_corrupt(index, why, entry.part_id, true));
-        }
-        let slots_per_blk = (BLCKSZ / size_of::<MoveSlot>()) as u64;
-        if moves.records == 0 {
-            return Ok(());
-        }
-        for i in 0..moves.capacity {
-            if i % slots_per_blk == 0 {
-                check_interrupts()?;
-            }
-            let off = i * (size_of::<MoveSlot>() as u64);
-            let slot = *moves.pages.at(off, false)?;
-            if slot.gen_id == 0 || slot.row == LIVE_GENERATION {
-                continue;
-            }
-            let item_off = slot.tid & 0xFFFF;
-            if item_off == 0 || item_off > max_heap_tuples {
-                return Err(cd_corrupt(index, c"a column delta remaps a row to an invalid heap offset", 0, false));
-            }
-            let live_pos = moves.slot_pos(slot.gen_id, LIVE_GENERATION)?;
-            let p = { (*moves.pages.at(live_pos, false)?).tid } as usize;
-            let deleted = sift_cd_pg_move_deleted_try(
-                index,
-                entry.part_id as u32,
-                &moves.parts[p],
-                (slot.row >> 16) as u32,
-                slot.row as u16,
-                moves.xc,
-            )?;
-            if !deleted {
-                tid_bit(tids, slot.tid, max_heap_tuples, true)?;
-            }
-        }
-        Ok(())
+    let mut bound = moves.parts.len() as u64;
+    let why = sift_cd_pg_walk_reverse_try(
+        index,
+        entry.part_id as u32,
+        version,
+        anchor,
+        PageVisit::new(count_part_moves_cb as ReverseVisitFn, &mut bound),
+    )?;
+    if let Some(why) = why {
+        return Err(cd_corrupt(index, why, entry.part_id, true));
     }
+    moves.capacity = (bound.saturating_mul(2)).max(1).next_power_of_two();
+    let bytes = (moves.capacity as usize).saturating_mul(size_of::<MoveSlot>());
+    moves.pages = RemapPages::new(bytes.min(REMAP_RESIDENT_BYTES));
+    let res2 = sift_cd_pg_walk_reverse_try(
+        index,
+        entry.part_id as u32,
+        version,
+        anchor,
+        PageVisit::new(part_moves_page_cb as ReverseVisitFn, moves),
+    );
+    if let Some(e) = moves.err.take() {
+        return Err(e);
+    }
+    let why = res2?;
+    if let Some(why) = why {
+        return Err(cd_corrupt(index, why, entry.part_id, true));
+    }
+    let slots_per_blk = (BLCKSZ / size_of::<MoveSlot>()) as u64;
+    if moves.records == 0 {
+        return Ok(());
+    }
+    for i in 0..moves.capacity {
+        if i % slots_per_blk == 0 {
+            check_interrupts()?;
+        }
+        let off = i * (size_of::<MoveSlot>() as u64);
+        let slot = *moves.pages.at(off, false)?;
+        if slot.gen_id == 0 || slot.row == LIVE_GENERATION {
+            continue;
+        }
+        let item_off = slot.tid & 0xFFFF;
+        if item_off == 0 || item_off > max_heap_tuples {
+            return Err(cd_corrupt(index, c"a column delta remaps a row to an invalid heap offset", 0, false));
+        }
+        let live_pos = moves.slot_pos(slot.gen_id, LIVE_GENERATION)?;
+        let p = { (*moves.pages.at(live_pos, false)?).tid } as usize;
+        let deleted = sift_cd_pg_move_deleted_try(
+            index,
+            entry.part_id as u32,
+            &moves.parts[p],
+            (slot.row >> 16) as u32,
+            slot.row as u16,
+            moves.xc,
+        )?;
+        if !deleted {
+            tid_bit(tids, slot.tid, max_heap_tuples, true)?;
+        }
+    }
+    Ok(())
 }
-unsafe fn build_membership(
+fn build_membership(
     c: &mut SiftCdiValidation,
     index: &HostRel,
     view: &CPlanSnapshotPrefix,
 ) -> Result<(), SiftError> {
+    // SAFETY: `c.cx` is the live validation context owned by `c` and `index` is open.
     unsafe {
         super::pg_op::cd_phase(94);
         let _g = sift_pg_base::pg::PgMcxtGuard::switch(c.cx);
@@ -463,12 +463,13 @@ impl SiftCdiValidation {
     pub(crate) fn xid_cache(&mut self) -> &mut CXidCache {
         &mut self.xc
     }
-    pub(crate) unsafe fn contains(
+    pub(crate) fn contains(
         &mut self,
         rel: &HostRel,
         view: &CPlanSnapshotPrefix,
         tid: u64,
     ) -> Result<bool, SiftError> {
+        // SAFETY: `self.cx` is owned by `self` and `rel`/`view` are live for the call.
         unsafe {
             cd_gate(sift_cd_pg_moved_gate)?;
             let c = self;

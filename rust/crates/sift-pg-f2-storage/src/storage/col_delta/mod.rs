@@ -167,7 +167,7 @@ pub(crate) fn cd_corrupt(rel: &HostRel, msg: &CStr, part_id: u64, has_part: bool
 }
 pub(crate) fn cd_serial_err(rel: &HostRel, recycled: bool, part_id: u64) -> SiftError {
     let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_cd_pg_serial_err_try(rel, recycled, part_id, &mut eb) };
+    let st = sift_cd_pg_serial_err_try(rel, recycled, part_id, &mut eb);
     err_from_buf(st, &eb)
 }
 #[unsafe(no_mangle)]

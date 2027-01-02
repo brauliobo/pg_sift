@@ -60,7 +60,7 @@ pub(super) unsafe extern "C" fn snapshot_sees_cb(ctx: *mut c_void, xmin: u32, ci
     unsafe { sift_cd_pg_vis_inserted(ctx.cast(), xmin, cid) }
 }
 
-pub(crate) unsafe fn remap_load_ops_impl<'a>(
+pub(crate) fn remap_load_ops_impl<'a>(
     cx: McxtRef<'a>,
     rel: &HostRel,
     entry: &CSiftPartitionEntry,
@@ -68,31 +68,29 @@ pub(crate) unsafe fn remap_load_ops_impl<'a>(
     snap_manifest_ver: u64,
     visible: impl FnMut(u32, u32) -> Result<bool, SiftError>,
 ) -> Result<Option<ColDeltaRemap<'a>>, SiftError> {
-    unsafe {
-        let mut chain: CSiftColDeltaChain = FromZeros::new_zeroed();
-        if !sift_cd_pg_chain_load_try(rel, entry, tv, None, snap_manifest_ver, false, 0, &mut chain)? {
-            return Ok(None);
-        }
-        let result = sift_rs_cd_remap_build(cx, &chain, visible);
-        sift_col_delta_chain_free(&mut chain);
-        result
+    let mut chain: CSiftColDeltaChain = FromZeros::new_zeroed();
+    if !sift_cd_pg_chain_load_try(rel, entry, tv, None, snap_manifest_ver, false, 0, &mut chain)? {
+        return Ok(None);
     }
+    // SAFETY: `chain` was loaded above and is freed immediately after building the remap.
+    let result = unsafe { sift_rs_cd_remap_build(cx, &chain, visible) };
+    unsafe { sift_col_delta_chain_free(&mut chain) };
+    result
 }
-pub(crate) unsafe fn cdi_remap_load_inner<'a>(
+pub(crate) fn cdi_remap_load_inner<'a>(
     cx: McxtRef<'a>,
     rel: &HostRel,
     entry: &CSiftPartitionEntry,
     tv: Option<&CSiftPartTailView>,
     snap_manifest_ver: u64,
 ) -> Result<Option<ColDeltaRemap<'a>>, SiftError> {
-    unsafe {
-        if !rel.is_index() {
-            return Ok(None);
-        }
-        remap_load_ops_impl(cx, rel, entry, tv, snap_manifest_ver, |xmin, cid| {
-            pg_try_call(|| committed_or_current_cb(ptr::null_mut(), xmin, cid))
-        })
+    if !rel.is_index() {
+        return Ok(None);
     }
+    remap_load_ops_impl(cx, rel, entry, tv, snap_manifest_ver, |xmin, cid| {
+        // SAFETY: `committed_or_current_cb` checks xid status without retaining pointers.
+        unsafe { pg_try_call(|| committed_or_current_cb(ptr::null_mut(), xmin, cid)) }
+    })
 }
 pub unsafe extern "C" fn sift_cdi_remap_load(
     rel: *mut HostRel,
