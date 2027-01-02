@@ -108,35 +108,34 @@ pub(crate) fn receive_term(
     mut read: impl FnMut(&mut [u8]) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     let mut buf = [0u8; 4096];
-    unsafe {
-        let info_ref = &mut info;
-        if w.postings_writer.is_none() {
-            start_terms(w)?;
-        }
-        if (info_ref.flags & SIFT_TERM_INLINE) != 0 {
-            info_ref.inline_pos = buf.as_ptr();
-            if (info_ref.flags & SIFT_TERM_POS) != 0 {
-                if (info_ref.pos_len as usize) > buf.len() {
-                    return Err(SiftError::invariant("sift: oversized inline posting positions"));
-                }
-                read(&mut buf[..info_ref.pos_len as usize])?;
+    let info_ref = &mut info;
+    if w.postings_writer.is_none() {
+        start_terms(w)?;
+    }
+    if (info_ref.flags & SIFT_TERM_INLINE) != 0 {
+        info_ref.inline_pos = buf.as_ptr();
+        if (info_ref.flags & SIFT_TERM_POS) != 0 {
+            if (info_ref.pos_len as usize) > buf.len() {
+                return Err(SiftError::invariant("sift: oversized inline posting positions"));
             }
-        } else {
-            sw_pad4(&mut *w.sw)?;
-            info_ref.post_off = seg_sw_tell(&*w.sw);
-            let mut left = info_ref.post_len;
-            while left > 0 {
-                let n = (left as usize).min(buf.len());
-                read(&mut buf[..n])?;
-                crate::seg_abi::seg_sw_write(&mut *w.sw, &buf[..n])?;
-                left -= n as u64;
-            }
+            read(&mut buf[..info_ref.pos_len as usize])?;
         }
-        w.dictionary.as_mut().ok_or_else(missing_dictionary)?.add(term, &info)?;
-        w.nterms += 1;
-        if (w.nterms & 1023) == 0 {
-            report_write(w)?;
+    } else {
+        let sw = unsafe { &mut *w.sw };
+        sw_pad4(sw)?;
+        info_ref.post_off = seg_sw_tell(sw);
+        let mut left = info_ref.post_len;
+        while left > 0 {
+            let n = (left as usize).min(buf.len());
+            read(&mut buf[..n])?;
+            crate::seg_abi::seg_sw_write(sw, &buf[..n])?;
+            left -= n as u64;
         }
+    }
+    w.dictionary.as_mut().ok_or_else(missing_dictionary)?.add(term, &info)?;
+    w.nterms += 1;
+    if (w.nterms & 1023) == 0 {
+        report_write(w)?;
     }
     Ok(())
 }
@@ -170,90 +169,89 @@ pub fn sift_segw_adopt_range(
     nterms: u64,
     r: &CSiftScoreRef,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let post_len = post.len();
-        if w.postings_writer.is_none() {
-            start_terms(w)?;
-        }
-        let avg_eq = w.rf.avgdl == r.avgdl
-            && w.rf.avgdl_ref.iter().zip(r.avgdl_ref.iter()).all(|(a, b)| a.to_bits() == b.to_bits());
-        if !avg_eq {
-            return Err(SiftError::invariant("sift: segment ranges have different average lengths than its documents"));
-        }
-        if post_len > 0 {
-            sw_pad4(&mut *w.sw)?;
-            post.drain_into(&mut *w.sw)?;
-        } else {
-            drop(post);
-        }
-        report_write(w)?;
-        let base = seg_sw_tell(&*w.sw) - post_len;
-        ent.rewind()?;
-        let mut pos_buf: Vec<u8> = Vec::new();
-        for _ in 0..nterms {
-            let mut term = [0u8; SIFT_MAX_TERM_BYTES];
-            let (tlen, mut info) = sift_segw_range_entry(ent, &mut term)?;
-            if (info.flags & SIFT_TERM_INLINE) != 0 {
-                if (info.flags & SIFT_TERM_POS) != 0 {
-                    let need = info.pos_len as usize;
-                    if pos_buf.len() < need {
-                        pos_buf.resize(need.max(256), 0);
-                    }
-                    ent.read(&mut pos_buf[..need])?;
+    let post_len = post.len();
+    if w.postings_writer.is_none() {
+        start_terms(w)?;
+    }
+    let avg_eq =
+        w.rf.avgdl == r.avgdl && w.rf.avgdl_ref.iter().zip(r.avgdl_ref.iter()).all(|(a, b)| a.to_bits() == b.to_bits());
+    if !avg_eq {
+        return Err(SiftError::invariant("sift: segment ranges have different average lengths than its documents"));
+    }
+    if post_len > 0 {
+        let sw = unsafe { &mut *w.sw };
+        sw_pad4(sw)?;
+        post.drain_into(sw)?;
+    } else {
+        drop(post);
+    }
+    report_write(w)?;
+    let base = seg_sw_tell(unsafe { &*w.sw }) - post_len;
+    ent.rewind()?;
+    let mut pos_buf: Vec<u8> = Vec::new();
+    for _ in 0..nterms {
+        let mut term = [0u8; SIFT_MAX_TERM_BYTES];
+        let (tlen, mut info) = sift_segw_range_entry(ent, &mut term)?;
+        if (info.flags & SIFT_TERM_INLINE) != 0 {
+            if (info.flags & SIFT_TERM_POS) != 0 {
+                let need = info.pos_len as usize;
+                if pos_buf.len() < need {
+                    pos_buf.resize(need.max(256), 0);
                 }
-                info.inline_pos = if pos_buf.is_empty() { ptr::null() } else { pos_buf.as_ptr() };
-            } else {
-                info.post_off += base;
+                ent.read(&mut pos_buf[..need])?;
             }
-            w.dictionary.as_mut().ok_or_else(missing_dictionary)?.add(&term[..tlen as usize], &info)?;
+            info.inline_pos = if pos_buf.is_empty() { ptr::null() } else { pos_buf.as_ptr() };
+        } else {
+            info.post_off += base;
         }
+        w.dictionary.as_mut().ok_or_else(missing_dictionary)?.add(&term[..tlen as usize], &info)?;
     }
     Ok(())
 }
 pub fn sift_rs_r3_segw_finish(w: &mut CSiftSegmentWriter<'_>, entry: &mut SiftSegEntry) -> Result<(), SiftError> {
-    unsafe {
-        if w.postings_writer.is_none() {
-            start_terms(w)?;
-        }
-        w.hdr.sections[SIFT_SEC_POSTINGS].len = seg_sw_tell(&*w.sw) - w.hdr.sections[SIFT_SEC_POSTINGS].off;
-        report_write(w)?;
-        let nslots = w.dictionary.take().ok_or_else(missing_dictionary)?.finish(&mut *w.sw, &mut w.hdr)?;
-        report_write(w)?;
-        let (ext, n) = seg_sw_finish(&mut *w.sw)?;
-        let nsb = w.hdr.sb_hi - w.hdr.sb_lo + 1;
-        if w.liverows.is_some() {
-            let fields = w.fmt >= SIFT_SEGFMT_FIELDLIVE && w.nf > 0;
-            (w.hdr.live_first, w.hdr.live_npages) =
-                seg_live2_write(w.wt, w.seg_gen, nsb, nslots, taken(&mut w.reg)?, taken(&mut w.liverows)?, fields)?;
-        } else {
-            (w.hdr.live_first, w.hdr.live_npages) = seg_live_write(w.wt, w.seg_gen, nsb, w.ndocs)?;
-        }
-        w.hdr.seg_gen = w.seg_gen;
-        w.hdr.ndocs = w.ndocs;
-        w.hdr.sum_dl = w.sum_dl;
-        w.hdr.avgdl_ref = w.rf.avgdl;
-        w.hdr.nextents = n as u32;
-        let mut blocks = 1u64 + u64::from(w.hdr.live_npages);
-        for i in 0..(n.max(0) as usize) {
-            blocks += u64::from((*ext.add(i)).nblocks);
-        }
-        let hdr_blk = seg_wt_write_seghdr(&*w.wt, &w.hdr, crate::guard::opt_slice(ext, n as usize))?;
-        *entry = SiftSegEntry {
-            seg_gen: w.seg_gen,
-            kind: SIFT_SEG_IMMUTABLE,
-            format: w.fmt,
-            flags: if w.positions { SIFT_SEG_POSITIONS } else { 0 },
-            header_blk: hdr_blk,
-            sb_lo: w.hdr.sb_lo,
-            sb_hi: w.hdr.sb_hi,
-            reserved: 0,
-            pad: 0,
-            ndocs: w.ndocs,
-            sum_dl: w.sum_dl,
-            bytes: blocks * (BLCKSZ as u64),
-        };
-        #[cfg(feature = "host-pg")]
-        drop(w.columns.take());
+    if w.postings_writer.is_none() {
+        start_terms(w)?;
     }
+    w.hdr.sections[SIFT_SEC_POSTINGS].len = seg_sw_tell(unsafe { &*w.sw }) - w.hdr.sections[SIFT_SEC_POSTINGS].off;
+    report_write(w)?;
+    let nslots = w.dictionary.take().ok_or_else(missing_dictionary)?.finish(unsafe { &mut *w.sw }, &mut w.hdr)?;
+    report_write(w)?;
+    let (ext, n) = seg_sw_finish(unsafe { &mut *w.sw })?;
+    let nsb = w.hdr.sb_hi - w.hdr.sb_lo + 1;
+    if w.liverows.is_some() {
+        let fields = w.fmt >= SIFT_SEGFMT_FIELDLIVE && w.nf > 0;
+        (w.hdr.live_first, w.hdr.live_npages) = unsafe {
+            seg_live2_write(w.wt, w.seg_gen, nsb, nslots, taken(&mut w.reg)?, taken(&mut w.liverows)?, fields)?
+        };
+    } else {
+        (w.hdr.live_first, w.hdr.live_npages) = unsafe { seg_live_write(w.wt, w.seg_gen, nsb, w.ndocs)? };
+    }
+    w.hdr.seg_gen = w.seg_gen;
+    w.hdr.ndocs = w.ndocs;
+    w.hdr.sum_dl = w.sum_dl;
+    w.hdr.avgdl_ref = w.rf.avgdl;
+    w.hdr.nextents = n as u32;
+    let exts = unsafe { crate::guard::opt_slice(ext, n.max(0) as usize) };
+    let mut blocks = 1u64 + u64::from(w.hdr.live_npages);
+    for e in exts {
+        blocks += u64::from(e.nblocks);
+    }
+    let hdr_blk = seg_wt_write_seghdr(unsafe { &*w.wt }, &w.hdr, exts)?;
+    *entry = SiftSegEntry {
+        seg_gen: w.seg_gen,
+        kind: SIFT_SEG_IMMUTABLE,
+        format: w.fmt,
+        flags: if w.positions { SIFT_SEG_POSITIONS } else { 0 },
+        header_blk: hdr_blk,
+        sb_lo: w.hdr.sb_lo,
+        sb_hi: w.hdr.sb_hi,
+        reserved: 0,
+        pad: 0,
+        ndocs: w.ndocs,
+        sum_dl: w.sum_dl,
+        bytes: blocks * (BLCKSZ as u64),
+    };
+    #[cfg(feature = "host-pg")]
+    drop(w.columns.take());
     Ok(())
 }

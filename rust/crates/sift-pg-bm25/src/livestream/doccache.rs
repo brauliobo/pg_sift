@@ -71,34 +71,35 @@ fn sbdocs_mark_dead(
     slots: &CSBDocSlots,
     dead: &mut [u8],
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let group = seg_live_rows_rs(seg, sb)?;
-        let g_ref = group.as_ref();
-        let mut row = g_ref.map_or(ptr::null(), |g| g.off);
-        let gw = g_ref.map_or(0, |g| g.w as usize);
-        let (ix, mut any) = (&*dm.ix, 0u64);
-        for p in 0..SIFT_SB_PAGES {
-            let present = opt_slice(dm.om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS), SIFT_OFFMASK_WORDS);
-            let mut live = OffsetMask::default();
-            if let Some(g) = g_ref
-                && ((g.pages[p / 64] >> (p % 64)) & 1) != 0
-            {
+    let group = seg_live_rows_rs(seg, sb)?;
+    let g_ref = group.as_ref();
+    let mut row = g_ref.map_or(ptr::null(), |g| g.off);
+    let gw = g_ref.map_or(0, |g| g.w as usize);
+    let (ix, mut any) = (unsafe { &*dm.ix }, 0u64);
+    for p in 0..SIFT_SB_PAGES {
+        let present =
+            unsafe { opt_slice(dm.om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS), SIFT_OFFMASK_WORDS) };
+        let mut live = OffsetMask::default();
+        if let Some(g) = g_ref
+            && ((g.pages[p / 64] >> (p % 64)) & 1) != 0
+        {
+            unsafe {
                 sift_pg_base::guard::copy_opt(row, live.as_mut_ptr().cast(), gw);
                 row = row.add(gw);
             }
-            if ix.rows[p].is_null() {
-                continue;
-            }
-            for (wd, (&pw, &lw)) in present.iter().zip(live.iter()).enumerate() {
-                let m = pw & !lw;
-                if m != 0 {
-                    sift_bm25::segment::masks::insert_rows(dead, slots.offset(p) as usize + wd * 64, m);
-                }
-                any |= m;
-            }
         }
-        Ok(any != 0)
+        if ix.rows[p].is_null() {
+            continue;
+        }
+        for (wd, (&pw, &lw)) in present.iter().zip(live.iter()).enumerate() {
+            let m = pw & !lw;
+            if m != 0 {
+                sift_bm25::segment::masks::insert_rows(dead, slots.offset(p) as usize + wd * 64, m);
+            }
+            any |= m;
+        }
     }
+    Ok(any != 0)
 }
 impl DocSet {
     pub(crate) fn new(mcxt: &HostMemCtx, budget: usize, shared: bool) -> Result<Self, SiftError> {
@@ -121,76 +122,78 @@ impl DocSet {
         seg: &mut CSiftSegment,
         sb: u32,
     ) -> Result<&'a CSBDocs, SiftError> {
-        unsafe {
-            let generation = seg.entry.seg_gen;
-            let idx =
-                ((u64::from(sb).wrapping_mul(0x9e37_79b1).wrapping_add(generation)) % self.nbuckets as u64) as usize;
-            let bucket = &mut opt_slice_mut(self.buckets, self.nbuckets)[idx];
-            let mut next = *bucket;
-            while let Some(e) = next.as_ref() {
-                if e.generation == generation && e.sb == sb {
-                    return Ok(e);
-                }
-                next = e.collision;
-            }
-            if let Some(e) = spare.0.as_ref()
-                && e.generation == generation
-                && e.sb == sb
-            {
+        let generation = seg.entry.seg_gen;
+        let idx = ((u64::from(sb).wrapping_mul(0x9e37_79b1).wrapping_add(generation)) % self.nbuckets as u64) as usize;
+        let bucket = &mut unsafe { opt_slice_mut(self.buckets, self.nbuckets) }[idx];
+        let mut next = *bucket;
+        while let Some(e) = unsafe { next.as_ref() } {
+            if e.generation == generation && e.sb == sb {
                 return Ok(e);
             }
-            let mut ch = <CSiftDocChunk as FromZeros>::new_zeroed();
-            if !seg_docs_rs(seg, sb, &mut ch)? {
-                return Err(seg_corrupt_err(seg, c"A posting lies in a superblock without docs."));
+            next = e.collision;
+        }
+        if let Some(e) = unsafe { spare.0.as_ref() }
+            && e.generation == generation
+            && e.sb == sb
+        {
+            return Ok(e);
+        }
+        let mut ch = <CSiftDocChunk as FromZeros>::new_zeroed();
+        if !seg_docs_rs(seg, sb, &mut ch)? {
+            return Err(seg_corrupt_err(seg, c"A posting lies in a superblock without docs."));
+        }
+        seg_note_stream_docs(ch.ndocs);
+        ch.dirty = (seg.entry.flags & SIFT_SEG_DIRTY) != 0;
+        let dm = core::ptr::from_mut(indexed_rs(seg, &ch)?);
+        let dm_ref = unsafe { &*dm };
+        let bits = dl_code_bits(dm_ref.dlcode);
+        let mut slots = <CSBDocSlots as FromZeros>::new_zeroed();
+        let total = sbdocs_layout(dm_ref, bits, &mut slots);
+        let dllen = ((total as usize) * bits) / 8;
+        let deadlen = if ch.dirty { (total as usize).div_ceil(8) } else { 0 };
+        let size = size_of::<CSBDocs>() + dllen + deadlen;
+        let cache = self.used.saturating_add(align8(size)) <= self.budget;
+        let raw: *mut CSBDocs = if cache && !self.share.is_null() {
+            unsafe { self.share.add(self.used).cast() }
+        } else {
+            if !cache {
+                spare.release();
             }
-            seg_note_stream_docs(ch.ndocs);
-            ch.dirty = (seg.entry.flags & SIFT_SEG_DIRTY) != 0;
-            let dm = core::ptr::from_mut(indexed_rs(seg, &ch)?);
-            let bits = dl_code_bits((*dm).dlcode);
-            let mut slots = <CSBDocSlots as FromZeros>::new_zeroed();
-            let total = sbdocs_layout(&*dm, bits, &mut slots);
-            let dllen = ((total as usize) * bits) / 8;
-            let deadlen = if ch.dirty { (total as usize).div_ceil(8) } else { 0 };
-            let size = size_of::<CSBDocs>() + dllen + deadlen;
-            let cache = self.used.saturating_add(align8(size)) <= self.budget;
-            let raw: *mut CSBDocs = if cache && !self.share.is_null() {
-                self.share.add(self.used).cast()
-            } else {
-                if !cache {
-                    spare.release();
-                }
-                pg_alloc_res(self.entries.as_ref(), size, false, false)?.as_mut_ptr().cast()
-            };
+            pg_alloc_res(unsafe { self.entries.as_ref() }, size, false, false)?.as_mut_ptr().cast()
+        };
+        let (dl, dead_sl) = unsafe {
             let dl = raw.add(1).cast::<u8>();
-            sift_pg_base::guard::copy_opt((*dm).row0, dl, dllen);
+            sift_pg_base::guard::copy_opt(dm_ref.row0, dl, dllen);
             let dead = dl.add(dllen);
             sift_pg_base::zero::zero_slice(dead, deadlen);
-            let dead = opt_slice_mut(dead, deadlen);
-            let dead = if ch.dirty && sbdocs_mark_dead(seg, &mut *dm, sb, &slots, dead)? {
-                CxSlice::bind(dead)
-            } else {
-                CxSlice::default()
-            };
+            (opt_slice(dl, dllen), opt_slice_mut(dead, deadlen))
+        };
+        let dead = if ch.dirty && sbdocs_mark_dead(seg, dm_ref, sb, &slots, dead_sl)? {
+            CxSlice::bind(dead_sl)
+        } else {
+            CxSlice::default()
+        };
+        unsafe {
             raw.write(CSBDocs {
                 generation,
                 collision: *bucket,
                 sb,
-                code: (*dm).dlcode,
-                dl: CxSlice::bind(opt_slice(dl, dllen)),
+                code: dm_ref.dlcode,
+                dl: CxSlice::bind(dl),
                 dead,
                 slots,
             });
-            if cache {
-                *bucket = raw;
-                self.used += align8(size);
-            } else {
-                spare.0 = raw;
-            }
-            if self.shared {
-                sift_seg_release_sb(seg);
-            }
-            Ok(&*raw)
         }
+        if cache {
+            *bucket = raw;
+            self.used += align8(size);
+        } else {
+            spare.0 = raw;
+        }
+        if self.shared {
+            sift_seg_release_sb(seg);
+        }
+        Ok(unsafe { &*raw })
     }
 }
 impl CSBDocs {

@@ -8,7 +8,6 @@ use crate::kernels::sift_kern;
 use crate::pos_driver::RsPosCache;
 use crate::post_stream::PostingStream;
 use crate::posting::{Damage, Resident};
-use crate::posting_tf_api::sift_post_rewind;
 use crate::query_api::checked_call;
 use crate::seg_abi::CSiftStreamReader;
 use crate::{SiftCur, SiftTermInfo};
@@ -201,52 +200,46 @@ fn post_attach<'a>(
     verify: bool,
 ) -> &'a mut CSiftPostingCursor<'a> {
     let c_ptr = host_alloc_zero_checked::<CSiftPostingCursor<'a>>(mcxt).as_mut_ptr().cast::<CSiftPostingCursor<'a>>();
-    unsafe {
-        let c = &mut *c_ptr;
-        c.info = *info;
-        c.mcxt = mcxt;
-        c.cur.buf = cursor_buf_alloc(mcxt, info);
-        let Some(blob) = blob else {
-            if !post_validate_inline(
-                info.flags,
-                info.df,
-                opt_slice(info.inline_keys.as_ptr(), (info.df as usize).min(2)),
-            ) {
-                raise_corrupt_blob(info);
-            }
-            if (info.flags & SIFT_TERM_POS) != 0 {
-                c.poslen = info.pos_len;
-                let mut praw = ptr::null_mut();
-                checked_call(|eb| {
-                    pg_alloc(crate::host::context_ptr(mcxt), info.pos_len as usize, false, false, &mut praw, eb)
-                });
-                sift_pg_base::guard::copy_opt(info.inline_pos, praw.cast::<u8>(), info.pos_len as usize);
-                c.info.inline_pos = praw.cast::<u8>();
-            }
-            let keys = &info.inline_keys[..(info.df as usize).min(info.inline_keys.len())];
-            let kept = crate::host::host_alloc_arr_checked::<u64>(mcxt, keys.len(), false, false);
-            c.inline = crate::posting::PostingSlice::new(kept[..keys.len()].write_copy_of_slice(keys));
-            sift_post_rewind(c_ptr);
-            return &mut *c_ptr;
-        };
-        c.sr = sr.map_or(ptr::null_mut(), ptr::from_mut);
-        c.posoff = info.post_off + blob.len() as u64;
-        let (resident, nck) = match Resident::attach(info, blob, verify) {
-            Ok(post) => post,
-            Err(Damage::Dictionary) => raise_corrupt_blob(info),
-            Err(Damage::Malformed(detail)) => raise_malformed_blob(info, detail),
-            Err(Damage::Codec(detail)) => sift_codec_corrupt(detail.as_ptr()),
-        };
-        if info.flags & SIFT_TERM_POS != 0 {
-            c.poslen = info.pos_len;
+    let c = unsafe { &mut *c_ptr };
+    c.info = *info;
+    c.mcxt = mcxt;
+    c.cur.buf = cursor_buf_alloc(mcxt, info);
+    let Some(blob) = blob else {
+        if !post_validate_inline(info.flags, info.df, &info.inline_keys[..(info.df as usize).min(2)]) {
+            raise_corrupt_blob(info);
         }
-        c.nck = nck;
-        c.ng = resident.score_count() as u32;
-        c.nbmw = (resident.bmw.len() / core::mem::size_of::<crate::SiftBmw128>()) as u32;
-        c.resident = resident;
-        sift_post_rewind(c_ptr);
+        if (info.flags & SIFT_TERM_POS) != 0 {
+            c.poslen = info.pos_len;
+            let mut praw = ptr::null_mut();
+            checked_call(|eb| unsafe {
+                pg_alloc(crate::host::context_ptr(mcxt), info.pos_len as usize, false, false, &mut praw, eb)
+            });
+            unsafe { sift_pg_base::guard::copy_opt(info.inline_pos, praw.cast::<u8>(), info.pos_len as usize) };
+            c.info.inline_pos = praw.cast::<u8>();
+        }
+        let keys = &info.inline_keys[..(info.df as usize).min(info.inline_keys.len())];
+        let kept = crate::host::host_alloc_arr_checked::<u64>(mcxt, keys.len(), false, false);
+        c.inline = crate::posting::PostingSlice::new(kept[..keys.len()].write_copy_of_slice(keys));
+        crate::posting_tf_api::post_rewind(c);
+        return c;
+    };
+    c.sr = sr.map_or(ptr::null_mut(), ptr::from_mut);
+    c.posoff = info.post_off + blob.len() as u64;
+    let (resident, nck) = match Resident::attach(info, blob, verify) {
+        Ok(post) => post,
+        Err(Damage::Dictionary) => raise_corrupt_blob(info),
+        Err(Damage::Malformed(detail)) => raise_malformed_blob(info, detail),
+        Err(Damage::Codec(detail)) => unsafe { sift_codec_corrupt(detail.as_ptr()) },
+    };
+    if info.flags & SIFT_TERM_POS != 0 {
+        c.poslen = info.pos_len;
     }
-    unsafe { &mut *c_ptr }
+    c.nck = nck;
+    c.ng = resident.score_count() as u32;
+    c.nbmw = (resident.bmw.len() / core::mem::size_of::<crate::SiftBmw128>()) as u32;
+    c.resident = resident;
+    crate::posting_tf_api::post_rewind(c);
+    c
 }
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum PostOpenMode {
@@ -262,52 +255,45 @@ fn post_open_mode<'a>(
 ) -> &'a mut CSiftPostingCursor<'a> {
     let mut bytes = None;
     let mut handle = None;
-    unsafe {
-        if (info.flags & SIFT_TERM_INLINE) == 0 {
-            let len = blob_len_checked(info);
-            let blob;
-            let mut kept = false;
-            if mode != PostOpenMode::Cached || len < blob_keep_min() {
-                let mut braw = ptr::null_mut();
-                checked_call(|eb| {
-                    pg_alloc_aligned(
-                        crate::host::context_ptr(mcxt),
-                        len + SIFT_KERN_PAD,
-                        SIFT_SIMD_ALIGN,
-                        false,
-                        &mut braw,
-                        eb,
-                    )
-                });
-                blob = braw.cast::<u8>();
-            } else {
-                let cached = unwrap_or_raise(pg_segcache_get_sr(
-                    &mut *sr,
-                    SIFT_SEGCACHE_BLOB,
-                    info.post_off,
+    if (info.flags & SIFT_TERM_INLINE) == 0 {
+        let len = blob_len_checked(info);
+        let blob;
+        let mut kept = false;
+        if mode != PostOpenMode::Cached || len < blob_keep_min() {
+            let mut braw = ptr::null_mut();
+            checked_call(|eb| unsafe {
+                pg_alloc_aligned(
+                    crate::host::context_ptr(mcxt),
                     len + SIFT_KERN_PAD,
-                    mcxt,
-                ));
-                (kept, handle) = (cached.hit, cached.handle);
-                blob = cached.obj.cast::<u8>();
-            }
-            if kept {
-                pg_post_stat(2, 1);
-            } else {
-                pg_post_stat(3, 1);
-                pg_post_stat(4, (len + SIFT_KERN_PAD) as u64);
-                unwrap_or_raise(seg_sr_read(&mut *sr, info.post_off, crate::guard::opt_slice_mut(blob, len)));
-                opt_slice_mut(blob, len + SIFT_KERN_PAD)[len..].fill(0);
-            }
-            bytes = Some(opt_slice(blob, len));
+                    SIFT_SIMD_ALIGN,
+                    false,
+                    &mut braw,
+                    eb,
+                )
+            });
+            blob = braw.cast::<u8>();
+        } else {
+            let cached =
+                unwrap_or_raise(pg_segcache_get_sr(sr, SIFT_SEGCACHE_BLOB, info.post_off, len + SIFT_KERN_PAD, mcxt));
+            (kept, handle) = (cached.hit, cached.handle);
+            blob = cached.obj.cast::<u8>();
         }
-        let c = post_attach(info, mcxt, bytes, Some(sr), mode == PostOpenMode::Verified);
-        c.uncached = mode == PostOpenMode::Uncached;
-        if let Some(pin) = handle {
-            pin.ready();
+        if kept {
+            pg_post_stat(2, 1);
+        } else {
+            pg_post_stat(3, 1);
+            pg_post_stat(4, (len + SIFT_KERN_PAD) as u64);
+            unwrap_or_raise(seg_sr_read(sr, info.post_off, unsafe { crate::guard::opt_slice_mut(blob, len) }));
+            unsafe { opt_slice_mut(blob, len + SIFT_KERN_PAD)[len..].fill(0) };
         }
-        c
+        bytes = Some(unsafe { opt_slice(blob, len) });
     }
+    let c = post_attach(info, mcxt, bytes, Some(sr), mode == PostOpenMode::Verified);
+    c.uncached = mode == PostOpenMode::Uncached;
+    if let Some(pin) = handle {
+        pin.ready();
+    }
+    c
 }
 pub unsafe extern "C" fn sift_post_open<'a>(
     sr: *mut CSiftStreamReader,
@@ -374,48 +360,42 @@ pub fn sift_post_open_stream<'a>(
     info: &SiftTermInfo,
     mcxt: Option<&'a HostMemCtx>,
 ) -> &'a mut CSiftPostingCursor<'a> {
-    unsafe {
-        if (info.flags & SIFT_TERM_INLINE) != 0 {
-            return sift_post_open_uncached(sr, info, mcxt);
-        }
-        let len = blob_len_checked(info);
-        if len < blob_keep_min() {
-            return sift_post_open_uncached(sr, info, mcxt);
-        }
-        let restart_cnt = info.df / SIFT_LIST_RESTART_STEP as u32;
-        if (info.flags & SIFT_TERM_SPARSE) != 0 && !((info.flags & SIFT_TERM_FMT11) != 0 && restart_cnt > 0) {
-            return sift_post_open_uncached(sr, info, mcxt);
-        }
-        let c_ptr =
-            host_alloc_zero_checked::<CSiftPostingCursor<'a>>(mcxt).as_mut_ptr().cast::<CSiftPostingCursor<'a>>();
-        {
-            let c = &mut *c_ptr;
-            c.info = *info;
-            c.mcxt = mcxt;
-            c.sr = sr;
-            c.cur.buf = cursor_buf_alloc(mcxt, info);
-            c.posoff = info.post_off + (len as u64);
-        }
-        let c = &mut *c_ptr;
-        let mut host = PostCursorHost::new(Cell::from_mut(&mut *sr), c.allocation_bytes());
-        let (state, meta) = unwrap_or_raise(PostStreamState::open(
-            &mut host,
-            info.post_off,
-            len as u64,
-            info.codec_len,
-            info.df,
-            info.nnib,
-            info.pos_len,
-            info.flags,
-        ));
-        c.attach_stream(state);
-        c.ng = meta.ng;
-        c.nbmw = meta.nbmw;
-        c.poslen = meta.poslen;
-        c.nck = meta.nck;
-        sift_post_rewind(c_ptr);
-        &mut *c_ptr
+    if (info.flags & SIFT_TERM_INLINE) != 0 {
+        return sift_post_open_uncached(sr, info, mcxt);
     }
+    let len = blob_len_checked(info);
+    if len < blob_keep_min() {
+        return sift_post_open_uncached(sr, info, mcxt);
+    }
+    let restart_cnt = info.df / SIFT_LIST_RESTART_STEP as u32;
+    if (info.flags & SIFT_TERM_SPARSE) != 0 && !((info.flags & SIFT_TERM_FMT11) != 0 && restart_cnt > 0) {
+        return sift_post_open_uncached(sr, info, mcxt);
+    }
+    let c_ptr = host_alloc_zero_checked::<CSiftPostingCursor<'a>>(mcxt).as_mut_ptr().cast::<CSiftPostingCursor<'a>>();
+    let c = unsafe { &mut *c_ptr };
+    c.info = *info;
+    c.mcxt = mcxt;
+    c.sr = sr;
+    c.cur.buf = cursor_buf_alloc(mcxt, info);
+    c.posoff = info.post_off + (len as u64);
+    let mut host = PostCursorHost::new(Cell::from_mut(sr), c.allocation_bytes());
+    let (state, meta) = unwrap_or_raise(PostStreamState::open(
+        &mut host,
+        info.post_off,
+        len as u64,
+        info.codec_len,
+        info.df,
+        info.nnib,
+        info.pos_len,
+        info.flags,
+    ));
+    c.attach_stream(state);
+    c.ng = meta.ng;
+    c.nbmw = meta.nbmw;
+    c.poslen = meta.poslen;
+    c.nck = meta.nck;
+    crate::posting_tf_api::post_rewind(c);
+    c
 }
 #[derive(Clone, Copy, Debug)]
 #[repr(transparent)]
@@ -442,23 +422,21 @@ impl<'p> RankPosting<'p> {
         sift_post_window_seek(self.write(), start, gid)
     }
     pub(crate) fn fork(&self, mcxt: Option<&'p HostMemCtx>) -> Self {
-        unsafe {
-            let src_ref = self.read();
-            let c_ptr = crate::host::host_alloc_arr_checked::<CSiftPostingCursor<'p>>(mcxt, 1, false, false)
-                .as_mut_ptr()
-                .cast::<CSiftPostingCursor<'p>>();
-            sift_pg_base::guard::copy_opt(src_ref, c_ptr, 1);
-            let c = &mut *c_ptr;
-            c.mcxt = mcxt;
-            c.bounds = Default::default();
-            c.pos_cache = ptr::null_mut();
-            c.cur.buf = cursor_buf_alloc(mcxt, &src_ref.info);
-            if let Some(stream) = src_ref.cur.stream.get() {
-                c.attach_stream(stream.state.clone_fresh());
-            }
-            crate::posting_tf_api::post_rewind(c);
-            Self::bind(c)
+        let src_ref = self.read();
+        let c_ptr = crate::host::host_alloc_arr_checked::<CSiftPostingCursor<'p>>(mcxt, 1, false, false)
+            .as_mut_ptr()
+            .cast::<CSiftPostingCursor<'p>>();
+        unsafe { sift_pg_base::guard::copy_opt(src_ref, c_ptr, 1) };
+        let c = unsafe { &mut *c_ptr };
+        c.mcxt = mcxt;
+        c.bounds = Default::default();
+        c.pos_cache = ptr::null_mut();
+        c.cur.buf = cursor_buf_alloc(mcxt, &src_ref.info);
+        if let Some(stream) = src_ref.cur.stream.get() {
+            c.attach_stream(stream.state.clone_fresh());
         }
+        crate::posting_tf_api::post_rewind(c);
+        Self::bind(c)
     }
 }
 pub unsafe extern "C" fn sift_post_cursor<'p>(c: *mut CSiftPostingCursor<'p>) -> *mut SiftCur<'p> {

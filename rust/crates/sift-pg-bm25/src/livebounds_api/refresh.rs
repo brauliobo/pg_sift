@@ -55,25 +55,23 @@ struct BoundScan<'a> {
     dl: [*const u16; SIFT_BLK_PAGES],
 }
 fn sb_dirty_blocks_res(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64) -> Result<u32, SiftError> {
-    unsafe {
-        let r = docref_rs(&mut *seg, dm, i as u32)?;
-        let sb = r.sb;
-        load_sb_rs(&mut *seg, dm, i)?;
-        index_sb_rs(&mut *seg, dm)?;
-        let rows = live_rows_for(seg, sb, &dm.pagemask)?;
-        let ix = &*dm.ix;
-        let mut has_row = [false; SIFT_SB_PAGES];
-        for (p, hr) in has_row.iter_mut().enumerate() {
-            *hr = !ix.rows[p].is_null();
-        }
-        Ok(sb_dirty_blocks(
-            &has_row,
-            &ix.maskidx,
+    let r = docref_rs(seg, dm, i as u32)?;
+    let sb = r.sb;
+    load_sb_rs(seg, dm, i)?;
+    index_sb_rs(seg, dm)?;
+    let rows = live_rows_for(seg, sb, &dm.pagemask)?;
+    let ix = unsafe { &*dm.ix };
+    let mut has_row = [false; SIFT_SB_PAGES];
+    for (p, hr) in has_row.iter_mut().enumerate() {
+        *hr = !ix.rows[p].is_null();
+    }
+    let (om, roff) = unsafe {
+        (
             opt_slice(dm.om, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS),
             opt_slice(rows.off, (dm.np.max(0) as usize) * (rows.w as usize)),
-            rows.w as usize,
-        ))
-    }
+        )
+    };
+    Ok(sb_dirty_blocks(&has_row, &ix.maskidx, om, roff, rows.w as usize))
 }
 impl DirtyBlocks for DirtyScan<'_> {
     fn docref_sb(&mut self, i: i64) -> Result<u32, SiftError> {
@@ -206,79 +204,77 @@ impl LiveBoundsHost for BoundScan<'_> {
     }
 }
 pub(crate) fn sift_seg_refresh_bounds(seg: &mut CSiftSegment, score: &CSiftScoreRef) -> Result<(), SiftError> {
-    unsafe {
-        let live = seg_live_of(seg);
-        let h = seg_live2_header(&live)?;
-        let Some(bh) = pg_live2_bounds_header(&live, &h)?.filter(|bh| bh.ndead != h.ndead) else {
-            return Ok(());
-        };
-        let nsb = i64::from(docmap_rs(seg)?.nsb);
-        let sb_lo = seg.header().sb_lo;
-        (*live2_rs(seg)?).rok = false;
-        let dirty = collect_dirty_sbs(&mut DirtyScan { seg, live, h }, nsb, sb_lo, u64::from(h.nsb).div_ceil(8))?;
-        let mut heap = BoundHeap::new(bh.cap.min(SIFT_LIVE2_BOUNDS_MAX) as usize);
-        if !dirty.is_empty() {
-            let nf = seg_nfields_rs(seg)?;
-            let termcx = mcxt_create(pg_mcxt_current().as_ref(), c"sift live bounds term", false)?;
-            let mut tf = Vec::new();
-            let dict = &mut *seg.dict;
-            let result = dict.scan(None, None, |term, info| {
-                if (info.flags & SIFT_TERM_INLINE) != 0 || info.df == 0 {
-                    return Ok(true);
-                }
-                let field = match term.first() {
-                    Some(&b) if is_field_term(b, nf) => c_int::from(b - SIFT_FIELD_BASE),
-                    _ => -1,
-                };
-                let avgdl = if field >= 0 { sift_seg_field_avgdl_ref(seg, field) } else { seg.header().avgdl_ref };
-                let pc = &mut *seg_post_open_local(seg, info, Some(termcx));
-                let mut scan = BoundScan {
-                    seg,
-                    gb: post_bounds(pc),
-                    pc,
-                    dc: FromZeros::new_zeroed(),
-                    bm: SiftBm25 {
-                        k1: score.k1,
-                        b: score.b,
-                        avgdl: if avgdl <= 0.0 { 1.0 } else { avgdl },
-                        c0: 0.0,
-                        c1: 0.0,
-                    },
-                    blk_tf: &mut tf,
-                    dl: [ptr::null(); SIFT_BLK_PAGES],
-                };
-                let result = tighten_term_bounds(&mut scan, &dirty, info.post_off, info.df, field, &mut heap);
-                seg_sr_release(&mut seg.sr);
-                pg_mcxt_reset(Some(termcx));
-                result?;
-                check_interrupts_err()?;
-                Ok(true)
-            });
-            pg_mcxt_delete(Some(termcx));
+    let live = seg_live_of(seg);
+    let h = seg_live2_header(&live)?;
+    let Some(bh) = pg_live2_bounds_header(&live, &h)?.filter(|bh| bh.ndead != h.ndead) else {
+        return Ok(());
+    };
+    let nsb = i64::from(docmap_rs(seg)?.nsb);
+    let sb_lo = seg.header().sb_lo;
+    live2_rs(seg)?.rok = false;
+    let dirty = collect_dirty_sbs(&mut DirtyScan { seg, live, h }, nsb, sb_lo, u64::from(h.nsb).div_ceil(8))?;
+    let mut heap = BoundHeap::new(bh.cap.min(SIFT_LIVE2_BOUNDS_MAX) as usize);
+    if !dirty.is_empty() {
+        let nf = seg_nfields_rs(seg)?;
+        let termcx = mcxt_create(unsafe { pg_mcxt_current().as_ref() }, c"sift live bounds term", false)?;
+        let mut tf = Vec::new();
+        let dict = unsafe { &mut *seg.dict };
+        let result = dict.scan(None, None, |term, info| {
+            if (info.flags & SIFT_TERM_INLINE) != 0 || info.df == 0 {
+                return Ok(true);
+            }
+            let field = match term.first() {
+                Some(&b) if is_field_term(b, nf) => c_int::from(b - SIFT_FIELD_BASE),
+                _ => -1,
+            };
+            let avgdl = if field >= 0 { sift_seg_field_avgdl_ref(seg, field) } else { seg.header().avgdl_ref };
+            let pc = seg_post_open_local(seg, info, Some(termcx));
+            let mut scan = BoundScan {
+                seg,
+                gb: post_bounds(pc),
+                pc,
+                dc: FromZeros::new_zeroed(),
+                bm: SiftBm25 {
+                    k1: score.k1,
+                    b: score.b,
+                    avgdl: if avgdl <= 0.0 { 1.0 } else { avgdl },
+                    c0: 0.0,
+                    c1: 0.0,
+                },
+                blk_tf: &mut tf,
+                dl: [ptr::null(); SIFT_BLK_PAGES],
+            };
+            let result = tighten_term_bounds(&mut scan, &dirty, info.post_off, info.df, field, &mut heap);
+            seg_sr_release(&mut seg.sr);
+            pg_mcxt_reset(Some(termcx));
             result?;
-        }
-        let entries: Vec<_> = heap
-            .drain_sorted()
-            .into_iter()
-            .map(|entry| SiftLive2BoundEntryC {
-                post_off: entry.post_off,
-                sb: entry.sb,
-                pad: entry.pad,
-                blk: core::array::from_fn(|i| entry.blk[i]),
-            })
-            .collect();
-        let result = crate::dispatch::host_try(|| {
-            crate::bm25::sift_live2_set_bounds(
-                &*ptr::from_ref(&live).cast(),
-                &*ptr::from_ref(&h).cast(),
-                opt_slice(entries.as_ptr().cast(), entries.len()),
-                h.ndead,
-            )
+            check_interrupts_err()?;
+            Ok(true)
         });
-        let l2 = &mut *live2_rs(seg)?;
-        l2.bounds_loaded = false;
-        l2.rok = false;
-        seg_sr_release(&mut seg.sr);
-        result
+        pg_mcxt_delete(Some(termcx));
+        result?;
     }
+    let entries: Vec<_> = heap
+        .drain_sorted()
+        .into_iter()
+        .map(|entry| SiftLive2BoundEntryC {
+            post_off: entry.post_off,
+            sb: entry.sb,
+            pad: entry.pad,
+            blk: core::array::from_fn(|i| entry.blk[i]),
+        })
+        .collect();
+    let result = crate::dispatch::host_try(|| unsafe {
+        crate::bm25::sift_live2_set_bounds(
+            &*ptr::from_ref(&live).cast(),
+            &*ptr::from_ref(&h).cast(),
+            opt_slice(entries.as_ptr().cast(), entries.len()),
+            h.ndead,
+        )
+    });
+    let l2 = live2_rs(seg)?;
+    l2.bounds_loaded = false;
+    l2.rok = false;
+    seg_sr_release(&mut seg.sr);
+    result
 }

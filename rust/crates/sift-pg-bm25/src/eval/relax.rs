@@ -317,59 +317,55 @@ struct ExpandCtx {
     tail_terms: f64,
 }
 fn expand_add(e: &mut ExpandCtx, term: &[u8], info: &SiftTermInfo) -> Result<(), SiftError> {
-    unsafe {
-        let mcxt = e.mcxt;
-        if e.n == e.cap {
-            let old = opt_slice_mut(e.terms.cast(), e.cap as usize);
-            let grown = host_grow_typed::<CLeafTerm>(mcxt.as_ref(), old, 4)?;
-            e.terms = grown.as_mut_ptr().cast();
-            e.cap = grown.len() as c_int;
-        }
-        let idx = e.n as usize;
-        e.n += 1;
-        let slot = &mut opt_slice_mut(e.terms, e.cap as usize)[idx];
-        sift_pg_base::zero::zero_slice(slot, 1);
-        slot.len = term.len() as c_int;
-        slot.info = *info;
-        let tbuf = pg_alloc_res(mcxt.as_ref(), term.len(), false, false)?;
-        tbuf[..term.len()].write_copy_of_slice(term);
-        slot.term = tbuf.as_mut_ptr().cast();
-        if (info.flags & SIFT_TERM_INLINE) != 0 && info.pos_len > 0 {
-            let pbuf = pg_alloc_res(mcxt.as_ref(), info.pos_len as usize, false, false)?.as_mut_ptr().cast::<u8>();
-            sift_pg_base::guard::copy_opt(info.inline_pos, pbuf, info.pos_len as usize);
-            slot.info.inline_pos = pbuf;
-        }
+    let mcxt = unsafe { e.mcxt.as_ref() };
+    if e.n == e.cap {
+        let old = unsafe { opt_slice_mut(e.terms.cast(), e.cap as usize) };
+        let grown = host_grow_typed::<CLeafTerm>(mcxt, old, 4)?;
+        e.terms = grown.as_mut_ptr().cast();
+        e.cap = grown.len() as c_int;
+    }
+    let idx = e.n as usize;
+    e.n += 1;
+    let slot = &mut unsafe { opt_slice_mut(e.terms, e.cap as usize) }[idx];
+    unsafe { sift_pg_base::zero::zero_slice(slot, 1) };
+    slot.len = term.len() as c_int;
+    slot.info = *info;
+    let tbuf = pg_alloc_res(mcxt, term.len(), false, false)?;
+    tbuf[..term.len()].write_copy_of_slice(term);
+    slot.term = tbuf.as_mut_ptr().cast();
+    if (info.flags & SIFT_TERM_INLINE) != 0 && info.pos_len > 0 {
+        let pbuf = pg_alloc_res(mcxt, info.pos_len as usize, false, false)?.as_mut_ptr().cast::<u8>();
+        unsafe { sift_pg_base::guard::copy_opt(info.inline_pos, pbuf, info.pos_len as usize) };
+        slot.info.inline_pos = pbuf;
     }
     Ok(())
 }
 fn expand_visit(e: &mut ExpandCtx, term: &[u8], info: &SiftTermInfo) -> Result<bool, SiftError> {
-    unsafe {
-        if (e.n & 1023) == 0 {
-            check_interrupts_err()?;
-        }
-        if !e.live_in.is_null() && !seg_term_live_rs(&mut *e.live_in, info)? {
-            return Ok(true);
-        }
-        let mut live_info = *info;
-        seg_term_stats_rs(&mut *e.seg, &mut live_info)?;
-        if c_int::from(live_info.max_bound) < e.min_bound {
-            e.left_out = e.left_out.max(live_info.max_bound);
-            return Ok(true);
-        }
-        if e.n == e.limit {
-            e.over = true;
-            if !e.capped || e.kind != SQ_PREFIX as i32 {
-                return Ok(false);
-            }
-            let ndocs = e.ndocs.max(1.0);
-            e.tail_none *= 1.0 - (f64::from(live_info.ldf) / ndocs).min(1.0);
-            e.tail_postings += f64::from(live_info.ldf);
-            e.tail_terms += 1.0;
-            return Ok(true);
-        }
-        expand_add(e, term, &live_info)?;
-        Ok(true)
+    if (e.n & 1023) == 0 {
+        check_interrupts_err()?;
     }
+    if !e.live_in.is_null() && !seg_term_live_rs(unsafe { &mut *e.live_in }, info)? {
+        return Ok(true);
+    }
+    let mut live_info = *info;
+    seg_term_stats_rs(unsafe { &mut *e.seg }, &mut live_info)?;
+    if c_int::from(live_info.max_bound) < e.min_bound {
+        e.left_out = e.left_out.max(live_info.max_bound);
+        return Ok(true);
+    }
+    if e.n == e.limit {
+        e.over = true;
+        if !e.capped || e.kind != SQ_PREFIX as i32 {
+            return Ok(false);
+        }
+        let ndocs = e.ndocs.max(1.0);
+        e.tail_none *= 1.0 - (f64::from(live_info.ldf) / ndocs).min(1.0);
+        e.tail_postings += f64::from(live_info.ldf);
+        e.tail_terms += 1.0;
+        return Ok(true);
+    }
+    expand_add(e, term, &live_info)?;
+    Ok(true)
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn expand_bounded_rs(
@@ -381,47 +377,48 @@ pub(crate) fn expand_bounded_rs(
     min_bound: c_int,
     left_out: Option<&mut u8>,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let seg = p.segments.get_mut(s);
-        let mut e = ExpandCtx {
-            mcxt: p.mcxt,
-            capped: p.capped,
-            ndocs: p.stats.ndocs,
-            kind: (*l.node).kind,
-            seg,
-            live_in: if live_only { seg } else { ptr::null_mut() },
-            terms: ptr::null_mut(),
-            n: 0,
-            cap: 0,
-            over: false,
-            limit,
-            min_bound,
-            left_out: 0,
-            tail_none: 1.0,
-            tail_postings: 0.0,
-            tail_terms: 0.0,
-        };
-        if l.m.is_null() {
-            let term = crate::guard::opt_slice((*l.node).text.cast(), (*l.node).textlen.max(0) as usize);
-            if let Some(info) = seg_lookup_rs(&mut *seg, term)? {
-                expand_add(&mut e, opt_slice((*l.node).text.cast(), (*l.node).textlen.max(0) as usize), &info)?;
-            }
-        } else {
-            let scanned = (*seg).dict_mut().scan_matcher(&*l.m, |term, info| expand_visit(&mut e, term, info));
-            if scanned.is_err() {
-                seg_sr_release(&mut (*seg).sr);
-            }
-            scanned?;
+    let seg = p.segments.get_mut(s);
+    let node = unsafe { &*l.node };
+    let mut e = ExpandCtx {
+        mcxt: p.mcxt,
+        capped: p.capped,
+        ndocs: p.stats.ndocs,
+        kind: node.kind,
+        seg,
+        live_in: if live_only { seg } else { ptr::null_mut() },
+        terms: ptr::null_mut(),
+        n: 0,
+        cap: 0,
+        over: false,
+        limit,
+        min_bound,
+        left_out: 0,
+        tail_none: 1.0,
+        tail_postings: 0.0,
+        tail_terms: 0.0,
+    };
+    if l.m.is_null() {
+        let term = unsafe { crate::guard::opt_slice(node.text.cast(), node.textlen.max(0) as usize) };
+        if let Some(info) = seg_lookup_rs(seg, term)? {
+            expand_add(&mut e, term, &info)?;
         }
-        seg_sr_release(&mut (*seg).sr);
+    } else {
+        let scanned = seg.dict_mut().scan_matcher(unsafe { &*l.m }, |term, info| expand_visit(&mut e, term, info));
+        if scanned.is_err() {
+            seg_sr_release(&mut seg.sr);
+        }
+        scanned?;
+    }
+    seg_sr_release(&mut seg.sr);
+    unsafe {
         *l.nterms.add(s) = e.n;
         *l.terms.add(s) = e.terms;
-        l.tail_none *= e.tail_none;
-        l.tail_postings += e.tail_postings;
-        l.tail_terms += e.tail_terms;
-        if let Some(lo) = left_out {
-            *lo = e.left_out;
-        }
-        Ok(e.over)
     }
+    l.tail_none *= e.tail_none;
+    l.tail_postings += e.tail_postings;
+    l.tail_terms += e.tail_terms;
+    if let Some(lo) = left_out {
+        *lo = e.left_out;
+    }
+    Ok(e.over)
 }

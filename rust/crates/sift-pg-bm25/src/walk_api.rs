@@ -121,44 +121,44 @@ pub(super) struct Walk {
     pub(super) nslots: u32,
 }
 fn walk_docs(w: &mut Walk) {
-    unsafe {
-        let seg = w.seg;
-        let dm = unwrap_or_raise(docmap_rs(&mut *seg));
-        let st = &mut *w.st;
-        let mut sum = 0u64;
-        for i in 0..i64::from(dm.nsb) {
-            let dm_ptr = core::ptr::from_mut(dm);
-            unwrap_or_raise(load_sb_rs(&mut *seg, &mut *dm_ptr, i).and_then(|()| index_sb_rs(&mut *seg, &mut *dm_ptr)));
-            let dm = &mut *dm_ptr;
-            st.parts.docmap_presence += dm.reclen;
-            for p in 0..SIFT_SB_PAGES {
-                let ix = &*dm.ix;
-                let blk = dm.current.sb * (SIFT_SB_PAGES as u32) + (p as u32);
-                if !ix.rows[p].is_null() {
-                    let om = dm.om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS);
-                    let code = dm.dlcode;
-                    let row = unwrap_or_raise(dl_row_rs(dm, p));
-                    let rb = sift_bm25::segment::dl_row_bytes(code, row.len()) as u64;
-                    st.parts.docmap_dl += rb;
-                    st.parts.docmap_presence -= rb;
-                    let offsets = &*om.cast();
-                    if let Err((bad_off, bad_dl)) = walk_check_dl_row(offsets, row, w.verify, &mut w.ndocs, &mut sum) {
-                        walk_corrupt_fmt(&*seg, format_args!("Absent slot ({blk},{}) has dl {bad_dl}.", bad_off + 1));
-                    }
+    let seg = w.seg;
+    let dm = unwrap_or_raise(docmap_rs(unsafe { &mut *seg }));
+    let st = unsafe { &mut *w.st };
+    let mut sum = 0u64;
+    for i in 0..i64::from(dm.nsb) {
+        let dm_ptr = core::ptr::from_mut(dm);
+        unwrap_or_raise(
+            load_sb_rs(unsafe { &mut *seg }, unsafe { &mut *dm_ptr }, i)
+                .and_then(|()| index_sb_rs(unsafe { &mut *seg }, unsafe { &mut *dm_ptr })),
+        );
+        let dm = unsafe { &mut *dm_ptr };
+        st.parts.docmap_presence += dm.reclen;
+        for p in 0..SIFT_SB_PAGES {
+            let ix = unsafe { &*dm.ix };
+            let blk = dm.current.sb * (SIFT_SB_PAGES as u32) + (p as u32);
+            if !ix.rows[p].is_null() {
+                let offsets = unsafe { &*dm.om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS).cast() };
+                let code = dm.dlcode;
+                let row = unwrap_or_raise(dl_row_rs(dm, p));
+                let rb = sift_bm25::segment::dl_row_bytes(code, row.len()) as u64;
+                st.parts.docmap_dl += rb;
+                st.parts.docmap_presence -= rb;
+                if let Err((bad_off, bad_dl)) = walk_check_dl_row(offsets, row, w.verify, &mut w.ndocs, &mut sum) {
+                    walk_corrupt_fmt(
+                        unsafe { &*seg },
+                        format_args!("Absent slot ({blk},{}) has dl {bad_dl}.", bad_off + 1),
+                    );
                 }
             }
-            unwrap_or_raise(check_interrupts_err());
         }
-        let h = (*seg).header();
-        if w.ndocs != h.ndocs || sum != h.sum_dl {
-            walk_corrupt_fmt(
-                &*seg,
-                format_args!(
-                    "DOCMAP holds {} docs and {} tokens, the header {} and {}.",
-                    w.ndocs, sum, h.ndocs, h.sum_dl
-                ),
-            );
-        }
+        unwrap_or_raise(check_interrupts_err());
+    }
+    let h = unsafe { (*seg).header() };
+    if w.ndocs != h.ndocs || sum != h.sum_dl {
+        walk_corrupt_fmt(
+            unsafe { &*seg },
+            format_args!("DOCMAP holds {} docs and {} tokens, the header {} and {}.", w.ndocs, sum, h.ndocs, h.sum_dl),
+        );
     }
 }
 fn check_record(
@@ -170,33 +170,31 @@ fn check_record(
     tf: u8,
     dl: u16,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let ckpt = sift_post_pos_ckpt_ok(pr, rank);
-        let rec = next_record(pr)?;
-        let reclen = rec.len();
-        let (used, cnt, last) = sift_bm25::posting::phrase::pos_next_record(rec)
-            .ok_or_else(|| SiftError::corrupt_index("sift: truncated position record"))?;
-        let tstr = core::str::from_utf8(tbytes).unwrap_or("");
-        if used != reclen {
-            walk_corrupt_fmt(
-                &*w.seg,
-                format_args!(
-                    "Posting ({},{}) of \"{tstr}\" has a position record of {reclen} bytes holding another number.",
-                    (key >> 16) as u32,
-                    (key & 0xFFFF) as u32
-                ),
-            );
-        }
-        if !sift_bm25::walk_verify::verify_pos_record_meta(ckpt, tf, dl, cnt, last, w.stops) {
-            walk_corrupt_fmt(
-                &*w.seg,
-                format_args!(
-                    "Posting ({},{}) of \"{tstr}\" has {cnt} positions ending at {last} for tf {tf}, dl {dl}.",
-                    (key >> 16) as u32,
-                    (key & 0xFFFF) as u32
-                ),
-            );
-        }
+    let ckpt = sift_post_pos_ckpt_ok(pr, rank);
+    let rec = next_record(pr)?;
+    let reclen = rec.len();
+    let (used, cnt, last) = sift_bm25::posting::phrase::pos_next_record(rec)
+        .ok_or_else(|| SiftError::corrupt_index("sift: truncated position record"))?;
+    let tstr = core::str::from_utf8(tbytes).unwrap_or("");
+    if used != reclen {
+        walk_corrupt_fmt(
+            unsafe { &*w.seg },
+            format_args!(
+                "Posting ({},{}) of \"{tstr}\" has a position record of {reclen} bytes holding another number.",
+                (key >> 16) as u32,
+                (key & 0xFFFF) as u32
+            ),
+        );
+    }
+    if !sift_bm25::walk_verify::verify_pos_record_meta(ckpt, tf, dl, cnt, last, w.stops) {
+        walk_corrupt_fmt(
+            unsafe { &*w.seg },
+            format_args!(
+                "Posting ({},{}) of \"{tstr}\" has {cnt} positions ending at {last} for tf {tf}, dl {dl}.",
+                (key >> 16) as u32,
+                (key & 0xFFFF) as u32
+            ),
+        );
     }
     Ok(())
 }
@@ -411,81 +409,74 @@ pub fn sift_seg_walk<T>(
     visit: SiftWalkVisitFn,
     arg: &mut T,
 ) {
-    unsafe {
-        let st_ref = &mut *st_out;
-        *st_ref = sift_pg_base::zero::FromZeros::new_zeroed();
-        let hdr = *seg.header();
-        let seg_index = (*seg).index();
-        let seg_fmt = (&*seg).fmt;
-        let mut ref_s = *ref_p;
-        ref_s.avgdl = hdr.avgdl_ref;
-        let cfg = crate::host::unwrap_or_raise(index_analyzer_config(seg_index));
-        let stops = cfg.stemmer == SIFT_STEM_TS || cfg.nfields > 0;
-        let cur = pg_mcxt_current();
-        let tcxt = host_mcxt_create_checked(cur.as_ref(), c"sift walk term", false);
-        let mut w = Walk {
-            seg,
-            ref_s,
-            verify,
-            stops,
-            st: st_out,
-            visit,
-            arg: core::ptr::from_mut(arg).cast(),
-            ndocs: 0,
-            tcxt: tcxt.as_ptr(),
-            tids: host_alloc_arr_checked::<u64>(cur.as_ref(), SIFT_GRP_MAXTIDS, false, false)
-                .as_mut_ptr()
-                .cast::<u64>(),
-            gtf: host_alloc_arr_checked::<u8>(cur.as_ref(), SIFT_GRP_MAXTIDS + SIFT_KERN_PAD, false, false)
-                .as_mut_ptr()
-                .cast::<u8>(),
-            gdl: host_alloc_arr_checked::<u16>(cur.as_ref(), SIFT_GRP_MAXTIDS, false, false).as_mut_ptr().cast::<u16>(),
-            prev: [0u8; SIFT_MAX_TERM_BYTES],
-            prevlen: -1,
-            nslots: 0,
-        };
-        let mut set = unwrap_or_raise(DocSet::new(&*cur, seg_maint_budget() / 2, false));
-        let mut spare = Spare::default();
-        let s = &hdr.sections;
-        let fst_bytes = (*seg).dict_mut().fst_bytes();
-        (&mut *st_out).dict_bytes = s[SIFT_SEC_DICT].len
-            + s[SIFT_SEC_DICTIDX].len
-            + u64::from(hdr.dictroot_n) * (size_of::<u64>() as u64)
-            + fst_bytes;
-        walk_docs(&mut w);
-        if verify && seg_fmt >= SIFT_SEGFMT_LIVEROWS {
-            verify_live2(&mut w);
-        } else if verify {
-            verify_live(&mut w);
-        }
-        unwrap_or_raise(
-            (*seg).dict_mut().scan(None, None, |term, info| walk_term(&mut w, &mut set, &mut spare, term, info)),
-        );
-        if verify && unwrap_or_raise(seg_nfields_rs(&mut *seg)) > 0 {
-            sift_seg_verify_fields(&mut *seg);
-        }
-        let st_ref = &mut *st_out;
-        if st_ref.nterms != hdr.nterms {
-            walk_corrupt_fmt(
-                &*seg,
-                format_args!("Dictionary holds {} terms, the header {}.", st_ref.nterms, hdr.nterms),
-            );
-        }
-        let dm = unwrap_or_raise(docmap_rs(&mut *seg));
-        walk_finalize_parts(
-            &mut st_ref.parts,
-            s[SIFT_SEC_DOCMAP].off,
-            s[SIFT_SEC_DOCMAP].len,
-            dm.dir_off,
-            dm.recs_end,
-            s[SIFT_SEC_DICT].len,
-            s[SIFT_SEC_DICTIDX].len,
-            u64::from(hdr.dictroot_n),
-            fst_bytes,
-        );
-        if verify && seg_fmt >= SIFT_SEGFMT_LIVEROWS {
-            verify_dead2(&mut w);
-        }
-        pg_mcxt_delete(Some(tcxt));
+    *st_out = sift_pg_base::zero::FromZeros::new_zeroed();
+    let hdr = *seg.header();
+    let seg_index = seg.index();
+    let seg_fmt = seg.fmt;
+    let mut ref_s = *ref_p;
+    ref_s.avgdl = hdr.avgdl_ref;
+    let cfg = crate::host::unwrap_or_raise(index_analyzer_config(seg_index));
+    let stops = cfg.stemmer == SIFT_STEM_TS || cfg.nfields > 0;
+    let cur = unsafe { pg_mcxt_current() };
+    let cur_ref = unsafe { cur.as_ref() };
+    let tcxt = host_mcxt_create_checked(cur_ref, c"sift walk term", false);
+    let mut w = Walk {
+        seg,
+        ref_s,
+        verify,
+        stops,
+        st: st_out,
+        visit,
+        arg: core::ptr::from_mut(arg).cast(),
+        ndocs: 0,
+        tcxt: tcxt.as_ptr(),
+        tids: host_alloc_arr_checked::<u64>(cur_ref, SIFT_GRP_MAXTIDS, false, false).as_mut_ptr().cast::<u64>(),
+        gtf: host_alloc_arr_checked::<u8>(cur_ref, SIFT_GRP_MAXTIDS + SIFT_KERN_PAD, false, false)
+            .as_mut_ptr()
+            .cast::<u8>(),
+        gdl: host_alloc_arr_checked::<u16>(cur_ref, SIFT_GRP_MAXTIDS, false, false).as_mut_ptr().cast::<u16>(),
+        prev: [0u8; SIFT_MAX_TERM_BYTES],
+        prevlen: -1,
+        nslots: 0,
+    };
+    let mut set = unwrap_or_raise(DocSet::new(unsafe { &*cur }, seg_maint_budget() / 2, false));
+    let mut spare = Spare::default();
+    let s = &hdr.sections;
+    let fst_bytes = seg.dict_mut().fst_bytes();
+    st_out.dict_bytes = s[SIFT_SEC_DICT].len
+        + s[SIFT_SEC_DICTIDX].len
+        + u64::from(hdr.dictroot_n) * (size_of::<u64>() as u64)
+        + fst_bytes;
+    walk_docs(&mut w);
+    if verify && seg_fmt >= SIFT_SEGFMT_LIVEROWS {
+        verify_live2(&mut w);
+    } else if verify {
+        verify_live(&mut w);
     }
+    unwrap_or_raise(
+        unsafe { (*w.seg).dict_mut() }
+            .scan(None, None, |term, info| walk_term(&mut w, &mut set, &mut spare, term, info)),
+    );
+    if verify && unwrap_or_raise(seg_nfields_rs(seg)) > 0 {
+        sift_seg_verify_fields(seg);
+    }
+    if st_out.nterms != hdr.nterms {
+        walk_corrupt_fmt(seg, format_args!("Dictionary holds {} terms, the header {}.", st_out.nterms, hdr.nterms));
+    }
+    let dm = unwrap_or_raise(docmap_rs(seg));
+    walk_finalize_parts(
+        &mut st_out.parts,
+        s[SIFT_SEC_DOCMAP].off,
+        s[SIFT_SEC_DOCMAP].len,
+        dm.dir_off,
+        dm.recs_end,
+        s[SIFT_SEC_DICT].len,
+        s[SIFT_SEC_DICTIDX].len,
+        u64::from(hdr.dictroot_n),
+        fst_bytes,
+    );
+    if verify && seg_fmt >= SIFT_SEGFMT_LIVEROWS {
+        verify_dead2(&mut w);
+    }
+    pg_mcxt_delete(Some(tcxt));
 }

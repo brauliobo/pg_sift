@@ -43,43 +43,40 @@ fn conj_selective_sibling(p: &CSiftPlan, l_ptr: &CEvalLeaf) -> bool {
     if p.root.is_null() || p.segments.len() == 0 {
         return false;
     }
-    // SAFETY: caller guarantees `p`, its root, leaves, and segments are valid.
-    unsafe {
-        let pv = Bm25PlanView::from_ref(p);
-        let Some(root) = pv.root else {
-            return false;
-        };
-        let rv = EvalNodeView::from_ref(root);
-        if rv.kind() != EN_AND {
-            return false;
+    let pv = Bm25PlanView::from_ref(p);
+    let Some(root) = pv.root else {
+        return false;
+    };
+    let rv = EvalNodeView::from_ref(root);
+    if rv.kind() != EN_AND {
+        return false;
+    }
+    for &ch_ptr in rv.children {
+        let ch = unsafe { &*ch_ptr };
+        if ch.kind != EN_LEAF {
+            continue;
         }
-        for &ch_ptr in rv.children {
-            let ch = &*ch_ptr;
-            if ch.kind != EN_LEAF {
-                continue;
-            }
-            let Some(sib_v) = pv.leaf_view(ch.leaf as usize) else {
-                continue;
-            };
-            if ptr::eq(sib_v.raw, l_ptr) || sib_v.node.is_none_or(|n| n.kind != SQ_TERM as i32) {
-                continue;
-            }
-            let (mut df, mut multi_sb) = (0u64, false);
-            for (s, seg_ptr) in p.segments.iter().enumerate() {
-                let terms = sib_v.seg_terms(s);
-                if terms.is_empty() {
-                    return true;
-                }
-                df += u64::from(terms[0].info.df);
-                let h = seg_ptr.header();
-                multi_sb |= h.sb_hi > h.sb_lo;
-            }
-            if multi_sb && df <= (p.seg_ndocs / 16).max(1) {
+        let Some(sib_v) = pv.leaf_view(ch.leaf as usize) else {
+            continue;
+        };
+        if ptr::eq(sib_v.raw, l_ptr) || sib_v.node.is_none_or(|n| n.kind != SQ_TERM as i32) {
+            continue;
+        }
+        let (mut df, mut multi_sb) = (0u64, false);
+        for (s, seg_ptr) in p.segments.iter().enumerate() {
+            let terms = sib_v.seg_terms(s);
+            if terms.is_empty() {
                 return true;
             }
+            df += u64::from(terms[0].info.df);
+            let h = seg_ptr.header();
+            multi_sb |= h.sb_hi > h.sb_lo;
         }
-        false
+        if multi_sb && df <= (p.seg_ndocs / 16).max(1) {
+            return true;
+        }
     }
+    false
 }
 fn resolve_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
     // SAFETY: `leaf_idx < p.nleaves` and `p.leaves` lives for the duration of `p`.
@@ -194,61 +191,60 @@ fn phrase_prepare(p: &mut CSiftPlan) -> Result<(), SiftError> {
     if p.nphr == 0 {
         return Ok(());
     }
-    unsafe {
-        let nl = p.nleaves.max(1) as usize;
-        let ns = p.segments.len();
-        let nphr = p.nphr as usize;
-        let mut df = vec![0u64; nl];
-        let mut seen = vec![false; nl];
-        p.pleaf = alloc_typed::<c_int>(p.mcxt.as_ref(), nl, false, false)?.as_mut_ptr().cast::<c_int>();
-        let pleaf_sl = opt_slice_mut(p.pleaf, nl);
-        let leaves = opt_slice(p.leaves, nl);
-        for ph in opt_slice(p.phr, nphr) {
-            for &lf_i in opt_slice(ph.leaf, ph.nterms.max(0) as usize) {
-                let lf = lf_i as usize;
-                if df[lf] == 0 {
-                    let l = &leaves[lf];
-                    let nterms = opt_slice(l.nterms, ns);
-                    let terms = opt_slice(l.terms, ns);
-                    for (&nt, &t_ptr) in nterms.iter().zip(terms.iter()) {
-                        if nt > 0 {
-                            df[lf] += u64::from((&*t_ptr).info.df);
-                        }
+    let nl = p.nleaves.max(1) as usize;
+    let ns = p.segments.len();
+    let nphr = p.nphr as usize;
+    let mut df = vec![0u64; nl];
+    let mut seen = vec![false; nl];
+    let mcxt = unsafe { p.mcxt.as_ref() };
+    p.pleaf = alloc_typed::<c_int>(mcxt, nl, false, false)?.as_mut_ptr().cast::<c_int>();
+    let (pleaf_sl, leaves, phrs) =
+        unsafe { (opt_slice_mut(p.pleaf, nl), opt_slice(p.leaves, nl), opt_slice(p.phr, nphr)) };
+    for ph in phrs {
+        for &lf_i in unsafe { opt_slice(ph.leaf, ph.nterms.max(0) as usize) } {
+            let lf = lf_i as usize;
+            if df[lf] == 0 {
+                let l = &leaves[lf];
+                let (nterms, terms) = unsafe { (opt_slice(l.nterms, ns), opt_slice(l.terms, ns)) };
+                for (&nt, &t_ptr) in nterms.iter().zip(terms.iter()) {
+                    if nt > 0 {
+                        df[lf] += u64::from(unsafe { (&*t_ptr).info.df });
                     }
                 }
-                if !seen[lf] && ph.required {
-                    pleaf_sl[p.npleaf as usize] = lf as c_int;
-                    p.npleaf += 1;
-                }
-                seen[lf] |= ph.required;
             }
-        }
-        p.phok = pg_alloc_res(p.mcxt.as_ref(), (ns * nphr).max(1), false, true)?.as_mut_ptr().cast();
-        p.segheap = pg_alloc_res(p.mcxt.as_ref(), ns.max(1), true, false)?.as_mut_ptr().cast();
-        let phok_sl = opt_slice_mut(p.phok, (ns * nphr).max(1));
-        let segheap_sl = opt_slice_mut(p.segheap, ns.max(1));
-        for (i, ph) in opt_slice_mut(p.phr, nphr).iter_mut().enumerate() {
-            let nt = ph.nterms as usize;
-            ph.order = alloc_typed::<c_int>(p.mcxt.as_ref(), nt.max(1), false, false)?.as_mut_ptr().cast::<c_int>();
-            let mut order: Vec<c_int> = (0..ph.nterms).collect();
-            let ph_leaves = opt_slice(ph.leaf, nt);
-            sift_host::sort::sort_by_key(&mut order[..], |&j| (df[ph_leaves[j as usize] as usize], j));
-            sift_pg_base::guard::copy_opt(order.as_ptr(), ph.order, nt);
-            for (s, segheap_s) in segheap_sl.iter_mut().enumerate().take(ns) {
-                let mut ok = true;
-                for &lf_i in ph_leaves {
-                    let l = &leaves[lf_i as usize];
-                    let l_nt = opt_slice(l.nterms, ns)[s];
-                    ok &= l_nt == 0 || ((&*opt_slice(l.terms, ns)[s]).info.flags & SIFT_TERM_POS) != 0;
-                }
-                phok_sl[s * nphr + i] = ok;
-                *segheap_s |= !ok;
+            if !seen[lf] && ph.required {
+                pleaf_sl[p.npleaf as usize] = lf as c_int;
+                p.npleaf += 1;
             }
+            seen[lf] |= ph.required;
         }
-        p.heap |= p.wbuf_heap;
-        for &sh in &segheap_sl[..ns] {
-            p.heap |= sh;
+    }
+    p.phok = pg_alloc_res(mcxt, (ns * nphr).max(1), false, true)?.as_mut_ptr().cast();
+    p.segheap = pg_alloc_res(mcxt, ns.max(1), true, false)?.as_mut_ptr().cast();
+    let (phok_sl, segheap_sl, phrs_mut) = unsafe {
+        (opt_slice_mut(p.phok, (ns * nphr).max(1)), opt_slice_mut(p.segheap, ns.max(1)), opt_slice_mut(p.phr, nphr))
+    };
+    for (i, ph) in phrs_mut.iter_mut().enumerate() {
+        let nt = ph.nterms as usize;
+        ph.order = alloc_typed::<c_int>(mcxt, nt.max(1), false, false)?.as_mut_ptr().cast::<c_int>();
+        let mut order: Vec<c_int> = (0..ph.nterms).collect();
+        let ph_leaves = unsafe { opt_slice(ph.leaf, nt) };
+        sift_host::sort::sort_by_key(&mut order[..], |&j| (df[ph_leaves[j as usize] as usize], j));
+        unsafe { sift_pg_base::guard::copy_opt(order.as_ptr(), ph.order, nt) };
+        for (s, segheap_s) in segheap_sl.iter_mut().enumerate().take(ns) {
+            let mut ok = true;
+            for &lf_i in ph_leaves {
+                let l = &leaves[lf_i as usize];
+                let (l_nt, l_t) = unsafe { (opt_slice(l.nterms, ns)[s], opt_slice(l.terms, ns)[s]) };
+                ok &= l_nt == 0 || (unsafe { (&*l_t).info.flags } & SIFT_TERM_POS) != 0;
+            }
+            phok_sl[s * nphr + i] = ok;
+            *segheap_s |= !ok;
         }
+    }
+    p.heap |= p.wbuf_heap;
+    for &sh in &segheap_sl[..ns] {
+        p.heap |= sh;
     }
     Ok(())
 }
@@ -405,25 +401,23 @@ pub(crate) fn bind_plan<'a>(
     Ok(p)
 }
 pub(crate) fn prefetch_blobs(p: &CSiftPlan) -> Result<(), SiftError> {
-    unsafe {
-        let mut ranges = Vec::new();
-        let nsegs = p.segments.len();
-        for l in opt_slice(p.leaves, p.nleaves.max(0) as usize) {
-            let leaf = EvalLeafView::from_ref(l, nsegs);
-            for (s, seg) in p.segments.iter().enumerate() {
-                let sr = &seg.sr;
-                for t in leaf.seg_terms(s) {
-                    if !t.resident()
-                        && let Some((off, len)) = crate::posting_api::uncached_blob_range(sr, &t.info)
-                    {
-                        ranges.push(crate::dispatch::eval::EvalMultiRange { sr, off, len });
-                    }
+    let mut ranges = Vec::new();
+    let nsegs = p.segments.len();
+    for l in unsafe { opt_slice(p.leaves, p.nleaves.max(0) as usize) } {
+        let leaf = EvalLeafView::from_ref(l, nsegs);
+        for (s, seg) in p.segments.iter().enumerate() {
+            let sr = &seg.sr;
+            for t in leaf.seg_terms(s) {
+                if !t.resident()
+                    && let Some((off, len)) = crate::posting_api::uncached_blob_range(sr, &t.info)
+                {
+                    ranges.push(crate::dispatch::eval::EvalMultiRange { sr, off, len });
                 }
             }
         }
-        if ranges.len() > 1 {
-            eval_sr_prefetch_multi(&ranges)?;
-        }
-        Ok(())
     }
+    if ranges.len() > 1 {
+        eval_sr_prefetch_multi(&ranges)?;
+    }
+    Ok(())
 }

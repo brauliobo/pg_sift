@@ -19,45 +19,43 @@ fn leaf_cursor_rs<'a>(
     ic: Option<&CIterCurs<'a>>,
     cx: Option<&'a HostMemCtx>,
 ) -> Result<Option<PostingCursorRef<'a>>, SiftError> {
-    // SAFETY: caller guarantees `p`, `cs`, `ic`, and `cx` are valid.
-    unsafe {
+    let (terms_slice, lv_scoring) = unsafe {
         let l = &opt_slice(p.leaves, p.nleaves as usize)[leaf_idx];
         let lv = crate::views::EvalLeafView::from_ref(l, p.segments.len());
-        let terms_slice = lv.seg_terms(s);
-        let nt = terms_slice.len();
-        let alloc_n = nt.max(1);
-        let kid = alloc_typed::<*mut SiftCur<'_>>(cx, alloc_n, false, false)?.as_mut_ptr().cast::<*mut SiftCur<'_>>();
-        let pc = alloc_typed::<*mut c_void>(cx, alloc_n, false, false)?.as_mut_ptr().cast::<*mut c_void>();
-        let kid_sl = opt_slice_mut(kid, nt);
-        let pc_sl = opt_slice_mut(pc, nt);
-        let narrowed = cs.as_ref().is_some_and(|cs| !cs.leafor.is_null()) && lv.raw.scoring && nt > 1;
-        let seg = p.segments.get_mut(s);
-        for ((t, pc_slot), kid_slot) in terms_slice.iter().zip(pc_sl.iter_mut()).zip(kid_sl.iter_mut()) {
-            let mut posting = eval_post_open_blob_or_seg(seg, t, cx);
-            let pc = ptr::from_mut(posting.write());
-            *pc_slot = pc.cast();
-            *kid_slot = &raw mut (*pc).cur;
-            if let Some(cs) = cs.as_deref_mut().filter(|_| !narrowed) {
-                cs.posting.push(posting);
-            }
+        (lv.seg_terms(s), lv.raw.scoring)
+    };
+    let nt = terms_slice.len();
+    let alloc_n = nt.max(1);
+    let kid = alloc_typed::<*mut SiftCur<'_>>(cx, alloc_n, false, false)?.as_mut_ptr().cast::<*mut SiftCur<'_>>();
+    let pc = alloc_typed::<*mut c_void>(cx, alloc_n, false, false)?.as_mut_ptr().cast::<*mut c_void>();
+    let (kid_sl, pc_sl) = unsafe { (opt_slice_mut(kid, nt), opt_slice_mut(pc, nt)) };
+    let narrowed = cs.as_ref().is_some_and(|cs| !cs.leafor.is_null()) && lv_scoring && nt > 1;
+    let seg = p.segments.get_mut(s);
+    for ((t, pc_slot), kid_slot) in terms_slice.iter().zip(pc_sl.iter_mut()).zip(kid_sl.iter_mut()) {
+        let mut posting = eval_post_open_blob_or_seg(seg, t, cx);
+        let pc = ptr::from_mut(posting.write());
+        *pc_slot = pc.cast();
+        *kid_slot = unsafe { &raw mut (*pc).cur };
+        if let Some(cs) = cs.as_deref_mut().filter(|_| !narrowed) {
+            cs.posting.push(posting);
         }
-        let orc = if nt > 0 {
-            Some(eval_op_cursor(cs.as_deref_mut(), cx, Op::Or, opt_slice_mut(kid.cast(), nt))?)
-        } else {
-            None
-        };
-        if let Some(cs) = cs.as_ref().filter(|cs| !cs.leafpc.is_null()) {
-            opt_slice_mut(cs.leafpc, leaf_idx + 1)[leaf_idx] = pc;
-        } else if let Some(ic) = ic {
-            opt_slice_mut(ic.leafpc, leaf_idx + 1)[leaf_idx] = pc;
-        }
-        if let (Some(cs), Some(cur)) = (cs, orc)
-            && narrowed
-        {
-            opt_slice_mut(cs.leafor, leaf_idx + 1)[leaf_idx] = cur.0.as_ptr().cast();
-        }
-        Ok(orc)
     }
+    let orc = if nt > 0 {
+        Some(eval_op_cursor(cs.as_deref_mut(), cx, Op::Or, unsafe { opt_slice_mut(kid.cast(), nt) })?)
+    } else {
+        None
+    };
+    if let Some(cs) = cs.as_ref().filter(|cs| !cs.leafpc.is_null()) {
+        unsafe { opt_slice_mut(cs.leafpc, leaf_idx + 1)[leaf_idx] = pc };
+    } else if let Some(ic) = ic {
+        unsafe { opt_slice_mut(ic.leafpc, leaf_idx + 1)[leaf_idx] = pc };
+    }
+    if let (Some(cs), Some(cur)) = (cs, orc)
+        && narrowed
+    {
+        unsafe { opt_slice_mut(cs.leafor, leaf_idx + 1)[leaf_idx] = cur.0.as_ptr().cast() };
+    }
+    Ok(orc)
 }
 fn all_cursor_rs<'a>(
     p: &mut CSiftPlan,
@@ -98,80 +96,75 @@ pub(crate) fn seg_cursor_rs<'a>(
     ic: Option<&CIterCurs<'a>>,
     cx: Option<&'a HostMemCtx>,
 ) -> Result<Option<PostingCursorRef<'a>>, SiftError> {
-    // SAFETY: caller guarantees `p`, `n`, `cs`, `ic`, and `cx` are valid.
-    unsafe {
-        check_stack_err()?;
-        let Some(nv) = EvalNodeView::from_raw(n) else {
-            return Ok(None);
-        };
-        if nv.kind() == EN_NOTHING {
-            return Ok(None);
-        }
-        if nv.kind() == EN_ALL {
-            return all_cursor_rs(p, s, cs, cx).map(Some);
-        }
-        if nv.kind() == EN_NOT {
-            let c = seg_cursor_rs(p, s, nv.children[0].as_ref(), cs.as_deref_mut(), ic, cx)?;
-            let all = all_cursor_rs(p, s, cs.as_deref_mut(), cx)?;
-            let Some(c) = c else { return Ok(Some(all)) };
-            return eval_andnot_cursor(cs, cx, all, c).map(Some);
-        }
-        if nv.kind() == EN_LEAF {
-            let lc = leaf_cursor_rs(p, s, nv.leaf(), cs.as_deref_mut(), ic, cx)?;
-            if nv.phrase() < 0 {
-                return Ok(lc);
-            }
-            return make_phrase_cursor_rs(p, s as i32, nv.phrase(), lc, cs, ic, cx);
-        }
-        let nch = nv.children.len();
-        let pos = alloc_typed::<*mut SiftCur<'_>>(cx, nch + 1, false, false)?.as_mut_ptr().cast::<*mut SiftCur<'_>>();
-        let neg =
-            alloc_typed::<*mut SiftCur<'_>>(cx, nch.max(1), false, false)?.as_mut_ptr().cast::<*mut SiftCur<'_>>();
-        let pos_sl = opt_slice_mut(pos, nch + 1);
-        let neg_sl = opt_slice_mut(neg, nch.max(1));
-        let (mut npos, mut nneg, mut dead, mut required) = (0usize, 0usize, false, false);
-        for &k in nv.children {
-            let kr = &*k;
-            let isnot = kr.kind == EN_NOT && nv.kind() == EN_AND;
-            required |= nv.kind() == EN_AND && !isnot;
-            let c =
-                seg_cursor_rs(p, s, if isnot { (*kr.child).as_ref() } else { Some(kr) }, cs.as_deref_mut(), ic, cx)?;
-            if c.is_none() && nv.kind() == EN_AND && !isnot {
-                if cs.is_none() {
-                    return Ok(None);
-                }
-                dead = true;
-            }
-            if let Some(c) = c {
-                if isnot {
-                    neg_sl[nneg] = c.0.as_ptr();
-                    nneg += 1;
-                } else {
-                    pos_sl[npos] = c.0.as_ptr();
-                    npos += 1;
-                }
-            }
-        }
-        if nv.kind() == EN_AND && !required && !dead {
-            pos_sl[npos] = all_cursor_rs(p, s, cs.as_deref_mut(), cx)?.0.as_ptr();
-            npos += 1;
-        }
-        if npos == 0 || dead {
-            return Ok(None);
-        }
-        let op = if nv.kind() == EN_AND { Op::And } else { Op::Or };
-        let mut c = Some(eval_op_cursor(cs.as_deref_mut(), cx, op, opt_slice_mut(pos.cast(), npos))?);
-        if nv.phrase() >= 0 {
-            c = make_phrase_cursor_rs(p, s as i32, nv.phrase(), c, cs.as_deref_mut(), ic, cx)?;
-        }
-        if nneg > 0
-            && let Some(keep) = c
-        {
-            let neg_or = eval_op_cursor(cs.as_deref_mut(), cx, Op::Or, opt_slice_mut(neg.cast(), nneg))?;
-            c = Some(eval_andnot_cursor(cs, cx, keep, neg_or)?);
-        }
-        Ok(c)
+    check_stack_err()?;
+    let Some(nv) = EvalNodeView::from_raw(n) else {
+        return Ok(None);
+    };
+    if nv.kind() == EN_NOTHING {
+        return Ok(None);
     }
+    if nv.kind() == EN_ALL {
+        return all_cursor_rs(p, s, cs, cx).map(Some);
+    }
+    if nv.kind() == EN_NOT {
+        let c = seg_cursor_rs(p, s, unsafe { nv.children[0].as_ref() }, cs.as_deref_mut(), ic, cx)?;
+        let all = all_cursor_rs(p, s, cs.as_deref_mut(), cx)?;
+        let Some(c) = c else { return Ok(Some(all)) };
+        return eval_andnot_cursor(cs, cx, all, c).map(Some);
+    }
+    if nv.kind() == EN_LEAF {
+        let lc = leaf_cursor_rs(p, s, nv.leaf(), cs.as_deref_mut(), ic, cx)?;
+        if nv.phrase() < 0 {
+            return Ok(lc);
+        }
+        return make_phrase_cursor_rs(p, s as i32, nv.phrase(), lc, cs, ic, cx);
+    }
+    let nch = nv.children.len();
+    let pos = alloc_typed::<*mut SiftCur<'_>>(cx, nch + 1, false, false)?.as_mut_ptr().cast::<*mut SiftCur<'_>>();
+    let neg = alloc_typed::<*mut SiftCur<'_>>(cx, nch.max(1), false, false)?.as_mut_ptr().cast::<*mut SiftCur<'_>>();
+    let (pos_sl, neg_sl) = unsafe { (opt_slice_mut(pos, nch + 1), opt_slice_mut(neg, nch.max(1))) };
+    let (mut npos, mut nneg, mut dead, mut required) = (0usize, 0usize, false, false);
+    for &k in nv.children {
+        let kr = unsafe { &*k };
+        let isnot = kr.kind == EN_NOT && nv.kind() == EN_AND;
+        required |= nv.kind() == EN_AND && !isnot;
+        let child_node = if isnot { unsafe { (*kr.child).as_ref() } } else { Some(kr) };
+        let c = seg_cursor_rs(p, s, child_node, cs.as_deref_mut(), ic, cx)?;
+        if c.is_none() && nv.kind() == EN_AND && !isnot {
+            if cs.is_none() {
+                return Ok(None);
+            }
+            dead = true;
+        }
+        if let Some(c) = c {
+            if isnot {
+                neg_sl[nneg] = c.0.as_ptr();
+                nneg += 1;
+            } else {
+                pos_sl[npos] = c.0.as_ptr();
+                npos += 1;
+            }
+        }
+    }
+    if nv.kind() == EN_AND && !required && !dead {
+        pos_sl[npos] = all_cursor_rs(p, s, cs.as_deref_mut(), cx)?.0.as_ptr();
+        npos += 1;
+    }
+    if npos == 0 || dead {
+        return Ok(None);
+    }
+    let op = if nv.kind() == EN_AND { Op::And } else { Op::Or };
+    let mut c = Some(eval_op_cursor(cs.as_deref_mut(), cx, op, unsafe { opt_slice_mut(pos.cast(), npos) })?);
+    if nv.phrase() >= 0 {
+        c = make_phrase_cursor_rs(p, s as i32, nv.phrase(), c, cs.as_deref_mut(), ic, cx)?;
+    }
+    if nneg > 0
+        && let Some(keep) = c
+    {
+        let neg_or = eval_op_cursor(cs.as_deref_mut(), cx, Op::Or, unsafe { opt_slice_mut(neg.cast(), nneg) })?;
+        c = Some(eval_andnot_cursor(cs, cx, keep, neg_or)?);
+    }
+    Ok(c)
 }
 pub(crate) fn rank_cursor<'a>(
     plan: &mut CSiftPlan,

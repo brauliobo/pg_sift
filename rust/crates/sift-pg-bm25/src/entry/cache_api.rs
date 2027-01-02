@@ -158,64 +158,59 @@ pub(crate) fn sift_semi_cache_get<'a>(
     into: McxtRef<'a>,
 ) -> Result<Option<PgSlice<'a, i64>>, SiftError> {
     let mut xmax = 0;
-    unsafe {
-        if !pg_semi_snapshot_ok(snapshot, &mut xmax) {
-            return Ok(None);
-        }
-        let sees_same = |set: &CachedSet| crate::bm25::sift_snap_vis_equal(&set.vis, snapshot);
-        let key = SemiKey::new(dim, attno, quals, xmax);
-        let tick = pg_cache_tick();
-        let found = SETS
-            .with(|sets| {
-                let mut sets = sets.borrow_mut();
-                let set = sets.find(&key, Some(tick), sees_same)?;
-                Some(into.copy_slice(&set.values))
-            })
-            .transpose()?;
-        if found.is_some() {
-            pg_misc_stat_inc(0);
-        }
-        Ok(found)
+    if !pg_semi_snapshot_ok(snapshot, &mut xmax) {
+        return Ok(None);
     }
+    let sees_same = |set: &CachedSet| unsafe { crate::bm25::sift_snap_vis_equal(&set.vis, snapshot) };
+    let key = SemiKey::new(dim, attno, quals, xmax);
+    let tick = pg_cache_tick();
+    let found = SETS
+        .with(|sets| {
+            let mut sets = sets.borrow_mut();
+            let set = sets.find(&key, Some(tick), sees_same)?;
+            Some(into.copy_slice(&set.values))
+        })
+        .transpose()?;
+    if found.is_some() {
+        pg_misc_stat_inc(0);
+    }
+    Ok(found)
 }
 pub(crate) fn sift_semi_cache_put(dim: u32, attno: i16, quals: &[u8], snapshot: &sift_abi::HostSnap, set: &[i64]) {
     let mut xmax = 0;
-    unsafe {
-        if !pg_semi_snapshot_ok(snapshot, &mut xmax) {
-            return;
+    if !pg_semi_snapshot_ok(snapshot, &mut xmax) {
+        return;
+    }
+    let xbytes = unsafe { crate::bm25::sift_snap_vis_bytes(snapshot) };
+    let sees_same = |set: &CachedSet| unsafe { crate::bm25::sift_snap_vis_equal(&set.vis, snapshot) };
+    let need = quals.len() + 1 + size_of_val(set) + xbytes;
+    crate::caches_api::register_cache!(c"bm25_semi_sets", semi_oldest_cb, semi_evict_cb, None, None);
+    if !unsafe { crate::bm25::sift_cache_room(need + 1024) }
+        || SETS.with(|sets| sets.borrow_mut().find(&SemiKey::new(dim, attno, quals, xmax), None, sees_same).is_some())
+    {
+        return;
+    }
+    let cx = unsafe { crate::bm25::sift_cache_create_context_in(pg_mcxt_current(), c"sift cache semi set".as_ptr()) };
+    let Some(context) = (unsafe { cx.as_ref() }) else { return };
+    let vis = pg_semi_vis_copy(snapshot, context, xbytes);
+    let values = unwrap_or_raise(context.copy_slice(set));
+    let slot = SemiSlot {
+        key: SemiKey::new(dim, attno, quals, xmax),
+        value: CachedSet { cx: context, vis, values },
+        used: pg_cache_tick(),
+    };
+    let mut place = SETS.with(|sets| sets.borrow_mut().insert(slot));
+    if let Err(slot) = place {
+        semi_evict_cb(ptr::null_mut());
+        place = SETS.with(|sets| sets.borrow_mut().insert(slot));
+    }
+    unsafe { crate::bm25::sift_cache_adopt(cx) };
+    if place.is_err() || !unsafe { crate::bm25::sift_cache_commit() } {
+        match place {
+            Ok(at) => SETS.with(|sets| sets.borrow_mut().clear_slot(at)),
+            Err(slot) => drop(slot),
         }
-        let xbytes = crate::bm25::sift_snap_vis_bytes(snapshot);
-        let sees_same = |set: &CachedSet| crate::bm25::sift_snap_vis_equal(&set.vis, snapshot);
-        let need = quals.len() + 1 + size_of_val(set) + xbytes;
-        crate::caches_api::register_cache!(c"bm25_semi_sets", semi_oldest_cb, semi_evict_cb, None, None);
-        if !crate::bm25::sift_cache_room(need + 1024)
-            || SETS
-                .with(|sets| sets.borrow_mut().find(&SemiKey::new(dim, attno, quals, xmax), None, sees_same).is_some())
-        {
-            return;
-        }
-        let cx = crate::bm25::sift_cache_create_context_in(pg_mcxt_current(), c"sift cache semi set".as_ptr());
-        let Some(context) = cx.as_ref() else { return };
-        let vis = pg_semi_vis_copy(snapshot, context, xbytes);
-        let values = unwrap_or_raise(context.copy_slice(set));
-        let slot = SemiSlot {
-            key: SemiKey::new(dim, attno, quals, xmax),
-            value: CachedSet { cx: context, vis, values },
-            used: pg_cache_tick(),
-        };
-        let mut place = SETS.with(|sets| sets.borrow_mut().insert(slot));
-        if let Err(slot) = place {
-            semi_evict_cb(ptr::null_mut());
-            place = SETS.with(|sets| sets.borrow_mut().insert(slot));
-        }
-        crate::bm25::sift_cache_adopt(cx);
-        if place.is_err() || !crate::bm25::sift_cache_commit() {
-            match place {
-                Ok(at) => SETS.with(|sets| sets.borrow_mut().clear_slot(at)),
-                Err(slot) => drop(slot),
-            }
-            crate::bm25::sift_cache_delete_context(cx);
-        }
+        unsafe { crate::bm25::sift_cache_delete_context(cx) };
     }
 }
 /* =========================================================================
@@ -257,44 +252,47 @@ pub unsafe extern "C" fn sift_segcache_get(
     obj: *mut *mut c_void,
     handle: *mut *mut c_void,
 ) -> bool {
-    unsafe {
-        let sr = &*sr;
-        *handle = ptr::null_mut();
-        if sift_segcache_can_keep(size) {
-            let mut scx = SEGCACHE_CX.load(Ordering::Relaxed);
-            if scx.is_null() {
-                scx = crate::bm25::sift_cache_create_context(c"sift cache segments".as_ptr()).cast();
-                crate::caches_api::register_cache!(c"bm25_segcache", seg_oldest_cb, seg_evict_cb, None, None);
-                SEGCACHE_CX.store(scx, Ordering::Relaxed);
-            }
-            let key = seg_key(*core::ptr::from_ref(pg_rel_locator(&*sr.index)).cast(), sr, kind, id, size);
-            let mut pinned = SEGMENTS.with(|cache| cache.borrow_mut().lookup_pin(&key, pg_cache_tick()));
-            if pinned.is_none() && crate::bm25::sift_cache_room(size) {
-                let fresh = pg_cache_alloc_aligned_no_oom(&*scx.cast::<sift_abi::HostMemCtx>(), size, SIFT_SIMD_ALIGN);
-                if let Some(bytes) = fresh {
-                    let new = SEGMENTS.with(|cache| cache.borrow_mut().insert_pin(key, bytes, pg_cache_tick()));
-                    if crate::bm25::sift_cache_commit() {
-                        pinned = Some(new);
-                    } else if let Some(unused) = SEGMENTS.with(|cache| cache.borrow_mut().abort_new(new.handle)) {
-                        pg_cache_free(unused);
-                    }
+    let sr = unsafe { &*sr };
+    unsafe { *handle = ptr::null_mut() };
+    if sift_segcache_can_keep(size) {
+        let mut scx = SEGCACHE_CX.load(Ordering::Relaxed);
+        if scx.is_null() {
+            scx = unsafe { crate::bm25::sift_cache_create_context(c"sift cache segments".as_ptr()).cast() };
+            crate::caches_api::register_cache!(c"bm25_segcache", seg_oldest_cb, seg_evict_cb, None, None);
+            SEGCACHE_CX.store(scx, Ordering::Relaxed);
+        }
+        let loc = unsafe { *core::ptr::from_ref(pg_rel_locator(&*sr.index)).cast() };
+        let key = seg_key(loc, sr, kind, id, size);
+        let mut pinned = SEGMENTS.with(|cache| cache.borrow_mut().lookup_pin(&key, pg_cache_tick()));
+        if pinned.is_none() && unsafe { crate::bm25::sift_cache_room(size) } {
+            let fresh =
+                pg_cache_alloc_aligned_no_oom(unsafe { &*scx.cast::<sift_abi::HostMemCtx>() }, size, SIFT_SIMD_ALIGN);
+            if let Some(bytes) = fresh {
+                let new = SEGMENTS.with(|cache| cache.borrow_mut().insert_pin(key, bytes, pg_cache_tick()));
+                if unsafe { crate::bm25::sift_cache_commit() } {
+                    pinned = Some(new);
+                } else if let Some(unused) = SEGMENTS.with(|cache| cache.borrow_mut().abort_new(new.handle)) {
+                    pg_cache_free(unused);
                 }
             }
-            if let Some(pinned) = pinned {
-                let at = core::ptr::with_exposed_provenance_mut(pinned.handle as usize);
+        }
+        if let Some(pinned) = pinned {
+            let at = core::ptr::with_exposed_provenance_mut(pinned.handle as usize);
+            unsafe {
                 rs_register_drop(mcxt, at, seg_unpin_void);
                 *obj = SEGMENTS
                     .with(|cache| cache.borrow().object(pinned).map_or(ptr::null_mut(), |s| s.0.as_ptr().cast()));
                 *handle = at;
-                return pinned.ready;
             }
+            return pinned.ready;
         }
-        pg_misc_stat_inc(2);
-        let raw =
-            unwrap_or_raise(alloc_aligned::<u8>(mcxt.as_ref(), size, SIFT_SIMD_ALIGN, false)).as_mut_ptr().cast::<u8>();
-        *obj = raw.cast();
-        false
     }
+    pg_misc_stat_inc(2);
+    let raw = unwrap_or_raise(alloc_aligned::<u8>(unsafe { mcxt.as_ref() }, size, SIFT_SIMD_ALIGN, false))
+        .as_mut_ptr()
+        .cast::<u8>();
+    unsafe { *obj = raw.cast() };
+    false
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_segcache_has(sr: *const CSiftStreamReader, kind: c_int, id: u64, size: usize) -> bool {

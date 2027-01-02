@@ -280,30 +280,28 @@ fn rank_candidate(
     Ok(())
 }
 fn term_seek_rs(p: &mut CSiftPlan, rs: &mut RankSeg<'_>, ti: usize, gid: u32) {
-    unsafe {
-        let seg = p.segments.get_mut(rs.s);
-        let (hlb, epoch) = (rs.has_live_bounds, rs.epoch);
-        let t = &mut rs.term[ti];
-        if !t.located {
-            term_locate_bound(seg, hlb, t, gid);
-        }
-        t.sought = true;
-        if !t.present {
-            return;
-        }
-        let primary = &t.pc.read().cur;
-        t.gc = if primary.state == 1 && primary.g.gid == gid {
-            t.pc
-        } else {
-            let sc = t.sc.get_or_insert_with(|| t.pc.fork(p.mcxt.as_ref()));
-            if t.sce != epoch {
-                crate::posting_tf_api::post_rewind(sc.write());
-                t.sce = epoch;
-            }
-            *sc
-        };
-        t.g = cur_seek(&mut t.gc.write().cur, gid).copied();
+    let seg = p.segments.get_mut(rs.s);
+    let (hlb, epoch) = (rs.has_live_bounds, rs.epoch);
+    let t = &mut rs.term[ti];
+    if !t.located {
+        term_locate_bound(seg, hlb, t, gid);
     }
+    t.sought = true;
+    if !t.present {
+        return;
+    }
+    let primary = &t.pc.read().cur;
+    t.gc = if primary.state == 1 && primary.g.gid == gid {
+        t.pc
+    } else {
+        let sc = t.sc.get_or_insert_with(|| t.pc.fork(unsafe { p.mcxt.as_ref() }));
+        if t.sce != epoch {
+            crate::posting_tf_api::post_rewind(sc.write());
+            t.sce = epoch;
+        }
+        *sc
+    };
+    t.g = cur_seek(&mut t.gc.write().cur, gid).copied();
 }
 pub(super) fn rank_unit_stg(r: &mut Ranker<'_>, u: &CUnit, stg: &mut TopKStorage) -> Result<(), SiftError> {
     let s = u.seg as usize;
@@ -511,125 +509,126 @@ pub(super) fn rank_wbuf_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result<
     Ok(())
 }
 pub(super) fn rank_zero_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result<(), SiftError> {
-    unsafe {
-        let p = &*r.plan;
-        if !p.score_root.is_null() && sift_kern_topk_theta(&raw const stg.tk) > 0.0 {
-            return Ok(());
-        }
-        let it = iter_begin_rs(&mut *r.plan, !p.score_root.is_null())?;
-        let mut pm = <CSiftPageMatch as FromZeros>::new_zeroed();
-        let res = (|| -> Result<(), SiftError> {
-            while iter_next_rs(&mut *it, &mut pm)? {
-                for w in 0..SIFT_OFFMASK_WORDS {
-                    let mut m = pm.offmask[w];
-                    while m != 0 {
-                        let off = w * 64 + m.trailing_zeros() as usize + 1;
-                        let key = (u64::from(pm.blk) << 16) | (off as u64);
-                        check_interrupts_err()?;
+    let has_score_root = !unsafe { &*r.plan }.score_root.is_null();
+    if has_score_root && unsafe { sift_kern_topk_theta(&raw const stg.tk) } > 0.0 {
+        return Ok(());
+    }
+    let it = iter_begin_rs(unsafe { &mut *r.plan }, has_score_root)?;
+    let mut pm = <CSiftPageMatch as FromZeros>::new_zeroed();
+    let res = (|| -> Result<(), SiftError> {
+        while iter_next_rs(it, &mut pm)? {
+            for w in 0..SIFT_OFFMASK_WORDS {
+                let mut m = pm.offmask[w];
+                while m != 0 {
+                    let off = w * 64 + m.trailing_zeros() as usize + 1;
+                    let key = (u64::from(pm.blk) << 16) | (off as u64);
+                    check_interrupts_err()?;
+                    let (flt_ok, br_ok) = unsafe {
                         let p2 = &*r.plan;
-                        let flt_ok = p2.filter.is_null() || FilterRows::borrow(&*p2.filter.cast()).has(key);
-                        let br_ok =
-                            p2.bridge.is_null() || eval_tidbridge_probe_tid(&*p2.bridge, key) != SIFT_TIDPROBE_NO;
-                        if flt_ok && br_ok {
-                            let sure = ((pm.sure[(off - 1) / 64] >> ((off - 1) % 64)) & 1) != 0;
-                            let seg_tag = if pm.recheck && !sure { -1 } else { -2 };
-                            rank_candidate(r, stg, key, 0.0, seg_tag)?;
-                        }
-                        m &= m - 1;
+                        (
+                            p2.filter.is_null() || FilterRows::borrow(&*p2.filter.cast()).has(key),
+                            p2.bridge.is_null() || eval_tidbridge_probe_tid(&*p2.bridge, key) != SIFT_TIDPROBE_NO,
+                        )
+                    };
+                    if flt_ok && br_ok {
+                        let sure = ((pm.sure[(off - 1) / 64] >> ((off - 1) % 64)) & 1) != 0;
+                        let seg_tag = if pm.recheck && !sure { -1 } else { -2 };
+                        rank_candidate(r, stg, key, 0.0, seg_tag)?;
                     }
-                }
-                if !r.ties && stg.tk.n == stg.tk.k && pm.blk >= sift_key_block(stg.hits[0].key) {
-                    break;
+                    m &= m - 1;
                 }
             }
-            Ok(())
-        })();
-        sift_iter_end(it);
-        res
-    }
+            if !r.ties && stg.tk.n == stg.tk.k && pm.blk >= sift_key_block(stg.hits[0].key) {
+                break;
+            }
+        }
+        Ok(())
+    })();
+    unsafe { sift_iter_end(it) };
+    res
 }
 pub(super) fn rank_ready_unit(r: &mut Ranker<'_>, stg: &mut TopKStorage, u: &CUnit) -> Result<(), SiftError> {
     check_interrupts_err()?;
-    unsafe {
-        if u.maxub > sift_kern_topk_theta(&raw const stg.tk) {
-            rank_unit_stg(r, u, stg)?;
-        } else {
-            (*r.plan).stats.blocks_skipped += i64::from(u.nblk);
-        }
+    if u.maxub > unsafe { sift_kern_topk_theta(&raw const stg.tk) } {
+        rank_unit_stg(r, u, stg)?;
+    } else {
+        unsafe { (*r.plan).stats.blocks_skipped += i64::from(u.nblk) };
     }
     Ok(())
 }
 pub(super) fn rank_units_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result<(), SiftError> {
-    unsafe {
+    let (complement, no_score_root) = unsafe {
         let p = &*r.plan;
-        if p.complement && p.score_root.is_null() {
-            return rank_zero_rs(r, stg);
+        (p.complement, p.score_root.is_null())
+    };
+    if complement && no_score_root {
+        return rank_zero_rs(r, stg);
+    }
+    rank_wbuf_rs(r, stg)?;
+    if !r.windowed && (r.mode == SIFT_RM_BATCH_BMW || r.units.is_some()) {
+        if r.units.is_none() {
+            r.units = Some(Units::Own(rank_make_units(r)?));
         }
-        rank_wbuf_rs(r, stg)?;
-        if !r.windowed && (r.mode == SIFT_RM_BATCH_BMW || r.units.is_some()) {
-            if r.units.is_none() {
-                r.units = Some(Units::Own(rank_make_units(r)?));
+        let (nunit, mut u, mut size) = (r.units().len(), 0usize, RANK_FIRST_BATCH);
+        if u < nunit {
+            let u0 = r.units()[u];
+            if u0.maxub > unsafe { sift_kern_topk_theta(&raw const stg.tk) } {
+                u += 1;
+                rank_ready_unit(r, stg, &u0)?;
             }
-            let (nunit, mut u, mut size) = (r.units().len(), 0usize, RANK_FIRST_BATCH);
-            if u < nunit {
-                let u0 = r.units()[u];
-                if u0.maxub > sift_kern_topk_theta(&raw const stg.tk) {
-                    u += 1;
-                    rank_ready_unit(r, stg, &u0)?;
+        }
+        loop {
+            if u >= nunit {
+                break;
+            }
+            let theta = unsafe { sift_kern_topk_theta(&raw const stg.tk) };
+            if r.units()[u].maxub <= theta {
+                break;
+            }
+            let end = (u + size).min(nunit);
+            let mut batch: Vec<CUnit> = Vec::with_capacity(end - u);
+            for idx in u..end {
+                let cur = r.units()[idx];
+                if cur.maxub > unsafe { sift_kern_topk_theta(&raw const stg.tk) } {
+                    batch.push(cur);
+                } else {
+                    unsafe { (*r.plan).stats.blocks_skipped += i64::from(cur.nblk) };
                 }
+            }
+            u = end;
+            sift_host::sort::sort_by_key(&mut batch[..], |c| (c.seg, c.gid));
+            for cur in &batch {
+                rank_ready_unit(r, stg, cur)?;
+            }
+            size = RANK_BATCH;
+        }
+        let skipped: i64 = r.units()[u..].iter().map(|unit| i64::from(unit.nblk)).sum();
+        unsafe { (*r.plan).stats.blocks_skipped += skipped };
+    } else {
+        rank_visit_phase(PHASE_RANK_UNITS_STREAMED);
+        let seed = if r.k > 0 { rank_seed_units_rs(r) } else { Vec::new() };
+        let size = if r.mode == SIFT_RM_BATCH_BMW { RANK_FIRST_BATCH } else { 1 };
+        for u in &seed {
+            rank_ready_unit(r, stg, u)?;
+        }
+        let ns = unsafe { (&*r.plan).segments.len() };
+        for s in 0..ns {
+            if !unit_stream_open_range_rs(r, s, 0, u32::MAX, &seed) {
+                continue;
             }
             loop {
-                if u >= nunit {
+                let batch = unit_stream_batch_rs(r, s, &stg.tk, size)?;
+                if batch.is_empty() {
                     break;
                 }
-                let theta = sift_kern_topk_theta(&raw const stg.tk);
-                if r.units()[u].maxub <= theta {
-                    break;
-                }
-                let end = (u + size).min(nunit);
-                let mut batch: Vec<CUnit> = Vec::with_capacity(end - u);
-                for idx in u..end {
-                    let cur = r.units()[idx];
-                    if cur.maxub > sift_kern_topk_theta(&raw const stg.tk) {
-                        batch.push(cur);
-                    } else {
-                        (*r.plan).stats.blocks_skipped += i64::from(cur.nblk);
-                    }
-                }
-                u = end;
-                sift_host::sort::sort_by_key(&mut batch[..], |c| (c.seg, c.gid));
-                for cur in &batch {
-                    rank_ready_unit(r, stg, cur)?;
-                }
-                size = RANK_BATCH;
-            }
-            (*r.plan).stats.blocks_skipped += r.units()[u..].iter().map(|unit| i64::from(unit.nblk)).sum::<i64>();
-        } else {
-            rank_visit_phase(PHASE_RANK_UNITS_STREAMED);
-            let seed = if r.k > 0 { rank_seed_units_rs(r) } else { Vec::new() };
-            let size = if r.mode == SIFT_RM_BATCH_BMW { RANK_FIRST_BATCH } else { 1 };
-            for u in &seed {
-                rank_ready_unit(r, stg, u)?;
-            }
-            let ns = (&*r.plan).segments.len();
-            for s in 0..ns {
-                if !unit_stream_open_range_rs(r, s, 0, u32::MAX, &seed) {
-                    continue;
-                }
-                loop {
-                    let batch = unit_stream_batch_rs(r, s, &stg.tk, size)?;
-                    if batch.is_empty() {
-                        break;
-                    }
-                    for u in &batch {
-                        rank_ready_unit(r, stg, u)?;
-                    }
+                for u in &batch {
+                    rank_ready_unit(r, stg, u)?;
                 }
             }
         }
-        if !(*r.plan).score_root.is_null() {
-            rank_zero_rs(r, stg)?;
-        }
+    }
+    if !no_score_root {
+        rank_zero_rs(r, stg)?;
     }
     Ok(())
 }
