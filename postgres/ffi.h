@@ -96,6 +96,21 @@ static inline struct varlena *sift_varlena_packed(uint64 d) {
 	return _sift_leaf_st; \
 } while (0)
 #define SIFT_LEAF_TRY(...) SIFT_LEAF_TRY_ERR(err, __VA_ARGS__)
+#define PG_LEAF(signature, ...) \
+	extern signature; signature { SIFT_LEAF_TRY_ERR(error, __VA_ARGS__); }
+#define F2_LEAF(ret, name, params) extern ret name params; ret name params
+#define BM25_TRY(name, args) SIFT_PG_LEAF(name, args)
+#define BM25_END SIFT_PG_END
+#define BM25_LEAF(type, name, args) F2_LEAF(type, name, args)
+#define R3_G(d, v) extern d; d = v
+#define R3_G0(d) extern d; d
+#define CRT_TRY SiftStatus status; SIFT_HOST_TRY(err, status) {
+#define CRT_BEGIN(proto) extern proto; proto { CRT_TRY
+#define CRT_FINISH } SIFT_HOST_CATCH(); return status;
+#define CRT_END CRT_FINISH }
+#define CRT_READ(proto) extern proto; proto {
+#define CRT_QUERY(proto, ...) extern proto; proto { __VA_ARGS__ }
+#define CRT_ACTION(proto, ...) CRT_BEGIN(proto) __VA_ARGS__ CRT_END
 #define SIFT_RS_CALL(rel, call_expr)									\
 	do {																\
 		SiftFfiFrame _sift_frame;										\

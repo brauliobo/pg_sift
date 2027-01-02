@@ -108,12 +108,7 @@ static bool stamp_failure_tramp(SiftMetaPageData *meta, void *arg) {
 static void warn_failure_msg(const char *kind, const char *name, Relation index, ErrorData *err) {
 	ereport(WARNING, (errcode(err->sqlerrcode), errmsg("%s index \"%s\": maintenance failed: %s", kind, name, err->message), errdetail("It is retried later, after a growing delay."), index ? errhint("Inspect SELECT * FROM sift.health(%s); or retry with SELECT sift.merge(%s);", quote_literal_cstr(sift_index_ident(index)), quote_literal_cstr(sift_index_ident(index))) : 0));
 }
-#define BM25_TRY(name, args) \
- extern SiftStatus name args; \
- SiftStatus name args { SiftStatus status; SIFT_HOST_TRY(err, status)
-#define BM25_END SIFT_HOST_CATCH(); return status; }
 BM25_TRY(bm25_make_bytea_try, (const void *p, Size n, uint64 *out, SiftErrBuf *err)) { *out = (uint64) PointerGetDatum(bm25_make_bytea(p, n)); } BM25_END
-#define BM25_LEAF(type, name, args) extern type name args; type name args
 typedef struct {
 	void *child;
 	void *detail;

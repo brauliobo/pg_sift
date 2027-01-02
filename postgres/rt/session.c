@@ -65,8 +65,6 @@ typedef struct R3Hooks {
 typedef struct R3ResLabels {
 	const char *reduction, *role;
 } R3ResLabels;
-#define R3_G(d, v) extern d; d = v
-#define R3_G0(d) extern d; d
 int			sift_backend_cache_kb = 32 * 1024;
 bool		sift_progress_notices = true;
 bool		sift_new_format_journal;
@@ -125,13 +123,6 @@ static const R3ResLabels crt_res_labels[SIFT_RESOURCE_COUNT] = {
 #define sift_crt_rescan_relation ((SiftStatus (*)(Oid, bool *, SiftErrBuf *)) sift_vtbl_runtime_host_pg[15])
 #define sift_crt_status_candidate ((SiftStatus (*)(void *, void *, bool *, SiftErrBuf *)) sift_vtbl_runtime_host_pg[17])
 #define sift_crt_reads_apply_meta ((bool (*)(SiftMetaReads *, const void *, int, SiftMetaReads *)) sift_vtbl_runtime_host_pg[14])
-#define CRT_TRY SiftStatus status; SIFT_HOST_TRY(err, status) {
-#define CRT_BEGIN(proto) extern proto; proto { CRT_TRY
-#define CRT_FINISH } SIFT_HOST_CATCH(); return status;
-#define CRT_END CRT_FINISH }
-#define CRT_READ(proto) extern proto; proto {
-#define CRT_QUERY(proto, ...) extern proto; proto { __VA_ARGS__ }
-#define CRT_ACTION(proto, ...) CRT_BEGIN(proto) __VA_ARGS__ CRT_END
 CRT_QUERY(const char *sift_r3_host_rel_name(Relation r), return RelationGetRelationName(r);)
 CRT_QUERY(Oid sift_r3_host_rel_oid(Relation r), return RelationGetRelid(r);)
 CRT_QUERY(int64 sift_r3_host_now_us(void), return GetCurrentTimestamp();)

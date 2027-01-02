@@ -38,11 +38,6 @@
 #include "core/scan_types.h"
 #include "postgres/callbacks/plan.h"
 extern bytea *bm25_make_bytea(const void *p, Size n);
-#define BM25_TRY(name, args) \
- extern SiftStatus name args; \
- SiftStatus name args { SiftStatus status; SIFT_HOST_TRY(err, status)
-#define BM25_END SIFT_HOST_CATCH(); return status; }
-#define BM25_LEAF(type, name, args) extern type name args; type name args
 #ifdef SIFT_TESTING
 static MemoryContextCallback mem_watch_cb;
 #endif

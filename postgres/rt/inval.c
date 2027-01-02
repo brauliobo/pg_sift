@@ -49,10 +49,6 @@
 #include "col/skip/skip.h"
 #include "table/f2/ffi.h"
 #include "postgres/callbacks/rt.h"
-#define CRT_TRY SiftStatus status; SIFT_HOST_TRY(err, status) {
-#define CRT_BEGIN(proto) extern proto; proto { CRT_TRY
-#define CRT_FINISH } SIFT_HOST_CATCH(); return status;
-#define CRT_END CRT_FINISH }
 CRT_BEGIN(SiftStatus sift_crt_pg_owner_sql(void *p0, uint64 u0, SiftErrBuf *err))
 	const SiftOwnerSql *q = p0;
 	Oid rel = (Oid) u0, owner, uid;

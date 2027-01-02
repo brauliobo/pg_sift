@@ -47,7 +47,6 @@ extern const struct {
 #define sift_rs_epq_reg_add (sift_fn_tbl_11_scan_prune.sift_rs_epq_reg_add)
 #define sift_rs_epq_reg_mt_enter (sift_fn_tbl_11_scan_prune.sift_rs_epq_reg_mt_enter)
 #define sift_rs_epq_reg_left_clear (sift_fn_tbl_11_scan_prune.sift_rs_epq_reg_left_clear)
-#define F2_LEAF(ret, name, params) extern ret name params; ret name params
 typedef struct F2SlotShell {
 	VirtualTupleTableSlot base;
 	void *rs;

@@ -22,18 +22,7 @@ extern int sift_pg_node_tag_code(const Node *n);
     { \
         return (value); \
     }
-#define NODE_CALL(signature, value) \
-    extern SiftStatus signature; \
-    SiftStatus signature \
-    { \
-        SiftStatus st; \
-        SIFT_HOST_TRY(err, st) \
-        { \
-            *out = (value); \
-        } \
-        SIFT_HOST_CATCH(); \
-        return st; \
-    }
+#define NODE_CALL(signature, value) extern SiftStatus signature; SiftStatus signature { SIFT_LEAF_TRY(*out = (value)); }
 static uint64 aggregate_name(Oid id)
 {
     const char *name = get_func_namespace(id) == PG_CATALOG_NAMESPACE ? get_func_name(id) : NULL;

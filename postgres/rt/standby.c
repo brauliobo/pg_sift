@@ -40,8 +40,6 @@
 #include "core/store/ops.h"
 #include "core/span.h"
 #include "postgres/callbacks/rt.h"
-#define CRT_READ(proto) extern proto; proto {
-#define CRT_QUERY(proto, ...) extern proto; proto { __VA_ARGS__ }
 uint64 sift_crt_pg_lock_held(void)
 {
 	if (InterruptHoldoffCount > 0)

@@ -299,8 +299,6 @@ static void pdl_end_demand_sub_cb(SubXactEvent ev, SubTransactionId my_sub, SubT
 	if (ev == SUBXACT_EVENT_ABORT_SUB || ev == SUBXACT_EVENT_COMMIT_SUB)
 		sift_rs_pdl_demand_end_sub(ev == SUBXACT_EVENT_ABORT_SUB, my_sub, par_sub);
 }
-#define PG_LEAF(signature, ...) \
-    extern signature; signature { SIFT_LEAF_TRY_ERR(error, __VA_ARGS__); }
 PG_LEAF(SiftStatus sift_pdl_pg_add_reloption_kind(uint64 *out_u0, SiftErrBuf *error),
 		static relopt_enum_elt_def pop[] = {{"sync", 0}, {"async", 1}, {NULL, 0}};
 		static relopt_enum_elt_def ref[] = {{"async", SIFT_DERIVED_ASYNC},
