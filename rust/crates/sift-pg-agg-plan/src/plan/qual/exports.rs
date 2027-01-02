@@ -62,6 +62,17 @@ pub extern "C" fn sift_agg_bq_vx_stable(inp: Option<&CSiftAggInput>, quals: PgLi
     let Some(inp) = inp else { return false };
     pg_call_ret(false, || batch::bq_vx_stable(inp, quals))
 }
+macro_rules! bq_open_ffi {
+    ($cx:expr, $ex:expr, |$cx_r:ident, $ex_r:ident| $call:expr) => {
+        unsafe {
+            pg_call_ret(core::ptr::null_mut::<PgNode>(), || {
+                let $cx_r = PgRef::from_raw($cx.cast()).ok_or_else(|| SiftError::invalid("sift: null bq context"))?;
+                let $ex_r = $ex.cast::<sift_pg_agg_exec::shared::plan::node_exec::CSiftAggExec>().as_ref();
+                $call
+            })
+        }
+    };
+}
 pub unsafe extern "C" fn sift_agg_bq_open(
     cx: *mut sift_abi::HostMemCtx,
     q: *const PgList,
@@ -71,23 +82,11 @@ pub unsafe extern "C" fn sift_agg_bq_open(
     ex: *const sift_abi::handles::SiftAggExec,
     ord: bool,
 ) -> *mut sift_abi::handles::SiftAggBq {
-    // SAFETY: caller passes live context, qual list, input, and optional exec pointers.
-    unsafe {
-        pg_call_ret(core::ptr::null_mut::<PgNode>(), || {
-            let cx_r = PgRef::from_raw(cx.cast()).ok_or_else(|| SiftError::invalid("sift: null bq context"))?;
-            batch::bq_open_rs(
-                cx_r,
-                u64_p(q),
-                &*inp.cast(),
-                col,
-                PgRef::from_raw(arg.cast()),
-                ex.cast::<sift_pg_agg_exec::shared::plan::node_exec::CSiftAggExec>().as_ref(),
-                ord,
-            )
+    bq_open_ffi!(cx, ex, |cx_r, ex_r| {
+        batch::bq_open_rs(cx_r, u64_p(q), &*inp.cast(), col, PgRef::from_raw(arg.cast()), ex_r, ord)
             .map(|p| p.as_ptr().cast())
-        })
-        .cast()
-    }
+    })
+    .cast()
 }
 pub extern "C" fn sift_agg_bq_uncast(quals: PgListRef<'_, Node>) -> *mut PgNode {
     pg_call_ret(ptr::null_mut(), || Ok(batch::bq_uncast(quals)?.as_ptr()))
