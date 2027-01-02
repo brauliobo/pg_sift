@@ -204,33 +204,31 @@ pub(super) fn maint_leaves_part_stats_rs(
     part: PartViewRef<'_>,
     lc: &mut [sift_f2_part::rel_view::LeafCensusC],
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let nc = lc.len();
+    let nc = lc.len();
 
-        if let Some(dicts) = crate::f2::storage::granule::part::read::part_dicts(rel, part)? {
-            for e in dicts.entries() {
-                let col = usize::from(e.col);
-                if col < nc {
-                    lc[col].dict_bytes += e.len as i64;
-                }
+    if let Some(dicts) = crate::f2::storage::granule::part::read::part_dicts(rel, part)? {
+        for e in dicts.entries() {
+            let col = usize::from(e.col);
+            if col < nc {
+                lc[col].dict_bytes += e.len as i64;
             }
         }
-        let cs = load_col_stats(rel, part)?;
-        if let Some(cs) = cs {
-            let lim = usize::from(part.hdr().ncols);
-            for (k, row) in lc.iter_mut().take(lim).enumerate() {
-                let st = crate::f2::storage::meta::stats::sift_col_stats_get(&cs, k as i32);
-                row.nconst += i64::from(st.chunks[0]);
-                row.nfor += i64::from(st.chunks[1]);
-                row.npack += i64::from(st.chunks[2]);
-                row.ninline += i64::from(st.chunks[3]);
-                row.ncodec += i64::from(st.chunks[4]);
-                row.bytes += st.total_bytes as i64;
-            }
-            return Ok(true);
-        }
-        Ok(false)
     }
+    let cs = load_col_stats(rel, part)?;
+    if let Some(cs) = cs {
+        let lim = usize::from(part.hdr().ncols);
+        for (k, row) in lc.iter_mut().take(lim).enumerate() {
+            let st = crate::f2::storage::meta::stats::sift_col_stats_get(&cs, k as i32);
+            row.nconst += i64::from(st.chunks[0]);
+            row.nfor += i64::from(st.chunks[1]);
+            row.npack += i64::from(st.chunks[2]);
+            row.ninline += i64::from(st.chunks[3]);
+            row.ncodec += i64::from(st.chunks[4]);
+            row.bytes += st.total_bytes as i64;
+        }
+        return Ok(true);
+    }
+    Ok(false)
 }
 pub(super) fn insp_gran_exact_rs(
     rel: &HostRel,

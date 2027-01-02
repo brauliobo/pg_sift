@@ -125,9 +125,8 @@ pub fn sift_f2_def_map_key(d: &sift_abi::ffi::CSiftColDef) -> bool {
 }
 pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
     if let Some(built) = unsafe { index.as_ref() }.and_then(|rel| rel.am_cache()) {
-        let cached = unsafe {
-            (*built.as_ptr().cast::<sift_pg_col::am::index_options::CSiftColRel>()).f2.cast::<CSiftF2Rel>()
-        };
+        let cached =
+            unsafe { (*built.as_ptr().cast::<sift_pg_col::am::index_options::CSiftColRel>()).f2.cast::<CSiftF2Rel>() };
         if !cached.is_null() {
             return cached;
         }

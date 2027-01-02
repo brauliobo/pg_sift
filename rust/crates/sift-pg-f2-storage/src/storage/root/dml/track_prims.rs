@@ -50,7 +50,7 @@ pub(crate) fn trk_install(heap: &HostRel, index: &HostRel, concurrent: bool) -> 
     })?;
     if concurrent && sc.found && sc.in_service && sc.whole_address && (!sc.ric || sc.trigger != 0) {
         if sc.ric && sc.trigger != 0 {
-            return unsafe { meta_edit_inner(index, MetaEdit::CopyTrigger(sc.trigger)) }.map(|_| ());
+            return meta_edit_inner(index, MetaEdit::CopyTrigger(sc.trigger)).map(|_| ());
         }
         return Ok(());
     }
@@ -100,7 +100,7 @@ fn trk_set_heard(index: &HostRel, heard: bool, witness: u32, xid: u32, use_top_x
         xid
     };
     let edit = if heard { MetaEdit::Heard { witness, xid: txid } } else { MetaEdit::Clear };
-    unsafe { meta_edit_inner(index, edit) }.map(|_| ())
+    meta_edit_inner(index, edit).map(|_| ())
 }
 pub(super) fn trk_seal(heap: &HostRel, index: &HostRel) -> Result<(), SiftError> {
     let (whole, w, deaf, _) = hear_whole_info(heap, index)?;
@@ -260,7 +260,7 @@ pub(super) fn trk_inline_seal(
 ) -> Result<bool, SiftError> {
     let removable =
         host_out(false, |output, eb| unsafe { leaf::f2r_removable(heap.as_ptr(), witness.xmin, output, eb) })?;
-    Ok(removable && unsafe { meta_edit_inner(index, MetaEdit::TryHeard { witness: witness.id, xid: track_xid }) }?)
+    Ok(removable && meta_edit_inner(index, MetaEdit::TryHeard { witness: witness.id, xid: track_xid })?)
 }
 
 pub(super) fn trk_seal_eligibility(index: &HostRel, heap: &HostRel) -> Result<leaf::RootSealEligibility, SiftError> {

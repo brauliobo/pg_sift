@@ -41,7 +41,6 @@
 6	fn	sift_f2_kll_type_ok
 6	fn	sift_granule_exc_payload_in
 15	fn	sift_lazy_granule_load_framed
-5	fn	sift_part_granule_dir
 14	fn	sift_part_write_rows
 5	fn	sift_r3_pred_numeric_key_try
 6	fn	sift_r3_rel_create_cache_memo_try

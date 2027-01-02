@@ -341,7 +341,7 @@ pub fn sift_plan_card_replace(sr: &mut CSiftPlanSnapshot, card_cx: Option<McxtRe
     let mut acts = empty_actions();
     let mut st = CPlanViewState::default();
     let mut more = false;
-    let n = unsafe { sift_rs_plan_cache_replace_card(id, card_cx, &mut st, &mut acts, &mut more) };
+    let n = sift_rs_plan_cache_replace_card(id, card_cx, &mut st, &mut acts, &mut more);
     sync_lifecycle(sr, &st);
     apply_plan_actions(&acts[..n], more);
 }

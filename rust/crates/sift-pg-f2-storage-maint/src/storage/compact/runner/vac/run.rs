@@ -532,13 +532,11 @@ impl VacTailHost for PgVacMainHost<'_, '_> {
 
     fn rehome_due(&mut self) -> Result<bool, SiftError> {
         let rel = self.0.rel;
-        unsafe {
-            pg_try(move || {
-                sift_f2_tail_rehome_settled(rel)
-                    && sift_fsm_reusable_blocks(rel) >= 2 * SIFT_FSM_SLAB_FIRST as u64
-                    && sift_manifest_pack_due(rel)
-            })
-        }
+        pg_try(move || {
+            sift_f2_tail_rehome_settled(rel)
+                && sift_fsm_reusable_blocks(rel) >= 2 * SIFT_FSM_SLAB_FIRST as u64
+                && sift_manifest_pack_due(rel)
+        })
     }
 
     fn drain_meta_pool(&mut self) -> Result<(), SiftError> {

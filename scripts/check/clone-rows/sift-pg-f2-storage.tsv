@@ -1,15 +1,12 @@
-10	block	cost_count_parts
 11	block	emit_subpart
 12	block	fold_col_runs
 14	block	judge
 14	block	read_bucket
 15	block	sift_derived_list_begin_on_view
-9	block	sift_f2_locate_order
 17	block	sift_f2s3_chk_key_val_try
 8	block	sift_prefix_format
 12	block	sift_r3_lazy_granule_load
 12	block	unpack_planned_soa_into
-9	block	visit_scan
 1	const	BATCH_XMIN_OFF
 1	const	BUDGET_PERCENT
 1	const	CC_ALG_ZSTD
@@ -227,11 +224,9 @@
 2	fn	card_lane
 5	fn	cell_kind_of
 8	fn	check_comp_hdr
-4	fn	choices_l0_has
 2	fn	chunk_cc_open_impl
 4	fn	chunk_row_valid
 5	fn	col_f8_key
-3	fn	col_meta_size
 9	fn	col_op_of
 12	fn	compact_gran_pack
 9	fn	cost_clamp
@@ -319,7 +314,7 @@
 9	fn	raw_dict_intern
 6	fn	rcache_bytes_cb
 14	fn	read
-10	fn	read_meta_inline_inner
+4	fn	read_meta_inner
 3	fn	read_raw_page
 5	fn	read_root
 7	fn	read_tail_page_inner
@@ -331,7 +326,7 @@
 26	fn	remap_is_current_impl
 5	fn	remap_own_end
 2	fn	remove
-10	fn	remove_entry
+5	fn	remove_entry
 3	fn	root_mut
 14	fn	route_view_fields_of
 7	fn	row_is_typed
@@ -351,7 +346,7 @@
 14	fn	sift_cf_cc_filter
 2	fn	sift_cfilt_stat_set_hook
 13	fn	sift_col_delta_chain_read_pruned
-11	fn	sift_col_meta_init_fork
+6	fn	sift_col_meta_init_fork
 6	fn	sift_compact_candidates
 8	fn	sift_compact_granule_state_build
 16	fn	sift_compact_plan_cut
@@ -368,14 +363,11 @@
 25	fn	sift_f2_granule_spans
 14	fn	sift_f2_maint_wake
 12	fn	sift_f2_par_plan_stream
-9	fn	sift_f2_pin_daymask
 12	fn	sift_f2_pin_dv_granule
 11	fn	sift_f2_pin_tidx
 10	fn	sift_f2_pin_track_xact
 8	fn	sift_f2_pin_untrack_xact
-12	fn	sift_f2_pin_zones
 9	fn	sift_f2_rel_cut
-8	fn	sift_f2_scan_pin
 10	fn	sift_f2_slab_wanted
 12	fn	sift_f2_try_settled_manifest
 21	fn	sift_f2d_mf_read_parts_try
@@ -399,7 +391,6 @@
 3	fn	sift_manifest_batch_publish
 7	fn	sift_manifest_read_parts
 4	fn	sift_part_has_time
-8	fn	sift_part_inserts_visible
 8	fn	sift_part_read_section_prefix
 2	fn	sift_part_seal_due
 7	fn	sift_part_write
@@ -459,7 +450,7 @@
 3	fn	to_locator
 3	fn	to_scope_key
 16	fn	to_shape
-6	fn	touch
+5	fn	touch
 9	fn	trim_slab
 3	fn	tv_tail_seq
 9	fn	u32_to_vis

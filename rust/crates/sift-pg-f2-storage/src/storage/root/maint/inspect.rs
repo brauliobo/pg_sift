@@ -130,21 +130,19 @@ fn granule_bytes_fast(
     sec_len: u64,
     c: &mut Census,
 ) -> Result<u64, SiftError> {
-    unsafe {
-        let before = c.cols;
-        let nc = usize::try_from(ncols).unwrap_or(0);
-        if let Some(cs) = super::host::load_col_stats(rel, part)? {
-            for col in 0..nc {
-                let st = crate::f2::storage::meta::stats::sift_col_stats_get(&cs, col as i32);
-                c.add_column(col, st.dominant_enc, st.total_bytes);
-            }
-        } else {
-            sift_f2_part_chunk_refs(rel, part, |col, r| c.add_column(col, r.enc, u64::from(r.len)))?;
+    let before = c.cols;
+    let nc = usize::try_from(ncols).unwrap_or(0);
+    if let Some(cs) = super::host::load_col_stats(rel, part)? {
+        for col in 0..nc {
+            let st = crate::f2::storage::meta::stats::sift_col_stats_get(&cs, col as i32);
+            c.add_column(col, st.dominant_enc, st.total_bytes);
         }
-        let added = c.cols - before;
-        c.bytes[Category::GranuleTid as usize] += sec_len.saturating_sub(added);
-        Ok(sec_len)
+    } else {
+        sift_f2_part_chunk_refs(rel, part, |col, r| c.add_column(col, r.enc, u64::from(r.len)))?;
     }
+    let added = c.cols - before;
+    c.bytes[Category::GranuleTid as usize] += sec_len.saturating_sub(added);
+    Ok(sec_len)
 }
 fn scope_bytes(rel: &HostRel, part: PartViewRef<'_>, mut stored: u64, c: &mut Census) -> Result<(), SiftError> {
     let sl = insp_scope_lens(rel, part)?;
