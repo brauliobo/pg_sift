@@ -112,15 +112,10 @@ pub(super) fn append_int(list: Option<&mut PgList>, item: c_int) -> Result<*mut 
 pub(super) fn append_oid(list: Option<&mut PgList>, oid: u32) -> Result<*mut PgList, SiftError> {
     unsafe { c_try(|| lappend_oid(list.map_or(ptr::null_mut(), ptr::from_mut), oid)) }
 }
-pub(super) fn list_contains(list: Option<&PgList>, item: Option<PgRef<'_, c_void>>) -> Result<bool, SiftError> {
-    unsafe {
-        c_try(|| {
-            list_member(
-                list.map_or(ptr::null_mut(), |l| ptr::from_ref(l).cast_mut()),
-                item.map_or(ptr::null(), |i| i.as_ptr().cast_const()),
-            )
-        })
-    }
+pub(super) fn list_contains(list: Option<&PgList>, item: Option<&sift_abi::PgNode>) -> Result<bool, SiftError> {
+    let list = list.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
+    let item = item.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
+    unsafe { c_try(|| list_member(list, item.cast())) }
 }
 pub(super) fn contains_vars(expr: Option<&sift_abi::PgNode>) -> Result<bool, SiftError> {
     let Some(expr) = expr else { return Ok(false) };
@@ -170,10 +165,11 @@ pub(super) fn spine_expr_ok(
         Ok(ok)
     }
 }
-pub(super) unsafe fn dimension_info(
-    root: *mut sift_abi::HostPlannerInfo,
-    dimension: *mut sift_abi::HostRelOptInfo,
+pub(super) fn dimension_info(
+    root: &mut sift_abi::HostPlannerInfo,
+    dimension: &mut sift_abi::HostRelOptInfo,
 ) -> Result<(bool, f64, i64, i64, *mut sift_abi::PgBitmapset, *mut c_void), SiftError> {
+    let dr = ptr::from_mut(dimension);
     unsafe {
         let mut dimension_rows: f64 = Default::default();
         let mut dimension_width: i64 = Default::default();
@@ -181,7 +177,6 @@ pub(super) unsafe fn dimension_info(
         let relids: *mut sift_abi::PgBitmapset;
         let cheapest: *mut c_void;
         use crate::abi::pg_leaves::{list_len, node_fields, u64_p};
-        let dr = dimension;
         let dp = live::<sift_pg_base::sys::pg::RelOptInfo, _>(dr)?.cheapest_total_path();
         let lat = node_fields::rel_target(live(dr)?)[3];
         relids = c_try(|| sift_agg_plan_base_relids(root, dr))?.cast();
@@ -225,27 +220,36 @@ pub(super) fn arm_children_cost(cp: core::ptr::NonNull<c_void>, ispec: &CSiftAgg
         Ok(total)
     }
 }
-pub(super) unsafe fn subquery_path(
-    root: *mut sift_abi::HostPlannerInfo,
-    relation: *mut sift_abi::HostRelOptInfo,
-    path: *mut sift_abi::PgNode,
-    subroot: *mut c_void,
-    vars: *mut PgList,
+pub(super) fn subquery_path(
+    root: &mut sift_abi::HostPlannerInfo,
+    relation: &mut sift_abi::HostRelOptInfo,
+    path: &mut sift_abi::PgNode,
+    subroot: &sift_abi::HostPlannerInfo,
+    vars: Option<&PgList>,
     column_count: i64,
 ) -> Result<*mut c_void, SiftError> {
+    let vars = vars.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
     unsafe {
         use crate::abi::pg_leaves::{list_len, node_fields, u64_p};
-        let ptl = u64_p::<c_void>(node_fields::grouping(live(subroot)?)[1]);
+        let ptl = u64_p::<c_void>(node_fields::grouping(live(ptr::from_ref(subroot))?)[1]);
         let trivial = list_len(ptl.cast::<PgList>().as_ref()) == column_count as c_int;
-        let sp =
-            c_try(|| create_subqueryscan_path(root, relation, path.cast(), trivial, ptr::null_mut(), ptr::null_mut()))?;
+        let sp = c_try(|| {
+            create_subqueryscan_path(
+                root,
+                relation,
+                ptr::from_mut(path).cast(),
+                trivial,
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )
+        })?;
         let pt = c_try(|| create_empty_pathtarget())?;
         for v in crate::abi::pg_leaves::list_iter_ptr::<u8>(vars.cast()) {
             c_try(|| add_column_to_pathtarget(pt.cast(), v.cast(), 0))?;
         }
         c_try(|| set_pathtarget_cost_width(root, pt.cast()))?;
         path_target_set(&mut *sp.cast(), &mut *pt.cast());
-        path_rows_set(&mut *sp.cast(), path_rows_get(&*path));
+        path_rows_set(&mut *sp.cast(), path_rows_get(path));
         Ok(sp)
     }
 }
@@ -262,10 +266,11 @@ pub(super) fn group_position(
         .position(|clause| clause.is_some_and(|sgc| sgc.tle_sort_group_ref() == sort_ref))
         .map_or(-1, |i| i as c_int)
 }
-pub(super) unsafe fn cheapest_cost(
-    root: *mut sift_abi::HostPlannerInfo,
-    output_rel: *mut c_void,
+pub(super) fn cheapest_cost(
+    root: &mut sift_abi::HostPlannerInfo,
+    output_rel: &mut sift_abi::HostRelOptInfo,
 ) -> Result<(f64, f64), SiftError> {
+    let output_rel = ptr::from_mut(output_rel);
     unsafe {
         use crate::abi::pg_leaves::{node_fields, u64_p};
         c_try(|| {
@@ -308,17 +313,17 @@ pub(super) fn finish_group(group: &mut crate::group::abi::CSiftAggGroup) -> Resu
         Ok(())
     }
 }
-pub(super) unsafe fn inspect_path<'a>(
-    arm_path: *mut c_void,
+pub(super) fn inspect_path<'a>(
+    arm_path: Option<&sift_abi::PgNode>,
     has_row_id: bool,
 ) -> Result<(*const c_void, Option<&'a CSiftAggSpec>, u32), SiftError> {
+    let mut p: *mut c_void = arm_path.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut().cast());
     unsafe {
         let mut group_path: *mut c_void = Default::default();
         let mut inner_spec = None;
         let arm_kind: u32;
         use crate::abi::pg_leaves::{list_nth_ptr, node_fields, u64_p};
         use crate::host::{sift_agg_group_methods, sift_agg_spec_unpack};
-        let mut p = arm_path;
         if !p.is_null() && node_tag(PgRef::from_raw(p.cast())) == 16 {
             p = u64_p(node_fields::path_data(live(p)?)[3]);
         }
@@ -422,12 +427,10 @@ pub(super) fn stream_specs(specs: &[&CSiftAggSpec]) -> Result<bool, SiftError> {
         c_try(|| f(specs.as_ptr().cast(), specs.len() as c_int))
     }
 }
-pub(super) fn add_target(tl_ptr: &mut *mut PgList, expr: Option<PgRef<'_, sift_abi::PgNode>>) -> Result<(), SiftError> {
+pub(super) fn add_target(tl_ptr: &mut *mut PgList, expr: &sift_abi::PgNode) -> Result<(), SiftError> {
     unsafe {
         let resno = (crate::abi::pg_leaves::list_len((*tl_ptr).cast::<PgList>().as_ref()) + 1) as i16;
-        let te = c_try(|| {
-            makeTargetEntry(expr.map_or(ptr::null_mut(), |e| e.as_ptr().cast()), resno, ptr::null_mut(), false)
-        })?;
+        let te = c_try(|| makeTargetEntry(ptr::from_ref(expr).cast_mut().cast(), resno, ptr::null_mut(), false))?;
         *tl_ptr = c_try(|| crate::abi::pg_sys::lappend(*tl_ptr, te.cast()))?;
         Ok(())
     }
@@ -452,13 +455,16 @@ pub(super) fn key_supported(typid: u32, collid: u32, scale: i16) -> Result<bool,
         unsafe { c_try(|| sift_agg_col_order_ok(typid, collid, false)) }
     }
 }
-pub(super) unsafe fn dimension_cost(arms: *mut PgList, input: *mut c_void) -> Result<(f64, f64, u64), SiftError> {
+pub(super) fn dimension_cost(
+    arms: Option<&PgList>,
+    input: &sift_abi::HostRelOptInfo,
+) -> Result<(f64, f64, u64), SiftError> {
     unsafe {
         let savings: f64;
         let dimension_cost: f64;
         let input_rows: u64;
-        let r = crate::abi::pg_leaves::node_fields::relation(live(input)?);
-        let arms = PgListRef::from_raw(arms.cast());
+        let r = crate::abi::pg_leaves::node_fields::relation(live(ptr::from_ref(input))?);
+        let arms = PgListRef::from_raw(arms.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut().cast()));
         savings = sift_agg_two_shared_savings(arms);
         dimension_cost = sift_agg_two_dim_cost(arms)?;
         input_rows = r[5];
@@ -469,26 +475,28 @@ pub(super) fn exceeds_budget(t: &CTwoPlan, cells: f64, groups: f64) -> Result<bo
     Ok(crate::generic::exports::sift_agg_spec_has_gen(t.spec.cast())
         && !super::stored_cost::sift_two_gen_fits(t, cells, groups)?)
 }
-pub(super) unsafe fn fold_cost(
+pub(super) fn fold_cost(
     t: &CTwoPlan,
-    join_quals: *mut c_void,
-    having: *mut c_void,
+    join_quals: Option<&PgList>,
+    having: Option<&PgList>,
     cells: f64,
     groups: f64,
 ) -> Result<f64, SiftError> {
+    let join_quals_p = join_quals.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
+    let having_p = having.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
     unsafe {
-        let hsel = if having.is_null() {
+        let hsel = if having.is_none() {
             1.0
         } else {
-            crate::host::sift_agg_quals_sel(PgRef::from_raw(t.root), PgListRef::from_raw(having.cast()), 0)?
+            crate::host::sift_agg_quals_sel(PgRef::from_raw(t.root), PgListRef::from_raw(having_p.cast()), 0)?
         };
-        let denom = if having.is_null() { 1.0 } else { hsel.max(1.0 / cells.max(1.0)) };
+        let denom = if having.is_none() { 1.0 } else { hsel.max(1.0 / cells.max(1.0)) };
         let adj = (groups / denom).min(cells.max(1.0));
         let mut j = sift_pg_sys::pg::QualCost { startup: 0.0, per_tuple: 0.0 };
         let mut te = sift_pg_sys::pg::QualCost { startup: 0.0, per_tuple: 0.0 };
         c_try(|| {
-            sift_pg_sys::pg::cost_qual_eval(&raw mut j, join_quals.cast(), t.root.cast());
-            sift_pg_sys::pg::cost_qual_eval(&raw mut te, having.cast(), t.root.cast());
+            sift_pg_sys::pg::cost_qual_eval(&raw mut j, join_quals_p.cast(), t.root.cast());
+            sift_pg_sys::pg::cost_qual_eval(&raw mut te, having_p.cast(), t.root.cast());
         })?;
         let mut need = 0.0f64;
         let sc = c_try(|| sift_agg_group_spill_cost(t.spec.cast(), adj, cells, &raw mut need))?;
@@ -497,7 +505,7 @@ pub(super) unsafe fn fold_cost(
             j.per_tuple,
             te.startup,
             te.per_tuple,
-            !having.is_null(),
+            having.is_some(),
             hsel,
             cells,
             groups,
@@ -558,39 +566,40 @@ pub(super) unsafe fn build_path(
         Ok(cp.cast())
     }
 }
-pub(super) unsafe fn group_expressions(
-    root: *mut sift_abi::HostPlannerInfo,
-    output_rel: *mut c_void,
-    having: *mut c_void,
+pub(super) fn group_expressions(
+    root: &mut sift_abi::HostPlannerInfo,
+    output_rel: &sift_abi::HostRelOptInfo,
+    having: Option<&PgList>,
 ) -> Result<(*mut PgList, *mut c_void), SiftError> {
+    let having_p = having.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
     unsafe {
         let group_exprs: *mut PgList;
         let aggregate_exprs: *mut c_void;
         use crate::abi::pg_leaves::{node_fields, u64_p};
-        let exprs = u64_p::<c_void>(node_fields::rel_target(live(output_rel)?)[1]);
+        let exprs = u64_p::<c_void>(node_fields::rel_target(live(ptr::from_ref(output_rel))?)[1]);
         group_exprs = sift_agg_group_exprs_of(PgRef::from_raw(root))?.as_ptr().cast();
-        aggregate_exprs = c_try(|| crate::abi::pg_sys::list_concat_copy(exprs.cast(), having.cast()))?.cast();
+        aggregate_exprs = c_try(|| crate::abi::pg_sys::list_concat_copy(exprs.cast(), having_p.cast()))?.cast();
         Ok((group_exprs, aggregate_exprs))
     }
 }
-pub(super) unsafe fn submit_path(
-    output_rel: *mut c_void,
-    best: *mut c_void,
-    reason: *mut c_void,
+pub(super) fn submit_path(
+    output_rel: &mut sift_abi::HostRelOptInfo,
+    best: Option<&mut sift_abi::PgNode>,
+    reason: Option<&str>,
     normal: f64,
     reason_code: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        if !best.is_null() {
-            let cost = path_total_get(&*best.cast());
+        if let Some(best) = best {
+            let cost = path_total_get(best);
             sift_agg_arm_priced(ARM_NAME_TWO_LEVEL, cost, normal)?;
             c_try(|| {
-                sift_agg_force_price(best.cast());
-                sift_add_path(output_rel, best);
+                sift_agg_force_price(ptr::from_mut(best).cast());
+                sift_add_path(ptr::from_mut(output_rel).cast(), ptr::from_mut(best).cast());
             })?;
-        } else if !reason.is_null() {
+        } else if let Some(reason) = reason {
             let code = reason_code as u32;
-            let reason = sift_pg_base::guard::opt_cstr(reason.cast());
+            let reason = Some(reason);
             if code == AGG_REFUSE_TWO_ARMS {
                 sift_agg_refuse(ARM_NAME_TWO_LEVEL, code, reason, 0.0, -1.0)?;
             } else {

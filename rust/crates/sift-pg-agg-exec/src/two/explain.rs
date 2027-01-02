@@ -12,7 +12,7 @@ pub(super) fn arm_state<'a>(
 ) -> Result<Option<&'a crate::abi::state::CSiftAggStateTail>, SiftError> {
     let Some(arm) = arm else { return Ok(None) };
     unsafe {
-        let state = find_arm_agg_st(ptr::from_ref(arm).cast_mut().cast())?;
+        let state = find_arm_agg_st(Some(arm))?;
         Ok((!state.is_null()).then(|| &*agg_state_tail(state.cast())))
     }
 }

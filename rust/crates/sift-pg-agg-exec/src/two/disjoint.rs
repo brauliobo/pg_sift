@@ -62,7 +62,7 @@ fn spine_key_in_common_inputs(
                     continue;
                 }
             }
-            let ke_norm = pg_strip_nulling(ke)?;
+            let ke_norm = pg_strip_nulling(ke.cast::<sift_abi::PgNode>().as_ref())?;
             if pg_equal(ke_norm, sk_norm.cast())? {
                 return Ok(true);
             }
@@ -101,7 +101,7 @@ fn spine_join_keys_in_common(t: &CTwoPlan, d: &CTwoDim, common_mask: u32) -> Res
             {
                 return Ok(false);
             }
-            let sk_norm = pg_strip_nulling(sk)?;
+            let sk_norm = pg_strip_nulling(sk.cast::<sift_abi::PgNode>().as_ref())?;
             if !spine_key_in_common_inputs(
                 spec,
                 t.inputs.as_ref(),
@@ -176,9 +176,13 @@ pub fn two_disjoint_arms(t: &CTwoPlan, arm_id_attnos: &mut *mut PgList) -> Resul
             if ((common_mask >> k) & 1) == 0 || c_int::from(ok.attno) < 1 || c_int::from(ok.attno) > nin {
                 continue;
             }
-            let ke = pg_strip_relabel(list_nth_ptr(t.inputs.cast::<PgList>().as_ref(), c_int::from(ok.attno) - 1))?;
+            let ke = pg_strip_relabel(
+                list_nth_ptr(t.inputs.cast::<PgList>().as_ref(), c_int::from(ok.attno) - 1)
+                    .cast::<sift_abi::PgNode>()
+                    .as_ref(),
+            )?;
             let super::abi::Variable { is_variable, level: v_lvl, attribute, nulling_relations: v_nulling, relation } =
-                super::abi::variable(ke.cast());
+                super::abi::variable(ke.cast::<sift_abi::PgNode>().as_ref());
             if !is_variable {
                 continue;
             }
@@ -294,7 +298,7 @@ fn exec_spine_keys_in_common(
                 return Ok(false);
             }
             let (_, sk_type, _, _) = pg_expr_type_info(sk)?;
-            let sk_norm = pg_strip_nulling(sk)?;
+            let sk_norm = pg_strip_nulling(sk.cast::<sift_abi::PgNode>().as_ref())?;
             if !spine_key_in_common_inputs(
                 spec,
                 inputs,
@@ -323,12 +327,9 @@ pub fn two_find_per_gran_pair(
     sub_ecol_out: &mut c_int,
 ) -> Result<bool, SiftError> {
     let non_disjoint_p = non_disjoint.map_or(ptr::null(), ptr::from_ref);
-    let eligible_p = eligible.map_or(ptr::null(), ptr::from_ref);
     unsafe {
         let sp = spec;
-        if pg_bms_num_members(non_disjoint_p) != 2
-            || !{ pg_bms_is_subset(non_disjoint_p, eligible_p) }
-            || sp.keys.count() == 0
+        if pg_bms_num_members(non_disjoint_p) != 2 || !pg_bms_is_subset(non_disjoint, eligible) || sp.keys.count() == 0
         {
             return Ok(false);
         }

@@ -28,24 +28,26 @@ use sift_abi::{PgBitmapset, PgExecutorState, PgExplainState};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::explain::Explain;
-pub unsafe fn two_fold_pair(
+pub fn two_fold_pair(
     st_ptr: super::abi::TwoState<'_>,
     fold: &mut TwoFold,
-    cell: *mut c_void,
-    sp: *mut sift_abi::handles::SiftAggSpec,
+    cell: Option<&sift_abi::HostSlot>,
+    sp: Option<&sift_abi::HostSlot>,
 ) -> Result<(), SiftError> {
+    let cell_p = cell.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
+    let sp_p = sp.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
     unsafe {
         let st = state_tail(st_ptr);
         if !st.post.is_null() {
             let mut qualifies = false;
             crate::guard::call_host(|eb| {
-                pg::sift_two_pg_qual(&mut qualifies, st.post.cast(), st.post_cx.cast(), cell.cast(), sp.cast(), eb)
+                pg::sift_two_pg_qual(&mut qualifies, st.post.cast(), st.post_cx.cast(), cell_p.cast(), sp_p.cast(), eb)
             })?;
             if !qualifies {
                 return Ok(());
             }
         }
-        super::fold::sift_rs_two_fold_cell(fold, cell, sp.cast())
+        super::fold::sift_rs_two_fold_cell(fold, cell_p.cast(), sp_p.cast())
     }
 }
 struct TwoSpillEmit<'a> {
@@ -59,7 +61,7 @@ unsafe extern "C" fn fold_spilled_pair(arg: *mut c_void, cell: *mut sift_abi::Ho
         if se.err.is_some() {
             return;
         }
-        if let Err(e) = two_fold_pair(se.st, se.fold, cell.cast(), sp.cast()) {
+        if let Err(e) = two_fold_pair(se.st, se.fold, cell.as_ref(), sp.as_ref()) {
             se.err = Some(e);
         }
     }
@@ -80,7 +82,7 @@ pub fn two_fold_unmatched(
             if sp.is_null() {
                 break;
             }
-            if let Err(s) = two_fold_pair(st_ptr, fold, none.cast(), sp.cast()) {
+            if let Err(s) = two_fold_pair(st_ptr, fold, none.cast::<sift_abi::HostSlot>().as_ref(), sp.as_ref()) {
                 res = Err(s);
                 break;
             }
@@ -100,7 +102,7 @@ pub fn two_fold_hashed(
         if sift_two_hash_spilled(hash) {
             let arm0 = if narms > 0 { list_nth_ptr(st.arms.cast::<PgList>().as_ref(), 0) } else { ptr::null_mut() };
             for arm in crate::abi::pg_leaves::list_iter_ptr::<u8>(st.arms.cast()) {
-                while let Some(cell) = pg_exec_proc_node(arm)? {
+                while let Some(cell) = pg_exec_proc_node(&mut *arm.cast())? {
                     crate::guard::call_host(|eb| {
                         crate::common::status(
                             crate::two::hash::sift_r3_th_put_cell_pg(&mut *hash, &*cell.cast()),
@@ -128,8 +130,15 @@ pub fn two_fold_hashed(
             return Ok(());
         }
         for arm in crate::abi::pg_leaves::list_iter_ptr::<u8>(st.arms.cast()) {
-            while let Some(cell) = pg_exec_proc_node(arm)? {
-                pg_hash_probe_each(hash, cell, |sp| two_fold_pair(st_ptr, fold, cell.cast(), sp.cast()))?;
+            while let Some(cell) = pg_exec_proc_node(&mut *arm.cast())? {
+                pg_hash_probe_each(hash, &*cell.cast(), |sp| {
+                    two_fold_pair(
+                        st_ptr,
+                        fold,
+                        cell.cast::<sift_abi::HostSlot>().as_ref(),
+                        sp.cast::<sift_abi::HostSlot>().as_ref(),
+                    )
+                })?;
             }
         }
         if sift_two_hash_left(hash) {
@@ -138,27 +147,28 @@ pub fn two_fold_hashed(
         Ok(())
     }
 }
-unsafe fn store_dim(st: &CTwoStateTail, d: c_int, sp: *mut sift_abi::handles::SiftAggSpec) -> Result<(), SiftError> {
+fn store_dim(st: &CTwoStateTail, d: c_int, sp: Option<&sift_abi::HostSlot>) -> Result<(), SiftError> {
     unsafe {
         super::ops_exec::store_dimension(
             &*st.dim_slot.cast(),
-            sp.cast::<sift_abi::HostSlot>().as_ref(),
+            sp,
             *st.dim_off.add(d as usize) as usize,
             *st.dim_ncols.add(d as usize) as usize,
         )
     }
 }
-unsafe fn probe_dims(
+fn probe_dims(
     st_ptr: super::abi::TwoState<'_>,
     fold: &mut TwoFold,
     hashes: &mut [&mut CTwoHash],
-    cell: *mut c_void,
+    cell: Option<&sift_abi::HostSlot>,
     d: c_int,
 ) -> Result<(), SiftError> {
+    let cell_p = cell.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
     unsafe {
         let st = state_tail(st_ptr);
         let Some((hash, rest)) = hashes.split_first_mut() else {
-            return two_fold_pair(st_ptr, fold, cell, st.dim_slot.cast());
+            return two_fold_pair(st_ptr, fold, cell, st.dim_slot.cast::<sift_abi::HostSlot>().as_ref());
         };
         let kind = *st.dim_kind.add(d as usize);
         crate::guard::call_host(|eb| {
@@ -166,7 +176,7 @@ unsafe fn probe_dims(
                 st.hash_cx.cast(),
                 st.dim_slot.cast(),
                 ptr::from_mut(&mut **hash).cast(),
-                cell.cast(),
+                cell_p.cast(),
                 eb,
             )
         })?;
@@ -174,14 +184,14 @@ unsafe fn probe_dims(
         if kind == TWO_DIM_SEMI {
             let sp = next_sp()?;
             if !sp.is_null() {
-                store_dim(st, d, sp.cast())?;
+                store_dim(st, d, sp.as_ref())?;
                 probe_dims(st_ptr, fold, rest, cell, d + 1)?;
             }
             return Ok(());
         }
         if kind == TWO_DIM_ANTI {
             if next_sp()?.is_null() {
-                store_dim(st, d, ptr::null_mut())?;
+                store_dim(st, d, None)?;
                 probe_dims(st_ptr, fold, rest, cell, d + 1)?;
             }
             return Ok(());
@@ -193,11 +203,11 @@ unsafe fn probe_dims(
                 break;
             }
             matched = true;
-            store_dim(st, d, sp.cast())?;
+            store_dim(st, d, sp.as_ref())?;
             probe_dims(st_ptr, fold, rest, cell, d + 1)?;
         }
         if !matched && kind == TWO_DIM_LEFT {
-            store_dim(st, d, ptr::null_mut())?;
+            store_dim(st, d, None)?;
             probe_dims(st_ptr, fold, rest, cell, d + 1)?;
         }
         Ok(())
@@ -208,8 +218,8 @@ pub fn two_fold_arms(st_ptr: super::abi::TwoState<'_>, fold: &mut TwoFold) -> Re
         let st = state_tail(st_ptr);
         if st.ndims == 0 {
             for arm in crate::abi::pg_leaves::list_iter_ptr::<u8>(st.arms.cast()) {
-                while let Some(cell) = pg_exec_proc_node(arm)? {
-                    two_fold_pair(st_ptr, fold, cell.cast(), ptr::null_mut())?;
+                while let Some(cell) = pg_exec_proc_node(&mut *arm.cast())? {
+                    two_fold_pair(st_ptr, fold, cell.cast::<sift_abi::HostSlot>().as_ref(), None)?;
                 }
             }
             return Ok(());
@@ -262,8 +272,8 @@ pub fn two_fold_arms(st_ptr: super::abi::TwoState<'_>, fold: &mut TwoFold) -> Re
                 };
 
                 super::ops::clear_slot(&mut *st.dim_slot.cast())?;
-                while let Some(probe_slot) = pg_exec_proc_node(arm)? {
-                    probe_dims(st_ptr, afold, &mut hashes, probe_slot.cast(), 0)?;
+                while let Some(probe_slot) = pg_exec_proc_node(&mut *arm.cast())? {
+                    probe_dims(st_ptr, afold, &mut hashes, probe_slot.cast::<sift_abi::HostSlot>().as_ref(), 0)?;
                 }
                 if disj {
                     super::fold::sift_rs_two_fold_finish(afold)?;
@@ -286,8 +296,8 @@ pub fn two_fold_arms(st_ptr: super::abi::TwoState<'_>, fold: &mut TwoFold) -> Re
                     if sp.is_null() {
                         break;
                     }
-                    { store_dim(st, 0, sp.cast()) }?;
-                    probe_dims(st_ptr, fold, &mut hashes[1..], none, 1)?;
+                    store_dim(st, 0, sp.as_ref())?;
+                    probe_dims(st_ptr, fold, &mut hashes[1..], none.cast::<sift_abi::HostSlot>().as_ref(), 1)?;
                 }
             }
             Ok(())

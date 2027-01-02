@@ -118,7 +118,14 @@ fn add_arm(t: &mut CTwoPlan, rel: &mut sift_abi::HostRelOptInfo, vars: Option<&P
                 pg_lappend(cols, target_expr.cast())
             }?;
         }
-        let scan_path = super::ops::subquery_path(t.root, rel_p, path.cast(), sub.cast(), vars_p, i64::from(t.ncols))?;
+        let scan_path = super::ops::subquery_path(
+            &mut *t.root,
+            &mut *rel_p,
+            &mut *path.cast(),
+            &*sub.cast(),
+            vars_p.as_ref(),
+            i64::from(t.ncols),
+        )?;
         if t.narms == t.arm_capacity {
             t.arm_capacity = (t.arm_capacity * 2).max(1);
             let bytes = (t.arm_capacity as usize) * size_of::<CTwoArm>();
@@ -244,7 +251,7 @@ fn cell_expr_ok(t: &mut CTwoPlan, e: Option<&sift_abi::PgNode>) -> Result<bool, 
         if !valid {
             return Ok(false);
         }
-        let vars = pg_pull_vars(e2.cast_const().cast(), false)?;
+        let vars = pg_pull_vars(e2.cast::<sift_abi::PgNode>().as_ref(), false)?;
         for v in crate::abi::pg_leaves::list_iter_ptr::<u8>(vars.cast()) {
             if two_side(t, v.cast::<sift_abi::PgNode>().as_ref())? < 0 {
                 return Ok(false);
@@ -303,7 +310,7 @@ pub fn compile_keys(t: &mut CTwoPlan) -> Result<bool, SiftError> {
                 return refused(t, AGG_REFUSE_KEY, &format!("the outer key {knum} is not one the node groups by"));
             }
 
-            super::ops::add_target(&mut t.scan_tlist, sift_pg_base::pg::borrow::PgRef::from_raw(e.cast()))?;
+            super::ops::add_target(&mut t.scan_tlist, &*e.cast())?;
             if let Some(sgc) = pgc_it.next() {
                 let nf = sift_pg_base::sys::pg_sgc_nulls_first(sgc.cast());
                 let sortop = sift_pg_base::sys::pg_sgc_sortop(sgc.cast());
@@ -471,13 +478,15 @@ fn compile_agg(t: &mut CTwoPlan, a: &sift_abi::PgNode) -> Result<bool, SiftError
 pub fn compile_aggs(t: &mut CTwoPlan, exprs: Option<&PgList>) -> Result<bool, SiftError> {
     let exprs = exprs.map_or(ptr::null(), ptr::from_ref);
     unsafe {
-        let all = pg_pull_vars(exprs.cast(), true)?;
+        let all = pg_pull_vars(exprs.cast::<sift_abi::PgNode>().as_ref(), true)?;
         let mut aggs: *mut c_void = ptr::null_mut();
         let (t_aggref, t_gfunc) =
             (sift_pg_base::sys::pg_layout().t_aggref, sift_pg_base::sys::pg_layout().t_groupingfunc);
         for n in crate::abi::pg_leaves::list_iter_ptr::<u8>(all.cast()) {
             let nt = sift_pg_base::sys::pg_node_tag(n.cast());
-            if (nt == t_aggref || nt == t_gfunc) && !{ pg_list_member(aggs.cast(), n) }? {
+            if (nt == t_aggref || nt == t_gfunc)
+                && !pg_list_member(aggs.cast::<PgList>().as_ref(), n.cast::<sift_abi::PgNode>().as_ref())?
+            {
                 aggs = pg_lappend(aggs.cast(), n)?.cast();
             }
         }
@@ -498,8 +507,7 @@ pub fn compile_aggs(t: &mut CTwoPlan, exprs: Option<&PgList>) -> Result<bool, Si
             let ok = if sift_pg_base::sys::pg_node_tag(n.cast()) == t_aggref {
                 compile_agg(t, &*n.cast())?
             } else {
-                let compiled = super::ops_exec::compile_grouping(core::ptr::from_mut(t).cast(), n)?;
-                compiled
+                super::ops_exec::compile_grouping(t, &*n.cast())?
             };
             if !ok {
                 let num = idx + 1;
@@ -509,7 +517,7 @@ pub fn compile_aggs(t: &mut CTwoPlan, exprs: Option<&PgList>) -> Result<bool, Si
                     &format!("the outer aggregate {num} is not one the node folds the cells into"),
                 );
             }
-            super::ops::add_target(&mut t.scan_tlist, sift_pg_base::pg::borrow::PgRef::from_raw(n.cast()))?;
+            super::ops::add_target(&mut t.scan_tlist, &*n.cast())?;
         }
         Ok(true)
     }

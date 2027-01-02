@@ -17,24 +17,30 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{PgBitmapset, PgExecutorState, PgList};
 use sift_host::SiftError;
-unsafe fn preagg_arm_plan(
+fn preagg_arm_plan(
     st_ptr: super::abi::TwoState<'_>,
-    estate: *mut PgExecutorState,
+    estate: &mut PgExecutorState,
     arm_idx: c_int,
-    arm: *mut c_void,
+    arm: &sift_pg_base::sys::pg::PlanState,
     id_attno: c_int,
-    spine_cell_keys: *mut c_void,
-    spine_join_keys: *mut c_void,
+    spine_cell_keys: Option<&PgList>,
+    spine_join_keys: Option<&PgList>,
     sub_out: &mut *mut c_void,
     css_out: &mut *mut c_void,
     ist_out: &mut *mut c_void,
-    plan_ptr: *mut c_void,
+    plan_ptr: &mut sift_abi::handles::SiftTwoExtPlan,
 ) -> Result<bool, SiftError> {
+    let estate_p = ptr::from_mut(estate);
+    let spine_cell_p = spine_cell_keys.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
+    let spine_join_p = spine_join_keys.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
+    let plan_p = ptr::from_mut(plan_ptr);
     unsafe {
         if id_attno < 0 {
             return Ok(false);
         }
-        let Some((subplan, custom_scan)) = super::ops_exec::inspect_arm(sift_pg_base::pg::planner::live(arm)?)? else {
+        let Some((subplan, custom_scan)) =
+            super::ops_exec::inspect_arm(sift_pg_base::pg::planner::live(ptr::from_ref(arm))?)?
+        else {
             return Ok(false);
         };
         let state = crate::abi::state::agg_state_tail(custom_scan.cast());
@@ -68,12 +74,12 @@ unsafe fn preagg_arm_plan(
                 i64::from(arm_idx),
                 i64::from(id_attno),
                 st_ptr.as_ptr().cast(),
-                estate.cast(),
+                estate_p.cast(),
                 subplan.cast(),
                 custom_scan.cast(),
-                spine_cell_keys.cast(),
-                spine_join_keys.cast(),
-                plan_ptr as usize as u64,
+                spine_cell_p.cast(),
+                spine_join_p.cast(),
+                plan_p as usize as u64,
                 eb,
             )
         })?;
@@ -121,16 +127,17 @@ fn two_spine_unique_for_outer(st: &CTwoStateTail, hash: &mut CTwoHash) -> Result
             colls[n] = if key.collid != 0 { key.collid } else { ecoll };
             n += 1;
         }
-        let res = super::ops_exec::unique_keys(hash, exprs.cast(), colls.as_mut_ptr().cast());
+        let res = super::ops_exec::unique_keys(hash, exprs.as_ref(), &mut colls);
 
         pg_list_free(exprs);
         res
     }
 }
-pub unsafe fn two_run_preagg<'a>(
+pub fn two_run_preagg<'a>(
     st_ptr: super::abi::TwoState<'a>,
-    estate: *mut PgExecutorState,
+    estate: &mut PgExecutorState,
 ) -> Result<Option<&'a mut TwoFold>, SiftError> {
+    let estate = ptr::from_mut(estate);
     unsafe {
         let st = state_tail(st_ptr);
         let narms = list_len(st.arms.cast::<PgList>().as_ref());
@@ -192,16 +199,16 @@ pub unsafe fn two_run_preagg<'a>(
             let id_att = if arm_disjoint || candidate_pair { raw_id } else { 0 };
             if preagg_arm_plan(
                 st_ptr,
-                estate,
+                &mut *estate,
                 a,
-                arm.cast(),
+                &*arm.cast(),
                 id_att,
-                spine_cell_keys,
-                spine_join_keys,
+                spine_cell_keys.cast::<PgList>().as_ref(),
+                spine_join_keys.cast::<PgList>().as_ref(),
                 &mut subs[a as usize],
                 &mut csss[a as usize],
                 &mut ists[a as usize],
-                plan_at(a),
+                &mut *plan_at(a).cast(),
             )? {
                 eligible = pg_bms_add_member(eligible, a)?;
             }
@@ -219,16 +226,16 @@ pub unsafe fn two_run_preagg<'a>(
             if !{
                 preagg_arm_plan(
                     st_ptr,
-                    estate,
+                    &mut *estate,
                     a,
-                    arm.cast(),
+                    &*arm.cast(),
                     0,
-                    spine_cell_keys,
-                    spine_join_keys,
+                    spine_cell_keys.cast::<PgList>().as_ref(),
+                    spine_join_keys.cast::<PgList>().as_ref(),
                     &mut subs[a as usize],
                     &mut csss[a as usize],
                     &mut ists[a as usize],
-                    plan_at(a),
+                    &mut *plan_at(a).cast(),
                 )
             }? {
                 return Ok(false);
@@ -270,7 +277,7 @@ pub unsafe fn two_run_preagg<'a>(
                         continue;
                     }
                     if !replan_no_dist(a, &mut subs, &mut csss, &mut ists)? {
-                        eligible = pg_bms_del_member(eligible, a)?;
+                        eligible = pg_bms_del_member(eligible.as_mut(), a)?;
                     }
                 }
             }
@@ -314,7 +321,7 @@ pub unsafe fn two_run_preagg<'a>(
                                 })?;
                                 let rewrite_id = dist_id_rewrite_id;
                                 if rewrite_id != 0 && !replan_no_dist(a, &mut subs, &mut csss, &mut ists)? {
-                                    eligible = pg_bms_del_member(eligible, a)?;
+                                    eligible = pg_bms_del_member(eligible.as_mut(), a)?;
                                 }
                             }
                         }
@@ -322,7 +329,7 @@ pub unsafe fn two_run_preagg<'a>(
                     if has_pair
                         && (!{ pg_bms_is_member(pair_a0, eligible) } || !{ pg_bms_is_member(pair_a1, eligible) })
                     {
-                        eligible = pg_bms_del_member(pg_bms_del_member(eligible, pair_a0)?, pair_a1)?;
+                        eligible = pg_bms_del_member(pg_bms_del_member(eligible.as_mut(), pair_a0)?.as_mut(), pair_a1)?;
                         has_pair = false;
                     }
                 }
@@ -567,7 +574,7 @@ pub unsafe fn two_run_preagg<'a>(
                             break;
                         }
                         if has_pair && a == pair_a0 {
-                            eligible = pg_bms_del_member(eligible, pair_a1)?;
+                            eligible = pg_bms_del_member(eligible.as_mut(), pair_a1)?;
                         }
                         let raises = super::ops_exec::projection_raises(
                             arm.cast::<sift_pg_base::sys::pg::PlanState>().as_ref(),

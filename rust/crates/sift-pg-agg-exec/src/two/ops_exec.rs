@@ -32,7 +32,8 @@ sift_pg_base::pg_extern! {
     fn sift_two_stream_cov(spec: *const CSiftAggSpec, inputs: *mut PgList, arms: *mut PgList, arm_ids: *mut PgList, dim: *mut PgList, dim_ps: *mut PlanState, fold_cx: *mut sift_abi::PgExprContext, hash_cx: *mut sift_abi::PgExprContext, gcx: *mut sift_abi::HostMemCtx, desc: *mut sift_abi::PgTupleDesc, hash: *mut TwoHash, fold: *mut TwoFold, cov: *mut SiftTwoCoverage, streamed: *mut c_int) -> *mut TwoFold;
     fn sift_two_stream_can_add(arms: *mut PgList, ids: *mut PgList, arm: *mut PlanState, id: c_int, gcx: *mut sift_abi::HostMemCtx) -> bool;
 }
-pub(super) unsafe fn find_arm_agg_st(mut p: *mut u8) -> Result<*mut u8, SiftError> {
+pub(super) fn find_arm_agg_st(p: Option<&PlanState>) -> Result<*mut u8, SiftError> {
+    let mut p: *mut u8 = p.map_or(ptr::null_mut(), |s| ptr::from_ref(s).cast_mut().cast());
     while !p.is_null() {
         let state = unsafe { live(p)? };
         let (subquery, child) = crate::host::arm_scan(state)?;
@@ -70,13 +71,16 @@ pub(super) fn store_dimension(
     }
     Ok(())
 }
-pub(super) unsafe fn unique_keys(
+pub(super) fn unique_keys(
     hash: &mut crate::two::hash::CTwoHash,
-    expressions: *mut u8,
-    collations: *mut u8,
+    expressions: Option<&PgList>,
+    collations: &mut [u32],
 ) -> Result<bool, SiftError> {
+    let expressions = expressions.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
     unsafe {
-        Ok(c_try(|| crate::two::direct::sift_two_hash_unique_for_exprs(hash, expressions.cast(), collations.cast()))?)
+        Ok(c_try(|| {
+            crate::two::direct::sift_two_hash_unique_for_exprs(hash, expressions.cast(), collations.as_mut_ptr().cast())
+        })?)
     }
 }
 pub(super) unsafe fn preaggregate(
@@ -198,9 +202,9 @@ pub(super) unsafe fn preaggregate(
                     c_try(|| {
                         crate::two::exec::sift_two_drain_inner_group(
                             state,
-                            sub.cast(),
-                            css.cast(),
-                            ig.cast(),
+                            sub.cast::<sift_pg_base::sys::pg::SubqueryScanState>().as_mut(),
+                            &mut *css.cast(),
+                            &mut *ig,
                             hash.as_deref_mut(),
                             fold,
                         );
@@ -513,17 +517,15 @@ pub(super) fn close_star(inner_state: &mut sift_abi::handles::SiftAggState) -> R
         Ok(())
     }
 }
-pub(super) unsafe fn compile_grouping(
-    plan: *mut crate::two::abi::CTwoPlan,
-    grouping: *mut u8,
+pub(super) fn compile_grouping(
+    t: &crate::two::abi::CTwoPlan,
+    gf: &sift_pg_sys::pg::GroupingFunc,
 ) -> Result<bool, SiftError> {
     unsafe {
         use crate::abi::pg_leaves::node_fields;
         use sift_abi::agg::SAGG_GROUPING;
         use sift_abi::pg::INT4OID;
-        let t = &*plan;
-        let gf = grouping;
-        let gfp = &*gf.cast::<sift_pg_sys::pg::GroupingFunc>();
+        let gfp = gf;
         let nargs = list_len(gfp.refs.cast::<PgList>().as_ref());
         let mut ok = (nargs as usize) <= SIFT_AGG_MAX_KEYS && gfp.agglevelsup == 0;
         let mut keys = [0i32; SIFT_AGG_MAX_KEYS];
@@ -564,9 +566,9 @@ pub(super) fn dimension_widths(state: super::abi::TwoState<'_>) -> Result<(), Si
         Ok(())
     }
 }
-pub(super) unsafe fn init_slot(
+pub(super) fn init_slot(
     state: super::abi::TwoState<'_>,
-    estate: *mut sift_abi::PgExecutorState,
+    estate: &mut sift_abi::PgExecutorState,
     width: i64,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -585,7 +587,7 @@ pub(super) unsafe fn init_slot(
                 }
             })
         })?;
-        st_p.dim_slot = c_try(|| ExecInitExtraTupleSlot(estate.cast(), td.cast(), &raw const TTSOpsVirtual))?;
+        st_p.dim_slot = c_try(|| ExecInitExtraTupleSlot(estate, td.cast(), &raw const TTSOpsVirtual))?;
         Ok(())
     }
 }

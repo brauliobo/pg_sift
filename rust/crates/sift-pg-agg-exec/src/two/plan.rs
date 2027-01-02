@@ -79,7 +79,8 @@ fn build_two_path(
         let mut stored_arms: *mut PgList = ptr::null_mut();
         for i in 0..t.narms {
             let arm = &*t.arm.add(i as usize);
-            let (group, ispec, read) = super::ops::inspect_path(arm.path.cast(), !arm.id.is_null())?;
+            let (group, ispec, read) =
+                super::ops::inspect_path(arm.path.cast::<sift_abi::PgNode>().as_ref(), !arm.id.is_null())?;
             let mut arm_fold = 0.0f64;
             let mut sum_oid = 0u32;
             let mut sum_read = 0.0f64;
@@ -159,7 +160,7 @@ fn build_two_path(
             });
             parallel_safe &= dimension_parallel_safe;
         }
-        let (savings, dimension_cost, input_rows) = super::ops::dimension_cost(arms, t.input.cast())?;
+        let (savings, dimension_cost, input_rows) = super::ops::dimension_cost(arms.as_ref(), &*t.input)?;
         let mut startup = 0.0f64;
         let mut cells = 0.0f64;
         let mut fold_cells = 0.0f64;
@@ -192,12 +193,12 @@ fn build_two_path(
             )?;
             return Ok(ptr::null_mut());
         }
-        let mut jquals = pg_list_copy(t.post_quals.cast())?;
+        let mut jquals = pg_list_copy(t.post_quals.as_ref())?;
         for d in 0..t.ndims {
-            let mq = pg_list_copy((*t.dim.add(d as usize)).match_quals.cast())?;
-            jquals = pg_list_concat(jquals.cast(), mq.cast())?;
+            let mq = pg_list_copy((*t.dim.add(d as usize)).match_quals.as_ref())?;
+            jquals = pg_list_concat(jquals.as_ref(), mq.as_ref())?;
         }
-        let fold_extra = super::ops::fold_cost(t, jquals.cast(), having_p, fold_cells, groups)?;
+        let fold_extra = super::ops::fold_cost(t, jquals.as_ref(), having, fold_cells, groups)?;
         let mut total = 0.0f64;
 
         sift_rs_two_finalize_path_cost(
@@ -256,12 +257,10 @@ fn compile_two_path(
     having: Option<&PgList>,
     groups: f64,
 ) -> Result<*mut c_void, SiftError> {
-    let having_p = having.map_or(ptr::null_mut(), |h| ptr::from_ref(h).cast_mut().cast());
     unsafe {
         let mut spec: CSiftAggSpec = sift_pg_base::zero::FromZeros::new_zeroed();
         t.spec = &raw mut spec;
-        let (group_exprs, aggregate_exprs) =
-            super::ops::group_expressions(t.root.cast(), ptr::from_mut(output_rel).cast(), having_p)?;
+        let (group_exprs, aggregate_exprs) = super::ops::group_expressions(&mut *t.root, output_rel, having)?;
         t.group_exprs = group_exprs;
         if !compile_keys(t)? || !compile_sets(t)? || !compile_aggs(t, aggregate_exprs.cast::<PgList>().as_ref())? {
             return Ok(ptr::null_mut());
@@ -297,7 +296,7 @@ pub extern "C" fn sift_agg_two_upper_paths(
         if cands.is_null() {
             return Ok(());
         }
-        let (normal, groups) = super::ops::cheapest_cost(root, output_rel.cast())?;
+        let (normal, groups) = super::ops::cheapest_cost(&mut *root, &mut *output_rel)?;
         let mut best: *mut c_void = ptr::null_mut();
         let mut best_cost = f64::INFINITY;
         let mut why: *mut c_char = ptr::null_mut();
@@ -328,7 +327,13 @@ pub extern "C" fn sift_agg_two_upper_paths(
                 best_cost = cost_cost0;
             }
         }
-        super::ops::submit_path(output_rel.cast(), best, why.cast(), normal, u64::from(why_code))
+        super::ops::submit_path(
+            &mut *output_rel,
+            best.cast::<sift_abi::PgNode>().as_mut(),
+            sift_pg_base::guard::opt_cstr(why),
+            normal,
+            u64::from(why_code),
+        )
     });
 }
 fn two_plan_path_inner(

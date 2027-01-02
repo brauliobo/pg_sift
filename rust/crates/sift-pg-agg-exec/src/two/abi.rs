@@ -1,4 +1,3 @@
-use crate::abi::pg_leaves::void_ptr;
 use crate::abi::spec::CSiftAggSpec;
 use crate::shared::externs as pg;
 use crate::shared::externs::sift_tgv_two_state_tail;
@@ -151,7 +150,7 @@ pub struct CTwoStateTail {
 }
 pub type TwoState<'a> = sift_pg_base::pg::borrow::PgRef<'a, sift_abi::PgCustomScanState>;
 
-pub(super) unsafe fn two_state<'a>(node: *const sift_abi::PgCustomScanState) -> Result<TwoState<'a>, SiftError> {
+pub(super) fn two_state<'a>(node: &'a sift_abi::PgCustomScanState) -> Result<TwoState<'a>, SiftError> {
     unsafe { TwoState::from_raw(node) }.ok_or_else(|| SiftError::invariant("missing two-level scan state"))
 }
 #[inline]
@@ -173,29 +172,25 @@ pub unsafe fn pg_lappend(l: *mut PgList, datum: *mut u8) -> Result<*mut PgList, 
 pub unsafe fn pg_lappend_int(l: *mut PgList, val: c_int) -> Result<*mut PgList, SiftError> {
     super::ops::append_int(unsafe { l.as_mut() }, val)
 }
-pub unsafe fn pg_lappend_oid(l: *mut PgList, val: u32) -> Result<*mut PgList, SiftError> {
-    super::ops::append_oid(unsafe { l.as_mut() }, val)
+pub fn pg_lappend_oid(l: Option<&mut PgList>, val: u32) -> Result<*mut PgList, SiftError> {
+    super::ops::append_oid(l, val)
 }
-pub unsafe fn pg_list_copy(l: *const PgList) -> Result<*mut PgList, SiftError> {
-    Ok(crate::abi::pg_leaves::u64_p(root_call(AstBridgeOp::ListCopy as u32, l as usize as u64, 0, 0)?))
+pub fn pg_list_copy(l: Option<&PgList>) -> Result<*mut PgList, SiftError> {
+    let l = l.map_or(0, |p| ptr::from_ref(p) as usize as u64);
+    Ok(crate::abi::pg_leaves::u64_p(root_call(AstBridgeOp::ListCopy as u32, l, 0, 0)?))
 }
-pub unsafe fn pg_list_concat(a: *mut u8, b: *const u8) -> Result<*mut PgList, SiftError> {
-    Ok(crate::abi::pg_leaves::u64_p(root_call(
-        AstBridgeOp::ListConcat as u32,
-        a as usize as u64,
-        b as usize as u64,
-        0,
-    )?))
+pub fn pg_list_concat(a: Option<&PgList>, b: Option<&PgList>) -> Result<*mut PgList, SiftError> {
+    let a = a.map_or(0, |p| ptr::from_ref(p) as usize as u64);
+    let b = b.map_or(0, |p| ptr::from_ref(p) as usize as u64);
+    Ok(crate::abi::pg_leaves::u64_p(root_call(AstBridgeOp::ListConcat as u32, a, b, 0)?))
 }
 pub unsafe fn pg_list_free(l: *mut PgList) {
     if !l.is_null() {
         pg_bms_call(AstBridgeOp::ListFree, l as usize as u64, 0, 0, 0);
     }
 }
-pub unsafe fn pg_list_member(l: *const PgList, datum: *const u8) -> Result<bool, SiftError> {
-    super::ops::list_contains(unsafe { l.as_ref() }, unsafe {
-        sift_pg_base::pg::borrow::PgRef::from_raw(void_ptr(datum))
-    })
+pub fn pg_list_member(l: Option<&PgList>, datum: Option<&sift_abi::PgNode>) -> Result<bool, SiftError> {
+    super::ops::list_contains(l, datum)
 }
 fn pg_bms_call(op: AstBridgeOp, a: u64, b: u64, sub: u64, def: u64) -> u64 {
     unsafe {
@@ -223,7 +218,8 @@ pub unsafe fn pg_bms_add_member(a: *mut PgBitmapset, x: c_int) -> Result<*mut Pg
         crate::shared::plan::bridge_ast::BMS_ADD_MEMBER,
     )?))
 }
-pub unsafe fn pg_bms_del_member(members: *mut PgBitmapset, member: c_int) -> Result<*mut PgBitmapset, SiftError> {
+pub fn pg_bms_del_member(members: Option<&mut PgBitmapset>, member: c_int) -> Result<*mut PgBitmapset, SiftError> {
+    let members = members.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe { crate::abi::pg_leaves::c_try(|| crate::shared::externs::bms_del_member(members, member)) }
 }
 pub unsafe fn pg_bms_num_members(a: *const PgBitmapset) -> c_int {
@@ -238,14 +234,10 @@ pub unsafe fn pg_bms_next_member(a: *const PgBitmapset, prev: c_int) -> c_int {
     }
     pg_bms_call(AstBridgeOp::BmsNext, a as usize as u64, prev as i64 as u64, 0, (-2i64) as u64) as i64 as i32
 }
-pub unsafe fn pg_bms_is_subset(a: *const PgBitmapset, b: *const PgBitmapset) -> bool {
-    pg_bms_call(
-        AstBridgeOp::BmsOp,
-        a as usize as u64,
-        b as usize as u64,
-        crate::shared::plan::bridge_ast::BMS_IS_SUBSET,
-        0,
-    ) != 0
+pub fn pg_bms_is_subset(a: Option<&PgBitmapset>, b: Option<&PgBitmapset>) -> bool {
+    let a = a.map_or(0, |p| ptr::from_ref(p) as usize as u64);
+    let b = b.map_or(0, |p| ptr::from_ref(p) as usize as u64);
+    pg_bms_call(AstBridgeOp::BmsOp, a, b, crate::shared::plan::bridge_ast::BMS_IS_SUBSET, 0) != 0
 }
 pub unsafe fn pg_bms_free(a: *mut PgBitmapset) {
     if !a.is_null() {
@@ -267,18 +259,19 @@ pub unsafe fn pg_expr_type_info(n: *const u8) -> Result<(u32, u32, i32, u32), Si
         })
     }
 }
-pub unsafe fn pg_strip_relabel(n: *const u8) -> Result<*const u8, SiftError> {
-    let node = root_call(AstBridgeOp::StripRelabel as u32, n as usize as u64, 0, 0)?;
+pub fn pg_strip_relabel(n: Option<&sift_abi::PgNode>) -> Result<*const u8, SiftError> {
+    let n = n.map_or(0, |p| ptr::from_ref(p) as usize as u64);
+    let node = root_call(AstBridgeOp::StripRelabel as u32, n, 0, 0)?;
     Ok(crate::abi::pg_leaves::u64_p(node))
 }
-pub unsafe fn pg_strip_nulling(n: *const u8) -> Result<*mut u8, SiftError> {
+pub fn pg_strip_nulling(n: Option<&sift_abi::PgNode>) -> Result<*mut u8, SiftError> {
+    let n = n.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
     let mut stripped = core::ptr::null_mut();
-    crate::guard::call_host(|eb| unsafe {
-        pg::sift_two_pg_strip(n.cast::<sift_abi::PgNode>().cast_mut(), &mut stripped, eb)
-    })?;
+    crate::guard::call_host(|eb| unsafe { pg::sift_two_pg_strip(n, &mut stripped, eb) })?;
     Ok(stripped.cast())
 }
-pub unsafe fn pg_pull_vars(n: *const u8, include_aggs: bool) -> Result<*mut PgList, SiftError> {
+pub fn pg_pull_vars(n: Option<&sift_abi::PgNode>, include_aggs: bool) -> Result<*mut PgList, SiftError> {
+    let n = n.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
     let layout = sift_pg_base::sys::pg_layout();
     let flags = layout.pvc_recurse_placeholders
         | if include_aggs {
@@ -286,16 +279,14 @@ pub unsafe fn pg_pull_vars(n: *const u8, include_aggs: bool) -> Result<*mut PgLi
         } else {
             layout.pvc_recurse_aggregates | layout.pvc_recurse_windowfuncs
         };
-    unsafe {
-        crate::abi::pg_leaves::c_try(|| {
-            crate::abi::pg_sys::pull_var_clause(n.cast::<sift_abi::PgNode>().cast_mut(), flags)
-        })
-    }
+    unsafe { crate::abi::pg_leaves::c_try(|| crate::abi::pg_sys::pull_var_clause(n, flags)) }
 }
-pub unsafe fn pg_exec_proc_node(arm: *mut u8) -> Result<Option<*mut u8>, SiftError> {
+pub fn pg_exec_proc_node(arm: &mut sift_pg_base::sys::pg::PlanState) -> Result<Option<*mut u8>, SiftError> {
     let mut has_row = false;
     let mut tuple_slot = core::ptr::null_mut();
-    crate::guard::call_host(|eb| unsafe { pg::sift_two_pg_next(&mut has_row, arm.cast(), &mut tuple_slot, eb) })?;
+    crate::guard::call_host(|eb| unsafe {
+        pg::sift_two_pg_next(&mut has_row, ptr::from_mut(arm).cast(), &mut tuple_slot, eb)
+    })?;
     Ok((has_row && !tuple_slot.is_null()).then_some(tuple_slot.cast()))
 }
 pub(super) fn output<T>(f: impl FnOnce(&mut *mut T, *mut SiftErrBuf) -> SiftStatus) -> Result<*mut T, SiftError> {
@@ -304,16 +295,16 @@ pub(super) fn output<T>(f: impl FnOnce(&mut *mut T, *mut SiftErrBuf) -> SiftStat
     Ok(ptr)
 }
 pub use super::hash::two_hash_next as pg_hash_next;
-pub unsafe fn pg_hash_probe_each<F>(
+pub fn pg_hash_probe_each<F>(
     hash: &mut crate::two::hash::CTwoHash,
-    cell: *mut u8,
+    cell: &sift_abi::HostSlot,
     mut on_match: F,
 ) -> Result<(), SiftError>
 where
     F: FnMut(*mut u8) -> Result<(), SiftError>,
 {
     unsafe {
-        super::hash::two_hash_probe(hash, cell.cast())?;
+        super::hash::two_hash_probe(hash, cell.as_ptr())?;
         loop {
             let sp = pg_hash_next(hash)?;
             if sp.is_null() {
@@ -338,11 +329,14 @@ pub(super) struct Variable {
     pub nulling_relations: *mut u8,
     pub relation: u64,
 }
-pub(super) unsafe fn variable(node: *const sift_abi::PgNode) -> Variable {
+pub(super) fn variable(node: Option<&sift_abi::PgNode>) -> Variable {
     let mut var = Variable::default();
+    let Some(node) = node else {
+        return var;
+    };
     unsafe {
-        if !node.is_null() && sift_pg_base::sys::pg_node_tag(node.cast()) == sift_pg_base::sys::pg_layout().t_var {
-            let v = node.cast::<sift_pg_base::sys::Var>();
+        if sift_pg_base::sys::pg_node_tag(ptr::from_ref(node).cast()) == sift_pg_base::sys::pg_layout().t_var {
+            let v = ptr::from_ref(node).cast::<sift_pg_base::sys::Var>();
             var.is_variable = true;
             var.level = i64::from(sift_pg_base::sys::pg_var_levelsup(v));
             var.attribute = i64::from(sift_pg_base::sys::pg_var_attno(v));

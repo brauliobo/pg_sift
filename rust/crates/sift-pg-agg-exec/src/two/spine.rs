@@ -16,12 +16,13 @@ use sift_pg_base::pg::guarded;
 pub fn vars_side(t: &CTwoPlan, e: Option<&sift_abi::PgNode>, split_dim: c_int) -> Result<c_int, SiftError> {
     let e = e.map_or(ptr::null(), ptr::from_ref);
     unsafe {
-        let vars = pg_pull_vars(e.cast(), false)?;
+        let vars = pg_pull_vars(e.as_ref(), false)?;
         let n = list_len(vars.cast::<PgList>().as_ref());
         let mut sides = Vec::with_capacity(n.max(0) as usize);
         for v in crate::abi::pg_leaves::list_iter_ptr::<u8>(vars.cast()) {
             let mut s: c_int = -2;
-            let super::abi::Variable { level, attribute, relation, .. } = super::abi::variable(v.cast());
+            let super::abi::Variable { level, attribute, relation, .. } =
+                super::abi::variable(v.cast::<sift_abi::PgNode>().as_ref());
             if level == 0 && attribute > 0 {
                 let varno = relation as u32;
                 if varno == t.srti {
@@ -61,11 +62,12 @@ fn in_step_rels(t: &CTwoPlan, dim_idx: c_int, e: Option<&sift_abi::PgNode>) -> R
         if forbidden || !has_vars {
             return Ok(false);
         }
-        let vars = pg_pull_vars(e.cast_const().cast(), false)?;
+        let vars = pg_pull_vars(e.as_ref(), false)?;
         let n = list_len(vars.cast::<PgList>().as_ref());
         let mut sides = Vec::with_capacity(n.max(0) as usize);
         for v in crate::abi::pg_leaves::list_iter_ptr::<u8>(vars.cast()) {
-            let super::abi::Variable { level, attribute, .. } = super::abi::variable(v.cast());
+            let super::abi::Variable { level, attribute, .. } =
+                super::abi::variable(v.cast::<sift_abi::PgNode>().as_ref());
             let s = if level == 0 && attribute > 0 { two_side(t, v.cast::<sift_abi::PgNode>().as_ref())? } else { -1 };
             sides.push(s);
         }
@@ -129,8 +131,8 @@ fn dim_pair(t: &mut CTwoPlan, dim_idx: c_int, ri: &mut sift_pg_base::sys::pg::Re
         let d = &mut *t.dim.add(dim_idx as usize);
         d.cell_keys = (pg_lappend(d.cell_keys.cast(), if ls == 0 { l.cast() } else { r.cast() })?).cast();
         d.spine_keys = pg_lappend(d.spine_keys, if ls == 0 { r.cast() } else { l.cast() })?;
-        d.ops = pg_lappend_oid(d.ops, eff_op)?;
-        d.colls = pg_lappend_oid(d.colls, collid)?;
+        d.ops = pg_lappend_oid(d.ops.as_mut(), eff_op)?;
+        d.colls = pg_lappend_oid(d.colls.as_mut(), collid)?;
         d.null_safe = pg_lappend_int(d.null_safe, c_int::from(null_safe))?;
         Ok(eff_op != 0)
     }
@@ -243,7 +245,7 @@ fn try_join_path(t: &mut CTwoPlan, p: &sift_pg_base::sys::pg::Path) -> Result<bo
         let mut dnattrs = Vec::with_capacity(steps.len());
         for (d, step) in steps.iter().enumerate() {
             let (valid, dimension_rows, dimension_width, columns, relids, cheapest) =
-                super::ops::dimension_info(t.root.cast(), step.dim)?;
+                super::ops::dimension_info(&mut *t.root, &mut *step.dim)?;
             let dim = &mut *t.dim.add(d);
             dim.rel = step.dim.cast();
             dim.rels = relids;

@@ -283,7 +283,8 @@ pub(super) fn sift_two_cohort_worth_stored(t: &CTwoPlan, stored_arms: Option<&Pg
             }
             let si = si as usize;
             let arm = &*t.arm.add(si);
-            let (g, sp, rd) = super::ops::inspect_path(arm.path.cast(), !arm.id.is_null())?;
+            let (g, sp, rd) =
+                super::ops::inspect_path(arm.path.cast::<sift_abi::PgNode>().as_ref(), !arm.id.is_null())?;
             if rd == TWO_ARM_STORED && sp.is_some() {
                 if first_group.is_null() {
                     first_group = g.cast();

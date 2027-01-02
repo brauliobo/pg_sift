@@ -151,7 +151,7 @@ fn run_multi(
 fn finish_arm(r: &mut CohortFinReq, stream: bool) -> Result<(u64, i64), SiftError> {
     let mut counts = (0, 0);
     unsafe {
-        let scan = super::abi::two_state(r.st)?;
+        let scan = super::abi::two_state(&*r.st)?;
         let st_a = agg_state_tail(r.ist_a);
         let sarm = &*r.sarms.cast::<crate::two::cohorts::CSiftTwoSharedArm>().add(r.idx as usize);
         if r.handled {
@@ -168,9 +168,9 @@ fn finish_arm(r: &mut CohortFinReq, stream: bool) -> Result<(u64, i64), SiftErro
                     c_try(|| {
                         crate::two::exec::sift_two_drain_inner_group(
                             scan,
-                            r.sub_a,
-                            r.css_a,
-                            sarm.inner_group,
+                            r.sub_a.cast::<sift_pg_base::sys::pg::SubqueryScanState>().as_mut(),
+                            &mut *r.css_a.cast(),
+                            &mut *sarm.inner_group.cast(),
                             r.hash.cast::<super::hash::CTwoHash>().as_mut(),
                             &mut *r.afold.cast(),
                         );
