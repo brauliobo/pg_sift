@@ -233,6 +233,7 @@ installcheck-agg/cte/mat_cte_union_left_spine_cost
 installcheck-agg/scope/map_meas_over_32_keys
 installcheck-agg/two/cohort_worth_stored_reprice
 installcheck-agg/two/dual_scope_overlapping_spine
+installcheck-agg/two/proven_empty_filter
 installcheck-agg/preagg/cohort_functionscan_and_union_probe
 # Format 2 JSONB exact/array_length/tests_raise_in_groups & scope summary checks (fa8f82e427, e7e977c98d, 1d3995f57a).
 installcheck-agg/left_join_bool_filter_array_len_phv
