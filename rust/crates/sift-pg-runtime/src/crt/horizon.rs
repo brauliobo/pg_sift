@@ -160,14 +160,14 @@ pub extern "C" fn sift_horizon_vacuum_read_pin(index: Option<&HostRel>) {
 /// # Safety
 /// PostgreSQL or C calls it with an open relation, from a frame without values that need `Drop`.
 pub unsafe extern "C" fn sift_horizon_read_guard(index: *mut HostRel) -> bool {
-    // SAFETY: the caller upholds the same contract.
-    unsafe { run(index, || read_guard(&*index)) }
+    let Some(index) = (unsafe { index.as_ref() }) else { return false };
+    unsafe { run(index.as_ptr(), || read_guard(index)) }
 }
 /// # Safety
 /// `index` is an open relation.
 pub unsafe extern "C" fn sift_horizon_vacuum_read_end(index: *mut HostRel) {
-    // SAFETY: the caller passes an open relation.
-    let at = unsafe { &*index }.lock_id();
+    let Some(index) = (unsafe { index.as_ref() }) else { return };
+    let at = index.lock_id();
     holds(|held| held.release(hold_key(at), false));
     read_lock(at).release(LockMode::SHARE);
 }

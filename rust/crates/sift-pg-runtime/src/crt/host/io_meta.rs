@@ -285,33 +285,21 @@ pub(crate) fn sift_r3_host_col_is_index(rel: &HostRel) -> bool {
     unsafe { super::pg_syms::sift_col_is_index(rel.as_ptr().cast()) }
 }
 pub unsafe extern "C" fn sift_meta_peek_format(rel: *mut HostRel) -> CMetaPeek {
-    unsafe {
-        pg_result_out(rel, CMetaPeek { status: SIFT_FMT_EMPTY, ..Default::default() }, |out| {
-            *out = sift_r3_host_meta_peek_block0(&*rel)?;
-            Ok(())
-        })
-    }
+    let empty = CMetaPeek { status: SIFT_FMT_EMPTY, ..Default::default() };
+    let Some(rel) = (unsafe { rel.as_ref() }) else { return empty };
+    unsafe { pg_result_out(rel.as_ptr(), empty, |out| Ok(*out = sift_r3_host_meta_peek_block0(rel)?)) }
 }
 pub unsafe extern "C" fn sift_meta_is_f2(rel: *mut HostRel) -> bool {
     unsafe { sift_meta_peek_format(rel).major == SIFT_FORMAT2_MAJOR }
 }
 pub extern "C" fn sift_meta_resolve_major(rel: Option<&HostRel>) -> u16 {
     let Some(rel) = rel else { return 0 };
-    unsafe {
-        pg_result_out(rel.as_ptr(), 0u16, |out| {
-            *out = resolve_version(rel)?.0;
-            Ok(())
-        })
-    }
+    unsafe { pg_result_out(rel.as_ptr(), 0u16, |out| Ok(*out = resolve_version(rel)?.0)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_meta_resolve_minor(rel: *mut HostRel) -> u16 {
-    unsafe {
-        pg_result_out(rel, 0u16, |out| {
-            *out = resolve_version(&*rel)?.1;
-            Ok(())
-        })
-    }
+    let Some(rel) = (unsafe { rel.as_ref() }) else { return 0 };
+    unsafe { pg_result_out(rel.as_ptr(), 0u16, |out| Ok(*out = resolve_version(rel)?.1)) }
 }
 pub fn sift_maint_storage_failed(rel: &HostRel, ed: &PgErrorData) {
     // SAFETY: the relation is open.

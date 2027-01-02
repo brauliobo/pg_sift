@@ -263,8 +263,8 @@ fn mem_sync_admit(t: &mut CMemTracker, used: usize) {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_used(t: *mut CMemTracker) -> usize {
+    let Some(tr) = (unsafe { t.as_mut() }) else { return 0 };
     unsafe {
-        let tr = &mut *t;
         let raw = sift_r3_host_mcxt_allocated(tr.root_cx, true);
         let used = raw.saturating_sub(tr.base);
         tr.checks = tr.checks.wrapping_add(1);

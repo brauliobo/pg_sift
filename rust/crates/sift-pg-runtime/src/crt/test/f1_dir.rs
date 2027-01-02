@@ -116,15 +116,16 @@ pub(super) fn bound_ordinal(b: &SiftBound) -> i64 {
     }
     (o << ORD_BITS) | b.tid().unwrap_or_default() as i64
 }
-pub(super) unsafe fn repartition(
-    meta: *mut u8,
-    dir: *mut u8,
+pub(super) fn repartition(
+    meta: core::ptr::NonNull<u8>,
+    dir: core::ptr::NonNull<u8>,
     pos: usize,
     nold: usize,
     nnew: usize,
     bounded: bool,
-    ord: *const i64,
+    ord: Option<&[i64]>,
 ) {
+    let (meta, dir) = (meta.as_ptr(), dir.as_ptr());
     unsafe {
         let nsegs_p = dir.add(4).cast::<u16>();
         let nsegs = ptr::read_unaligned(nsegs_p) as usize;
@@ -147,8 +148,8 @@ pub(super) unsafe fn repartition(
                 ..CSiftSegEntry::default()
             };
             let mut b: SiftBound = FromZeros::new_zeroed();
-            if !ord.is_null() {
-                ordinal_bound(*ord.add(i), &mut b);
+            if let Some(ord) = ord {
+                ordinal_bound(ord[i], &mut b);
             } else {
                 let bk = part_key(generation);
                 b = sift_colk_bound_pack(&TWO_LEAVES, &bk);
@@ -156,7 +157,7 @@ pub(super) unsafe fn repartition(
             sift_bound_pack(&b, lo[i].as_mut_ptr());
         }
         ptr::write_unaligned(nsegs_p, (nsegs + nnew - nold) as u16);
-        let lo_ptr = if bounded || !ord.is_null() { lo.as_ptr() } else { ptr::null() };
+        let lo_ptr = if bounded || ord.is_some() { lo.as_ptr() } else { ptr::null() };
         sift_dir_part_replace(old.as_ptr(), nold as i32, segs.add(pos).cast(), nnew as i32, lo_ptr);
     }
 }
@@ -204,9 +205,33 @@ pub(super) unsafe extern "C" fn edit_entries_cb(
                     ptr::swap(segs.add(pos + i), segs.add(pos + n - 1 - i));
                 }
             }
-            3 => repartition(mp, dp, pos, n, n, false, ptr::null()),
-            4 => repartition(mp, dp, pos, n, n, true, ptr::null()),
-            5 => repartition(mp, dp, pos, 1, n, false, ptr::null()),
+            3 => repartition(
+                core::ptr::NonNull::new_unchecked(mp),
+                core::ptr::NonNull::new_unchecked(dp),
+                pos,
+                n,
+                n,
+                false,
+                None,
+            ),
+            4 => repartition(
+                core::ptr::NonNull::new_unchecked(mp),
+                core::ptr::NonNull::new_unchecked(dp),
+                pos,
+                n,
+                n,
+                true,
+                None,
+            ),
+            5 => repartition(
+                core::ptr::NonNull::new_unchecked(mp),
+                core::ptr::NonNull::new_unchecked(dp),
+                pos,
+                1,
+                n,
+                false,
+                None,
+            ),
             6 => {
                 let home = (*segs.add(pos)).generation;
                 ptr::copy(segs.add(pos + 1), segs.add(pos + n), nsegs - pos - 1);
@@ -214,10 +239,27 @@ pub(super) unsafe extern "C" fn edit_entries_cb(
                 ptr::write_unaligned(nsegs_p, (nsegs + n - 1) as u16);
                 sift_dir_part_inherit(&[home], sift_pg_base::guard::opt_slice(segs.add(pos).cast(), n as usize));
             }
-            7 => repartition(mp, dp, pos, n, 1, false, ptr::null()),
+            7 => repartition(
+                core::ptr::NonNull::new_unchecked(mp),
+                core::ptr::NonNull::new_unchecked(dp),
+                pos,
+                n,
+                1,
+                false,
+                None,
+            ),
             8 => {
                 a.first_gen = ptr::read_unaligned(ng_p);
-                repartition(mp, dp, pos, n, a.nnew as usize, true, a.ord);
+                let ord = (!a.ord.is_null()).then(|| sift_pg_base::guard::opt_slice(a.ord, a.nnew.max(0) as usize));
+                repartition(
+                    core::ptr::NonNull::new_unchecked(mp),
+                    core::ptr::NonNull::new_unchecked(dp),
+                    pos,
+                    n,
+                    a.nnew as usize,
+                    true,
+                    ord,
+                );
             }
             9 => {
                 for i in 0..n {

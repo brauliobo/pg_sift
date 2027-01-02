@@ -184,7 +184,7 @@ pub fn sift_memtrack_begin(t: &CMemTracker) {
     }
 }
 pub unsafe fn sift_memtrack_note(t_ptr: *mut c_void, used: usize) {
-    let t = unsafe { &*(t_ptr.cast::<CMemTracker>()) };
+    let Some(t) = (unsafe { t_ptr.cast::<CMemTracker>().as_ref() }) else { return };
     let name = (!t.name.is_null()).then(|| unsafe { CStr::from_ptr(t.name) });
     note_tree_rs(name, unsafe { t.root_cx.as_ref() }, used, t.budget, false);
 }

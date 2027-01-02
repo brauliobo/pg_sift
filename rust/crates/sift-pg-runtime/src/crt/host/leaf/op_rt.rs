@@ -126,11 +126,11 @@ pub(crate) fn scope_refresh_owner(call: &SqlCall<'_>) -> Result<(), SiftError> {
         res
     }
 }
-pub(crate) unsafe fn mc_submit(
-    arena: *const combiner::CCombArena,
-    queue: *mut u8,
-    adapter: *mut manifest_combiner::CMcAdapter,
-    req: *mut combiner::CCombHdr,
+pub(crate) fn mc_submit(
+    arena: &combiner::CCombArena,
+    queue: core::ptr::NonNull<u8>,
+    adapter: &mut manifest_combiner::CMcAdapter,
+    req: &mut combiner::CCombHdr,
     used: usize,
 ) {
     let ops = combiner::CCombOps {
@@ -140,7 +140,7 @@ pub(crate) unsafe fn mc_submit(
         gather_spins: 0,
         apply_unlocked: false,
     };
-    unsafe { shm::sift_comb_submit(arena, queue.cast(), &ops, adapter.cast(), req, used) };
+    unsafe { shm::sift_comb_submit(arena, queue.as_ptr().cast(), &ops, ptr::from_mut(adapter).cast(), req, used) };
 }
 pub(crate) fn part_stripes() -> Result<*mut u8, SiftError> {
     partition_memory(&PART_STRIPES_SHM, c"sift_part_lock", SIFT_PART_LOCK_STRIPES, part_stripes_init, true)

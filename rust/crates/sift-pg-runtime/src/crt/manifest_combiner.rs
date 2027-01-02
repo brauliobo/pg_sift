@@ -110,7 +110,9 @@ pub(crate) unsafe fn sift_rs_r3_mc_commit(
         let arena =
             CCombArena { pool: mc.cast(), slots: mc.add(slots_offset), stride: core::mem::size_of::<CMcSlot>() };
         let queue = mc.byte_add(queues_offset + queue_idx * queue_stride);
-        mc_submit(&arena, queue, &mut adapter, &raw mut local.h.hdr, core::mem::size_of::<CMcSlot>());
+        if let Some(q) = core::ptr::NonNull::new(queue) {
+            mc_submit(&arena, q, &mut adapter, &mut local.h.hdr, core::mem::size_of::<CMcSlot>());
+        }
         local.h.hdr.out
     }
 }
