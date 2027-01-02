@@ -4,7 +4,7 @@ sift-f2-agg	2
 sift-f2-derived	2
 sift-f2-fsm	2
 sift-f2-l0	6
-sift-f2-manifest	7
+sift-f2-manifest	2
 sift-f2-preagg	16
 sift-f2-wire	5
 sift-ffi	1
@@ -14,12 +14,12 @@ sift-pg-base	4
 sift-pg-bm25	5
 sift-pg-col	11
 sift-pg-core	7
-sift-pg-f1	137
+sift-pg-f1	130
 sift-pg-f2-agg	9
-sift-pg-f2-scope	18
+sift-pg-f2-scope	8
 sift-pg-f2-scope-maint	143
-sift-pg-f2-storage	134
-sift-pg-f2-storage-maint	18
+sift-pg-f2-storage	132
+sift-pg-f2-storage-maint	17
 sift-pg-runtime	32
 sift-pg-table	25
 sift-sketches	1

@@ -724,6 +724,9 @@ def _run_selftest_cases(root):
             "    let m = pg_try(|eb| r.open(eb));\n"
             "    if !matches!(m, Ok(())) { return m; }\n"
             "    let _ = pg_try(|eb| r.check(eb)).unwrap_or_else(|e| { write_error(err, &e); });\n"
+            "    let mut saved = None;\n"
+            "    let _ = pg_try(|eb| r.save(eb)).unwrap_or_else(|e| { saved = Some(e); });\n"
+            "    let Ok(()) = pg_try(|eb| r.conv(eb)) else { return Err(SiftError::oom()); };\n"
             "    res\n"
             "}\n",
             encoding="utf-8",

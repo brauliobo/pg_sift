@@ -174,6 +174,12 @@ CRITICAL_DROP_FILES = frozenset({
     "rust/crates/sift-pg-agg-plan/src/plan/scope/keys_cube/two_level_mat_cte_arm.rs",
     "rust/crates/sift-pg-col/src/scope/host_a2.rs",
     "rust/crates/sift-pg-col/src/scope/journal_helpers.rs",
+    "rust/crates/sift-pg-f1/src/leaf/write_buffer_hooks.rs",
+    "rust/crates/sift-pg-f1/src/track/row_changes.rs",
+    "rust/crates/sift-pg-f1/src/track/track.rs",
+    "rust/crates/sift-pg-f2-scope/src/scope/exec/run/execution.rs",
+    "rust/crates/sift-pg-f2-scope/src/scope/exec/run/list_cube_dim.rs",
+    "rust/crates/sift-pg-f2-scope/src/scope/exec/run/list_cube_overlay.rs",
     "rust/crates/sift-pg-table/src/leaf/lock/tier1.rs",
     "rust/crates/sift-pg-table/src/leaf/lock_ops.rs",
     "rust/crates/sift-pg-table/src/leaf/slot_fetch/ops.rs",
@@ -267,7 +273,11 @@ def scan_dropped_pg_errors(prod, rel, crate, line_of, audit):
             if recv and re.search(rf"(?:\breturn\s+{recv[1]}\b|\b{recv[1]}\s*\?|\b{recv[1]}\s*\}})", prod[m.end():m.end() + 300]):
                 continue
         if m[1] == "unwrap_or_else" and m.end() - 1 in pairs:
-            if "write_error(" in prod[m.end():pairs[m.end() - 1]]:
+            body = prod[m.end():pairs[m.end() - 1]]
+            if "write_error(" in body:
+                continue
+            ep = re.match(r"\s*\|\s*([a-zA-Z]\w*)\s*\|", body)
+            if ep and re.search(rf"(?:=\s*Some\(\s*{ep[1]}\s*\)|\.set\(\s*Some\(\s*{ep[1]}\s*\)\s*\))", body):
                 continue
         call(m.start(), m[1].startswith("is_"))
     for m in DROP_PREFIX.finditer(prod):
@@ -285,6 +295,8 @@ def scan_dropped_pg_errors(prod, rel, crate, line_of, audit):
             arg = prod[m.end():pos].strip()
             if re.fullmatch(r"\w+", arg) and re.search(rf"(?:\breturn\s+{arg}\b|\b{arg}\s*\?|\b{arg}\.map\()", prod[pos:pos + 300]):
                 continue
+        if m[0].startswith("let") and pos < len(prod) and re.match(r"\{\s*return\s+Err\s*\(", prod[pos:]):
+            continue
         if pos < len(prod) and prod[pos] != "?":
             call(pos)
     for m in MATCH_DROP_START.finditer(prod):
