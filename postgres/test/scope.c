@@ -200,12 +200,9 @@ F2_TEST_FN(sift_test_rowlock_stats) {
 }
 #endif
 #ifdef SIFT_TESTING
-#include "access/relation.h"
-#include "access/table.h"
 #include "catalog/index.h"
 #include "common/md5.h"
 #include "fmgr.h"
-#include "funcapi.h"
 #include "storage/lmgr.h"
 #include "utils/array.h"
 #include "utils/builtins.h"
@@ -216,10 +213,6 @@ F2_TEST_FN(sift_test_rowlock_stats) {
 #include "col/f2/f2.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/journal.h"
-#include "core/runtime.h"
-#include "core/ffi.h"
-#include "core/scan_types.h"
-#include "postgres/ffi.h"
 #define sift_rs_f2b_scope_note ((void (*)(const char *mode, bool built)) sift_vtbl_f2_scope_host_pg_testing[2])
 #define sift_rs_f2b_test_sql ((Datum (*)(FunctionCallInfo fcinfo, int32 which)) sift_vtbl_f2_scope_host_pg_testing[3])
 void sift_f2_scope_note(const char *mode, bool built) { sift_rs_f2b_scope_note(mode, built); }
@@ -254,7 +247,6 @@ F2S_TEST_SQL_TRAMP(sift_test_f2_scope_pack_stats, 24)
 F2S_TEST_SQL_TRAMP(sift_test_f2_scope_chunks_rewritten, 25)
 F2S_TEST_SQL_TRAMP(sift_test_f2_scope_packed_read_blocks, 26)
 F2S_TEST_SQL_TRAMP(sift_test_scope_meta_linear, 27)
-#include "postgres/ffi.h"
 SiftStatus sift_pg_scope_test_direct_function_call1(void *p_1, uint64 *u_2, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_2) = DirectFunctionCall1(jsonb_in, CStringGetDatum((const char *) p_1))); }
 SiftStatus sift_pg_scope_test_inspect_expect(const char *p_0, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_inspect_expect((Oid) u_1, p_0, NULL)); }
 SiftStatus sift_pg_scope_test_partition_compact_opts(void *p_0, void *p_1, uint64 u_1, uint64 *u_2, SiftErrBuf *err) { SIFT_LEAF_TRY(

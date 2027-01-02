@@ -36,7 +36,6 @@
 #include "agg/par/ffi.h"
 #include "agg/two/ffi.h"
 #include "agg/vec.h"
-#include "agg/par/ffi.h"
 #include "core/ffi.h"
 #include "core/compat.h"
 #include "core/cachebudget.h"

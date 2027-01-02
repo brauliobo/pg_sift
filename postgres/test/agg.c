@@ -50,8 +50,6 @@
 #include "col/f2/cube/int.h"
 #include "col/f2/journal.h"
 #include "col/f2/preagg/ffi.h"
-#include "col/f2/journal.h"
-#include "col/f2/cube/int.h"
 #include "core/cachebudget.h"
 #include "core/runtime.h"
 #include "core/ffi.h"
@@ -60,21 +58,12 @@
 #include "core/f1/lane.h"
 #include "core/f2/meta.h"
 #include "core/maint/ffi.h"
-#include "core/maint/ffi.h"
-#include "core/ffi.h"
-#include "core/runtime.h"
-#include "core/maint/ffi.h"
-#include "core/scan_types.h"
 #include "core/pg.h"
 #include "core/store/ops.h"
 #include "core/sift.h"
-#include "core/runtime.h"
-#include "core/pg.h"
-#include "core/span.h"
 #include "core/span.h"
 #include "postgres/ffi.h"
 #include "table/f2/ffi.h"
-#include "col/ffi.h"
 #include "table/f1/ffi.h"
 extern void sift_rs_core_test_cb(uint32 id, void *p0, void *p1, int64 i0, uint64 u0);
 #define sift_rs_core_test_bool_cb ((bool (*)(uint32 id, void *p0, void *p1, int64 i0, uint64 u0)) sift_vtbl_runtime_host_pg_testing[12])
@@ -440,21 +429,14 @@ SIFT_PG_LEAF(sift_test_pg_parallel, (uint32 arg_n0, void **arg_p0, int64 *arg_i0
 #endif /* SIFT_TESTING */
 int			sift_agg_par_min_rows = 80000;
 #ifdef SIFT_TESTING
-#include "access/htup_details.h"
 #include "access/relation.h"
 #include "catalog/pg_type_d.h"
 #include "fmgr.h"
-#include "funcapi.h"
 #include "miscadmin.h"
 #include "storage/lock.h"
 #include "storage/lockdefs.h"
-#include "utils/array.h"
 #include "utils/builtins.h"
 #include "utils/memutils.h"
-#include "core/runtime.h"
-#include "core/ffi.h"
-#include "core/span.h"
-#include "postgres/ffi.h"
 PG_FUNCTION_INFO_V1(sift_test_rs_roundtrip);
 PG_FUNCTION_INFO_V1(sift_test_rs_panic);
 PG_FUNCTION_INFO_V1(sift_test_rs_host_err);

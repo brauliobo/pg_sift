@@ -535,7 +535,6 @@ SiftStatus sift_pg_f2store_leaf_b_late_jexpr_mut(void **p_0, void *p_1, void *p_
 																		(const int *) p_4})));
 }
 #ifdef SIFT_TESTING
-#include "core/span.h"
 #endif
 #include "access/visibilitymap.h"
 #include "catalog/pg_aggregate_d.h"

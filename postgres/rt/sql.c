@@ -46,18 +46,14 @@
 #include "col/ffi.h"
 #include "table/f1/ffi.h"
 #ifdef SIFT_TESTING
-#include "bm25/runs.h"
 #include "col/f1/ffi.h"
 #include "col/f2/l0/shard_dir.h"
 #include "col/f2/f2.h"
 #include "col/f2/ffi.h"
 #include "col/f2/portable.h"
 #include "col/f2/preagg/ffi.h"
-#include "col/f2/tier/ffi.h"
-#include "col/ffi.h"
 #include "col/hll.h"
 #include "col/skip/skip.h"
-#include "table/f2/ffi.h"
 #include "table/f2/ffi.h"
 #endif
 #include "core/bounds_eval.h"

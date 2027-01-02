@@ -72,7 +72,6 @@ static inline void put_ratio(StatusRow *row, int col, int64 num, int64 den) {
 		put(row, col, sift_api_ratio((uint64) Max(num, 0), (uint64) den));
 }
 #ifdef SIFT_TESTING
-#include "col/f2/journal.h"
 #endif
 typedef struct PdlRefreshIoSnap {
 	BufferUsage io;
