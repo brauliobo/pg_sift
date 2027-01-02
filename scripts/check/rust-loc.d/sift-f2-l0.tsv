@@ -1,4 +1,4 @@
-6881
+6927
 +64	bug fix: VACUUM reads the oldest transaction id a table still needs, and sift.check reports one that was passed
 +143	bug fix: an append to a slab or a page of pending deletes checks the page before its critical section
 +54	bug fix: hoist column slices out of clustering comparisons and inline hot ranking helpers

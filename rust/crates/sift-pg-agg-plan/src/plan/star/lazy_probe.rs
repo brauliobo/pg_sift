@@ -669,11 +669,7 @@ pub fn sift_rs_lazy_range_end(view: &CLazyProbeView, uncached: &[u32], u: u32) -
         end + 1
     }
 }
-pub fn sift_rs_lazy_probe_scatter(
-    view: &CLazyProbeView,
-    chunk: &LazyChunk,
-    match_out: &mut [MaybeUninit<u32>],
-) -> u32 {
+pub fn sift_rs_lazy_probe_scatter(view: &CLazyProbeView, chunk: &LazyChunk, match_out: &mut [MaybeUninit<u32>]) -> u32 {
     let mut hits = 0u32;
     let n = chunk.npending;
     let memo = unsafe { crate::guard::opt_slice(*view.memo, *view.memo_cap as usize) };

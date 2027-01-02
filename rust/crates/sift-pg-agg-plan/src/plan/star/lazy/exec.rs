@@ -204,12 +204,7 @@ fn finish_lazy_shared_bind(
         Ok(())
     }
 }
-pub fn lazy_shared_bind(
-    lz: NodeOpt<'_>,
-    estate: NodeOpt<'_>,
-    heap: NodeOpt<'_>,
-    budget: u64,
-) -> Result<(), SiftError> {
+pub fn lazy_shared_bind(lz: NodeOpt<'_>, estate: NodeOpt<'_>, heap: NodeOpt<'_>, budget: u64) -> Result<(), SiftError> {
     unsafe {
         if estate.is_none() {
             return Ok(());

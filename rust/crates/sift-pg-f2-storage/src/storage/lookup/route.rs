@@ -147,11 +147,7 @@ fn route_records(ledger: &SiftDerivedLedger) -> Result<Range<usize>, SiftError> 
     }
     Ok(first..end)
 }
-fn open_route_leaf(
-    index: &sift_abi::HostRel,
-    rr: &SiftDerivedRecord,
-    id: &RouteHdrIdentity,
-) -> Option<RouteLeafData> {
+fn open_route_leaf(index: &sift_abi::HostRel, rr: &SiftDerivedRecord, id: &RouteHdrIdentity) -> Option<RouteLeafData> {
     // SAFETY: `index` is open and `rr.part` is a valid derived part descriptor.
     unsafe {
         if rr.link.derived_gen == 0 {

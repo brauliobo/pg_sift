@@ -458,11 +458,7 @@ pub fn first_row_open(r: &CSiftAggStarRun) -> Result<u64, SiftError> {
     }
     Ok(SSO_EMPTY)
 }
-pub fn sift_star_lazy_probe(
-    d: &mut CSiftStarDim,
-    p: &CSiftStarProbe,
-    match_out: &mut [MaybeUninit<u32>],
-) -> u32 {
+pub fn sift_star_lazy_probe(d: &mut CSiftStarDim, p: &CSiftStarProbe, match_out: &mut [MaybeUninit<u32>]) -> u32 {
     unsafe { s1_pg_call(0u32, || lazy_probe(d, p, match_out)) }
 }
 pub fn sift_agg_star_map(r: &mut CSiftAggStarRun, src: &[core::mem::MaybeUninit<u8>]) {

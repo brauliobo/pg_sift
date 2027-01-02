@@ -295,9 +295,7 @@ pub(crate) fn split_else_impl(sx: &CSiftAggExistsSplit) -> Result<Expr<'_>, Sift
     let expr = native::operand_ptr(16, tc & 0xffff_ffff, -1i32 as i64 as u64, tc >> 32, ptr::null_mut())?;
     Ok(unsafe { PgRef::from_raw(expr.cast()) })
 }
-pub fn sift_agg_exists_split_values(
-    sx: &CSiftAggExistsSplit,
-) -> Result<PgListRef<'_, Node>, sift_host::SiftError> {
+pub fn sift_agg_exists_split_values(sx: &CSiftAggExistsSplit) -> Result<PgListRef<'_, Node>, sift_host::SiftError> {
     unsafe {
         let cx = sx.cx;
         let whens = u64_ptr::<PgNode>(native_ast::case_arms(cx.cast()));
@@ -389,11 +387,7 @@ pub fn sift_agg_exists_join(
 }
 /// # Safety
 /// The relations of `s` belong to the planner of `root`.
-pub fn sift_agg_exists_join_clause(
-    root: Root<'_>,
-    s: &CSiftAggJoinShape,
-    ri: Clause<'_>,
-) -> Result<bool, SiftError> {
+pub fn sift_agg_exists_join_clause(root: Root<'_>, s: &CSiftAggJoinShape, ri: Clause<'_>) -> Result<bool, SiftError> {
     let ci = closing_dimension(s);
     let d = (ci >= 0 && s.dim[ci as usize].mode as i32 == sift_ht::exists_plan::EX_J_RIGHT_EQUI)
         .then(|| &s.dim[ci as usize]);

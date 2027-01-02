@@ -396,11 +396,7 @@ fn collect_part(
     }
     Ok(())
 }
-fn build_membership(
-    c: &mut SiftCdiValidation,
-    index: &HostRel,
-    view: &CPlanSnapshotPrefix,
-) -> Result<(), SiftError> {
+fn build_membership(c: &mut SiftCdiValidation, index: &HostRel, view: &CPlanSnapshotPrefix) -> Result<(), SiftError> {
     // SAFETY: `c.cx` is the live validation context owned by `c` and `index` is open.
     unsafe {
         super::pg_op::cd_phase(94);
@@ -463,12 +459,7 @@ impl SiftCdiValidation {
     pub(crate) fn xid_cache(&mut self) -> &mut CXidCache {
         &mut self.xc
     }
-    pub(crate) fn contains(
-        &mut self,
-        rel: &HostRel,
-        view: &CPlanSnapshotPrefix,
-        tid: u64,
-    ) -> Result<bool, SiftError> {
+    pub(crate) fn contains(&mut self, rel: &HostRel, view: &CPlanSnapshotPrefix, tid: u64) -> Result<bool, SiftError> {
         // SAFETY: `self.cx` is owned by `self` and `rel`/`view` are live for the call.
         unsafe {
             cd_gate(sift_cd_pg_moved_gate)?;

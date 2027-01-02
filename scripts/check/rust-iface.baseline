@@ -10,7 +10,7 @@ sift-agg-vexpr many_args 14
 sift-agg-vexpr out_param 14
 sift-bm25 many_args 40
 sift-bm25 out_param 41
-sift-codec many_args 7
+sift-codec many_args 6
 sift-codec out_param 25
 sift-col-am many_args 10
 sift-col-am out_param 19
@@ -68,10 +68,10 @@ sift-pg-agg-exec many_args 127
 sift-pg-agg-exec out_param 215
 sift-pg-agg-exec raw_ptr 1934
 sift-pg-agg-exec rust_raw 742
-sift-pg-agg-plan extern_c 656
+sift-pg-agg-plan extern_c 655
 sift-pg-agg-plan many_args 202
-sift-pg-agg-plan out_param 252
-sift-pg-agg-plan raw_ptr 1136
+sift-pg-agg-plan out_param 239
+sift-pg-agg-plan raw_ptr 1045
 sift-pg-agg-plan rust_raw 69
 sift-pg-agg-plan-cold extern_c 23
 sift-pg-agg-plan-cold many_args 2
@@ -99,8 +99,8 @@ sift-pg-core raw_ptr 238
 sift-pg-core rust_raw 47
 sift-pg-f1 extern_c 555
 sift-pg-f1 many_args 91
-sift-pg-f1 out_param 191
-sift-pg-f1 raw_ptr 445
+sift-pg-f1 out_param 186
+sift-pg-f1 raw_ptr 388
 sift-pg-f2-agg extern_c 212
 sift-pg-f2-agg many_args 143
 sift-pg-f2-agg out_param 193
@@ -118,8 +118,8 @@ sift-pg-f2-scope-maint raw_ptr 1912
 sift-pg-f2-scope-maint rust_raw 1225
 sift-pg-f2-storage extern_c 734
 sift-pg-f2-storage many_args 237
-sift-pg-f2-storage out_param 563
-sift-pg-f2-storage raw_ptr 1427
+sift-pg-f2-storage out_param 559
+sift-pg-f2-storage raw_ptr 1401
 sift-pg-f2-storage rust_raw 204
 sift-pg-f2-storage-maint extern_c 69
 sift-pg-f2-storage-maint many_args 13

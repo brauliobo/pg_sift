@@ -166,11 +166,7 @@ pub fn mode_take_count_res(ga: &AggGenAgg, sid: u32, value: usize, count: i64) -
 
 /// # Safety
 /// Every populated accumulator belongs exclusively to this finalization.
-pub(crate) fn agg_mode_finish(
-    agen: &AggGen,
-    ga: &AggGenAgg,
-    accs: &[Option<PgRef<'_, Acc>>],
-) -> Result<(), SiftError> {
+pub(crate) fn agg_mode_finish(agen: &AggGen, ga: &AggGenAgg, accs: &[Option<PgRef<'_, Acc>>]) -> Result<(), SiftError> {
     let info = ca::gen_info(GenInfoOp::Mode(ga))?;
     // SAFETY: `info.arg1` is a live `PgOwned<RsAggMode>` and `accs` has `nsid` entries.
     unsafe {

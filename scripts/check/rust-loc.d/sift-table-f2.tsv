@@ -1,2 +1,2 @@
-6810
+6969
 +1	bug fix: VACUUM reads the oldest transaction id a table still needs, and sift.check reports one that was passed

@@ -2,8 +2,8 @@ use crate::c::limit_of;
 use crate::plan::abi::star::{
     CSiftStarRow, MAXIMUM_ALIGNOF, SIFT_STAR_MAX_PAY, SSC_STR, star_bitmap_bytes, star_dense_has, star_period,
 };
-use crate::plan::views::StarDimView;
 use crate::plan::consts::SSC_INT;
+use crate::plan::views::StarDimView;
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_cost::star::dim_cost::{

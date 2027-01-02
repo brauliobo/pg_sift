@@ -58,10 +58,7 @@ pub fn root_rte_has_rls_impl(
 pub fn rel_security_ok_impl(planner: Root<'_>, rel: Option<PgRef<'_, sys::RelOptInfo>>) -> Found {
     rel.map_or(Ok(false), |rel| rls::is_open(planner, rel))
 }
-pub extern "C" fn agg_rel_security_ok(
-    root: Option<Root<'_>>,
-    rel: Option<PgRef<'_, sys::RelOptInfo>>,
-) -> bool {
+pub extern "C" fn agg_rel_security_ok(root: Option<Root<'_>>, rel: Option<PgRef<'_, sys::RelOptInfo>>) -> bool {
     ile_pg_entry!(false, {
         let root = root.ok_or_else(|| SiftError::invariant("the planner has no such object"))?;
         rel_security_ok_impl(root, rel)

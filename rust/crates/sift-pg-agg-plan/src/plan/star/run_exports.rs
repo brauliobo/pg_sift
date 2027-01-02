@@ -213,9 +213,7 @@ pub extern "C" fn sift_agg_star_dim_ps(r: Option<&CSiftAggStarRun>, d: c_int) ->
 pub extern "C" fn sift_agg_star_dim_states(r: Option<&CSiftAggStarRun>) -> *const c_void {
     let Some(rr) = r else { return ptr::null() };
     unsafe {
-        s1_pg_call(ptr::null(), || {
-            Ok(star_leaves::aggstarrun_css_fields(rr.as_node())?.as_ptr().cast_const().cast())
-        })
+        s1_pg_call(ptr::null(), || Ok(star_leaves::aggstarrun_css_fields(rr.as_node())?.as_ptr().cast_const().cast()))
     }
 }
 pub unsafe extern "C" fn sift_agg_star_scan_end(r: *mut CSiftAggStarRun, p: *mut c_void) {

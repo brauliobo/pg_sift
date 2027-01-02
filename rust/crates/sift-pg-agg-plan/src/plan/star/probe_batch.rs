@@ -453,11 +453,7 @@ fn probe_memo<const N: usize, const W: usize>(
         }
     }
 }
-fn probe_dict_single(
-    d: &CSiftStarDim,
-    p: &CSiftStarProbe,
-    match_out: &mut [core::mem::MaybeUninit<u32>],
-) -> u32 {
+fn probe_dict_single(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: &mut [core::mem::MaybeUninit<u32>]) -> u32 {
     unsafe {
         let v = &*p.key[0];
         let gd = &*v.dict_ptr().cast::<CSiftGranuleDict>();
@@ -564,11 +560,7 @@ fn probe_single_int<T: Copy>(
         hits
     }
 }
-pub fn sift_rs_star_probe(
-    d: &CSiftStarDim,
-    p: &CSiftStarProbe,
-    match_out: &mut [core::mem::MaybeUninit<u32>],
-) -> u32 {
+pub fn sift_rs_star_probe(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: &mut [core::mem::MaybeUninit<u32>]) -> u32 {
     unsafe {
         if !star_period(d.shape.mode) && d.shape.nkeys == 1 {
             let v = &*p.key[0];

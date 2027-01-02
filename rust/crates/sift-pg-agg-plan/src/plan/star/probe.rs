@@ -485,8 +485,7 @@ pub fn sift_star_probe_key(d: &CSiftStarDim, src: &CSiftStarDim, row: u32) -> u3
     if src_view.row_null_key(row) {
         return 0;
     }
-    let bits =
-        if src.dense { src.dbase.wrapping_add(i64::from(row)) } else { src_view.cols(0)[row as usize] as i64 };
+    let bits = if src.dense { src.dbase.wrapping_add(i64::from(row)) } else { src_view.cols(0)[row as usize] as i64 };
     let isnull = !src.dense && src_view.nulls(0)[row as usize] != 0;
     if d.dense {
         return if !isnull { d_view.dense_row(bits) } else { 0 };

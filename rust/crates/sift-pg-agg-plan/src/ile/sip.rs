@@ -442,8 +442,15 @@ fn sip_run(st: &mut RsSipState, css: Scan<'_>, estate: Estate<'_>) -> Result<(),
         let budget = leaf::sip_budget()?;
         // SAFETY: `css`, `estate`, and `st.cx` are live PG handles.
         st.sip = NonNull::new(
-            sip_build(st, css, estate, unsafe { McxtRef::from_raw(cx.cast()) }, inp.col[slot as usize].r#type as u32, budget)?
-                .as_ptr(),
+            sip_build(
+                st,
+                css,
+                estate,
+                unsafe { McxtRef::from_raw(cx.cast()) },
+                inp.col[slot as usize].r#type as u32,
+                budget,
+            )?
+            .as_ptr(),
         );
     }
     st.stats = CSiftSipStats::default();
