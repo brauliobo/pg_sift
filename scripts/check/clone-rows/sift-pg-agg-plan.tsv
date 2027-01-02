@@ -379,7 +379,6 @@
 6	fn	sift_agg_prune_grouping_sets
 2	fn	sift_agg_refuse_enter_level
 2	fn	sift_agg_refuse_leave_level
-15	fn	sift_agg_scope_add_lookup_out_exprs
 14	fn	sift_agg_star_elem_pushes
 14	fn	sift_agg_star_open_raw
 16	fn	sift_agg_test_dim_keys_exact_safe

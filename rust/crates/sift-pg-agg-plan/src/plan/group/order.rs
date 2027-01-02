@@ -43,7 +43,7 @@ fn has_expression(spec: &CSiftAggSpec, idx: usize) -> Result<bool, SiftError> {
     }
     Ok(!crate::plan::node::pg_list_nth(crate::pg::planner_list(&spec.ord_expr.cast()), idx)?.is_none())
 }
-unsafe fn sort_begin(o: &mut SiftAggOrder) -> Result<(), SiftError> {
+fn sort_begin(o: &mut SiftAggOrder) -> Result<(), SiftError> {
     unsafe {
         let spec = &*o.spec;
         let nord = (spec.nord.max(0) as usize).min(SIFT_AGG_MAX_TOPK_ITEMS);
@@ -328,7 +328,7 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
     }
     out.cast()
 }
-unsafe fn explain_groups_inner(
+fn explain_groups_inner(
     spec: Option<&CSiftAggSpec>,
     o: Option<&SiftAggOrder>,
     mut spills: u64,

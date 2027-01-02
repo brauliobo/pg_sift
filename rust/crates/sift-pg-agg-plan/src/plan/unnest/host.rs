@@ -106,7 +106,7 @@ pub(crate) use crate::plan::node::datum::{key_is_generic as agg_key_generic, typ
 pub use sift_pg_agg_exec::vexpr::host::equal_by_bytes as text_bytes_equal;
 /* ---- Shared callback, AST mutation, memory, array & JSONB helpers ---- */
 /// Runs the body of a callback that reports through `st` and `err`. An error or a panic of `body` gives `fallback`.
-pub unsafe fn cb_finish<T>(
+pub fn cb_finish<T>(
     body: impl FnOnce() -> PlanResult<T>,
     fallback: T,
     st: Option<PgRef<'_, SiftStatus>>,
@@ -122,7 +122,9 @@ pub unsafe fn cb_finish<T>(
         match out {
             Some(value) if status.is_ok() => value,
             _ => {
-                *st.as_ptr() = status;
+                if let Some(st) = st {
+                    *st.as_ptr() = status;
+                }
                 fallback
             }
         }
