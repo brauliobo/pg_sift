@@ -87,17 +87,8 @@ fn with_pairs_cache<R>(f: impl FnOnce(&mut PairsCacheState) -> R) -> R {
 }
 use crate::host::sift_keymap_transient_n;
 /* ---- 1. pairs.c hooks ---- */
-fn patch_with(
-    o: &SiftScopePairMapC,
-    ch: &[i64],
-    nw: &mut [SiftScopeMemberKeyC],
-) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
-    unsafe {
-        let u = sift_rs_f2b_sort_dedup_mkeys(opt_slice_mut(nw.as_mut_ptr().cast(), nw.len()), nw.len() as u32);
-        let mut pm = ptr::null_mut();
-        sift_rs_f2a_spm_patched(o, ch.as_ptr(), ch.len() as u32, nw.as_ptr(), u, &mut pm)?;
-        Ok(pm)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    patch_with(o: &SiftScopePairMapC, ch: &[i64], nw: &mut [SiftScopeMemberKeyC],) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> => { let u = sift_rs_f2b_sort_dedup_mkeys(opt_slice_mut(nw.as_mut_ptr().cast(), nw.len()), nw.len() as u32); let mut pm = ptr::null_mut(); sift_rs_f2a_spm_patched(o, ch.as_ptr(), ch.len() as u32, nw.as_ptr(), u, &mut pm)?; Ok(pm) };
 }
 fn obj_from_meta(
     p: &CScopeParts,
@@ -155,14 +146,8 @@ fn obj_from_meta(
         Ok(out)
     }
 }
-fn read_pairs(p: &CScopeParts, pr: &mut bool) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
-    unsafe {
-        let sc = p.cfg();
-        let (heap, owner) = (&*p.heap, p.owner());
-        let pairs = probe_pairs(heap, owner, sc, p.snap, p.km, &p.keys)?;
-        *pr = !pairs.is_null();
-        if *pr { Ok(pairs) } else { load_pairs(heap, owner, sc, p.snap, p.km, false) }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    read_pairs(p: &CScopeParts, pr: &mut bool) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> => { let sc = p.cfg(); let (heap, owner) = (&*p.heap, p.owner()); let pairs = probe_pairs(heap, owner, sc, p.snap, p.km, &p.keys)?; *pr = !pairs.is_null(); if *pr { Ok(pairs) } else { load_pairs(heap, owner, sc, p.snap, p.km, false) } };
 }
 pub(crate) fn object_pairs(p: &CScopeParts) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
     unsafe {

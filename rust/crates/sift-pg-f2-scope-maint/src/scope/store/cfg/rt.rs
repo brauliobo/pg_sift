@@ -41,22 +41,8 @@ use crate::abi::consts::FIRST_LOW_INVALID_HEAP_ATT;
 use crate::f2::consts::SIFT_SCOPE_TOPK_RINGS_CAP;
 use crate::f2::scope::common::{SIFT_RING_KIND_ORDINAL, SIFT_SDIM_INT};
 
-#[inline]
-pub(crate) fn col_meta(d: &CColDef, is_key_order: bool, kept: bool) -> F2bCfgColMetaC {
-    let has_path = !d.path.is_null() && unsafe { *d.path != 0 };
-    F2bCfgColMetaC {
-        parent: i32::from(d.parent),
-        flags: u32::from(d.flags),
-        lanes: u16::from(d.lanes),
-        lane: u16::from(d.lane),
-        kind: d.kind,
-        store: d.store,
-        col_type: d.r#type,
-        has_path,
-        kept,
-        is_key_order,
-        pad: [0; 2],
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) col_meta(d: &CColDef, is_key_order: bool, kept: bool) -> F2bCfgColMetaC => { let has_path = !d.path.is_null() && { *d.path != 0 }; F2bCfgColMetaC { parent: i32::from(d.parent), flags: u32::from(d.flags), lanes: u16::from(d.lanes), lane: u16::from(d.lane), kind: d.kind, store: d.store, col_type: d.r#type, has_path, kept, is_key_order, pad: [0; 2], } };
 }
 
 fn explicit_opt(value: Option<&CStr>) -> Option<&CStr> {
@@ -85,76 +71,19 @@ crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2b_hook_cfg_nscopes(st: &CF2Store) -> i32 => { if sift_pg_store_is_table(ptr::from_ref(st).cast()) { st.nscopes } else { (*st.host_data.cast::<CColRelScope>()).nscope } };
 }
 
-fn member_leaf_of(st: &CF2Store, ord: i32) -> i32 {
-    unsafe {
-        if sift_pg_store_is_table(ptr::from_ref(st).cast()) {
-            (*st.scopes.add(ord as usize)).member_leaf
-        } else {
-            let sl = (*st.host_data.cast::<CColRelScope>()).scope_leaf[ord as usize];
-            let attno = (*(*st.schema).cols.add(sl as usize)).attno;
-            *st.att_first.add(attno as usize)
-        }
-    }
-}
-
-fn member_ok(st: &CF2Store, m: &CColDef) -> bool {
-    let cm = col_meta(m, false, true);
-    unsafe { sift_rs_f2b_cfg_is_member_ok(sift_pg_store_is_table(ptr::from_ref(st).cast()), &cm) }
-}
-
-pub(crate) fn sift_f2b_hook_cfg_supported(st: &CF2Store, ord: i32) -> bool {
-    let ml = member_leaf_of(st, ord);
-    let col = unsafe { &*(*st.schema).cols.add(ml as usize) };
-    member_ok(st, col)
-}
-
-pub(crate) fn sift_f2b_hook_cfg_kept(st: &CF2Store, sp: Option<&CScopeKeyDecl>, lf: i32) -> bool {
-    unsafe {
-        if !{ sift_pg_store_is_table(ptr::from_ref(st).cast()) } {
-            return true;
-        }
-        let Some(sp) = sp else {
-            return true;
-        };
-        if sp.cols.is_null() {
-            return true;
-        }
-        let name = { (*(*st.schema).cols.add(lf as usize)).name };
-        {
-            let name = core::ffi::CStr::from_ptr(name);
-            sift_pg_list_has_str(sp.cols.cast::<sift_abi::PgList>().as_ref(), name)
-        }
-    }
-}
-
-pub(crate) fn sift_f2b_hook_cfg_fact_leaf(base: Option<&HostRel>, st: &CF2Store, att: i16) -> i32 {
-    unsafe {
-        if att <= 0 {
-            return -1;
-        }
-        let Some(base_rel) = base else {
-            return if i32::from(att) <= st.natts { *st.att_first.add(att as usize) } else { -1 };
-        };
-        if !{ sift_pg_rel_is_index(base_rel.as_ptr()) } {
-            if i32::from(att) <= st.natts {
-                return *st.att_first.add(att as usize);
-            }
-            return -1;
-        }
-        let column = index_column(base_rel, st.natts, att);
-        column.map_or(-1, |at| *st.att_first.add(at + 1))
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    member_leaf_of(st: &CF2Store, ord: i32) -> i32 => { if sift_pg_store_is_table(ptr::from_ref(st).cast()) { (*st.scopes.add(ord as usize)).member_leaf } else { let sl = (*st.host_data.cast::<CColRelScope>()).scope_leaf[ord as usize]; let attno = (*(*st.schema).cols.add(sl as usize)).attno; *st.att_first.add(attno as usize) } };
+    member_ok(st: &CF2Store, m: &CColDef) -> bool => { let cm = col_meta(m, false, true); { sift_rs_f2b_cfg_is_member_ok(sift_pg_store_is_table(ptr::from_ref(st).cast()), &cm) } };
+    pub(crate) sift_f2b_hook_cfg_supported(st: &CF2Store, ord: i32) -> bool => { let ml = member_leaf_of(st, ord); let col = { &*(*st.schema).cols.add(ml as usize) }; member_ok(st, col) };
+    pub(crate) sift_f2b_hook_cfg_kept(st: &CF2Store, sp: Option<&CScopeKeyDecl>, lf: i32) -> bool => { if !{ sift_pg_store_is_table(ptr::from_ref(st).cast()) } { return true; } let Some(sp) = sp else { return true; }; if sp.cols.is_null() { return true; } let name = { (*(*st.schema).cols.add(lf as usize)).name }; { let name = core::ffi::CStr::from_ptr(name); sift_pg_list_has_str(sp.cols.cast::<sift_abi::PgList>().as_ref(), name) } };
+    pub(crate) sift_f2b_hook_cfg_fact_leaf(base: Option<&HostRel>, st: &CF2Store, att: i16) -> i32 => { if att <= 0 { return -1; } let Some(base_rel) = base else { return if i32::from(att) <= st.natts { *st.att_first.add(att as usize) } else { -1 }; }; if !{ sift_pg_rel_is_index(base_rel.as_ptr()) } { if i32::from(att) <= st.natts { return *st.att_first.add(att as usize); } return -1; } let column = index_column(base_rel, st.natts, att); column.map_or(-1, |at| *st.att_first.add(at + 1)) };
 }
 
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2b_hook_cfg_measure_option(c: &CScopeCfgFull, lf: i32) -> Option<&CScopeMeasureOption> => { sift_pg_base::pg::ast::list_iter_ptr::<CScopeMeasureOption>(c.measure_options.cast()) .map(|o| &*o) .find(|o| o.leaf == lf) };
 }
-pub(crate) fn sift_f2b_hook_cfg_map_selected(st: &CF2Store, c: &CScopeCfgFull, lf: i32) -> bool {
-    if c.explicit_measures {
-        sift_f2b_hook_cfg_measure_option(c, lf).is_some()
-    } else {
-        sift_f2b_hook_cfg_kept(st, unsafe { c.spec.as_ref() }, lf)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_cfg_map_selected(st: &CF2Store, c: &CScopeCfgFull, lf: i32) -> bool => if c.explicit_measures { sift_f2b_hook_cfg_measure_option(c, lf).is_some() } else { sift_f2b_hook_cfg_kept(st, { c.spec.as_ref() }, lf) };
 }
 
 pub(crate) fn sift_f2b_hook_cfg_measure_cuts(c: &CScopeCfgFull, lf: i32) -> Option<[f64; 2]> {
@@ -291,19 +220,8 @@ fn cfg_auto(st: &CF2Store, sc: &mut CScopeCfgFull, ad: bool, am: bool) {
     }
 }
 
-fn parse_leaf_names(opt: &CStr, val: Option<&CStr>, lim: i32) -> Result<*mut sift_abi::PgList, sift_host::SiftError> {
-    unsafe {
-        let Some(value) = explicit_opt(val) else {
-            return Ok(ptr::null_mut());
-        };
-        let (parsed, names) = split_names(value)?;
-        if !parsed || { sift_pg_list_len(names.cast()) } > lim {
-            {
-                sift_pg_bad_opt_err(opt.as_ptr(), value.as_ptr())?
-            };
-        }
-        Ok(names.cast())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    parse_leaf_names(opt: &CStr, val: Option<&CStr>, lim: i32) -> Result<*mut sift_abi::PgList, sift_host::SiftError> => { let Some(value) = explicit_opt(val) else { return Ok(ptr::null_mut()); }; let (parsed, names) = split_names(value)?; if !parsed || { sift_pg_list_len(names.cast()) } > lim { { sift_pg_bad_opt_err(opt.as_ptr(), value.as_ptr())? }; } Ok(names.cast()) };
 }
 
 fn parse_leaf_list(
@@ -334,36 +252,9 @@ fn parse_leaf_list(
     }
 }
 
-pub(crate) fn sift_f2b_hook_cfg_build(
-    rel: &HostRel,
-    st: &CF2Store,
-    ord: i32,
-    sc: &mut CScopeCfgFull,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let sp = { sift_pg_scope_spec_at(rel, ord).as_ref() };
-        let ml = member_leaf_of(st, ord);
-        let tl = if sift_pg_store_is_table(ptr::from_ref(st).cast()) {
-            (*st.scopes.add(ord as usize)).time_leaf
-        } else {
-            sift_pg_scope_time_leaf((*st.schema).cols, st.ncols)
-        };
-        cfg_init(Some(rel), st, ord, sp, ml, tl, sc)?;
-        sc.buckets = st.spec.preagg_decl.cast();
-        cfg_auto(st, sc, true, true);
-        Ok(())
-    }
-}
-
-pub(crate) fn sift_f2b_hook_cfg_validate_opt(kind: i32, val: Option<&CStr>) -> Result<(), sift_host::SiftError> {
-    if kind == 0 {
-        parse_leaf_names(c"dims", val, SIFT_SCOPE_DIMS_CAP as i32)?;
-    } else if kind == 1 {
-        parse_leaf_names(c"ring_cols", val, SIFT_SCOPE_TOPK_RINGS_CAP as i32 - 1)?;
-    } else if !sift_rs_f2b_cfg_validate_measures(val, SIFT_SCOPE_MEAS_CAP as u32) {
-        unsafe { sift_pg_bad_opt_err(c"measures".as_ptr(), val.map_or(ptr::null(), CStr::as_ptr))? };
-    }
-    Ok(())
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_cfg_build(rel: &HostRel, st: &CF2Store, ord: i32, sc: &mut CScopeCfgFull,) -> Result<(), sift_host::SiftError> => { let sp = { sift_pg_scope_spec_at(rel, ord).as_ref() }; let ml = member_leaf_of(st, ord); let tl = if sift_pg_store_is_table(ptr::from_ref(st).cast()) { (*st.scopes.add(ord as usize)).time_leaf } else { sift_pg_scope_time_leaf((*st.schema).cols, st.ncols) }; cfg_init(Some(rel), st, ord, sp, ml, tl, sc)?; sc.buckets = st.spec.preagg_decl.cast(); cfg_auto(st, sc, true, true); Ok(()) };
+    pub(crate) sift_f2b_hook_cfg_validate_opt(kind: i32, val: Option<&CStr>) -> Result<(), sift_host::SiftError> => { if kind == 0 { parse_leaf_names(c"dims", val, SIFT_SCOPE_DIMS_CAP as i32)?; } else if kind == 1 { parse_leaf_names(c"ring_cols", val, SIFT_SCOPE_TOPK_RINGS_CAP as i32 - 1)?; } else if !sift_rs_f2b_cfg_validate_measures(val, SIFT_SCOPE_MEAS_CAP as u32) { { sift_pg_bad_opt_err(c"measures".as_ptr(), val.map_or(ptr::null(), CStr::as_ptr))? }; } Ok(()) };
 }
 
 pub(crate) fn sift_f2b_hook_cfg_options_run(

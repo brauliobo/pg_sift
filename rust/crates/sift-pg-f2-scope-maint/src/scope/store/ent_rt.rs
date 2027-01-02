@@ -469,20 +469,8 @@ pub(crate) unsafe fn sift_f2s_leaf_shape(p_ptr: &CScopeParts, leaf: i32, sh: *mu
         *sh = [acc.nrows, acc.nnull, acc.nzones, acc.nrise];
     }
 }
-pub(crate) fn sift_f2s_leaf_direct(p: &CScopeParts, leaf: i32) -> bool {
-    unsafe {
-        if !sift_pg_store_is_table(p.store_ptr()) {
-            return true;
-        }
-        for i in 0..p.n.get().max(0) as usize {
-            let s = &p.slots()[i];
-            let phys = crate::pg_result_val(Some(p.relation()), || s.column(p, leaf)).direct_leaf();
-            if !crate::pg_result_val(Some(p.relation()), || s.leaf_exact(p, phys)) {
-                return false;
-            }
-        }
-        true
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_leaf_direct(p: &CScopeParts, leaf: i32) -> bool => { if !sift_pg_store_is_table(p.store_ptr()) { return true; } for i in 0..p.n.get().max(0) as usize { let s = &p.slots()[i]; let phys = crate::pg_result_val(Some(p.relation()), || s.column(p, leaf)).direct_leaf(); if !crate::pg_result_val(Some(p.relation()), || s.leaf_exact(p, phys)) { return false; } } true };
 }
 pub(crate) fn sift_f2s_parts_exact(p_ptr: &CScopeParts) -> bool {
     {
@@ -551,16 +539,6 @@ pub(crate) fn sift_f2s_owns_any(p: &CScopeParts, member: i64) -> bool {
         })
     }
 }
-fn mark_all_excluded(rel: &HostRel, n: usize, r: &mut SiftScopeRowsFullC) {
-    unsafe {
-        pg_rs_call(rel.as_ptr(), |eb| {
-            let ex = super::common::host_alloc_cur(n.max(1), false, eb).cast::<u8>();
-            if ex.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            sift_pg_base::guard::opt_slice_mut(ex.cast::<u8>(), n).fill(1);
-            r.excluded = ex;
-            SiftStatus::Ok
-        });
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    mark_all_excluded(rel: &HostRel, n: usize, r: &mut SiftScopeRowsFullC) => { pg_rs_call(rel.as_ptr(), |eb| { let ex = super::common::host_alloc_cur(n.max(1), false, eb).cast::<u8>(); if ex.is_null() { return SiftStatus::ErrOom; } sift_pg_base::guard::opt_slice_mut(ex.cast::<u8>(), n).fill(1); r.excluded = ex; SiftStatus::Ok }); };
 }

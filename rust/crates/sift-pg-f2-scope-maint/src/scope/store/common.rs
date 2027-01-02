@@ -31,19 +31,8 @@ pub(crate) fn status_to_err(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftE
     }
     Err(sift_pg_base::guard::err_from_buf(st, eb))
 }
-#[inline]
-pub(crate) fn host_palloc(bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let ptr =
-        unsafe { sift_host_alloc(ptr::null_mut::<HostMemCtx>(), ptr::null_mut(), bytes.max(1), 8, zero, &mut eb) };
-    if ptr.is_null() {
-        return Err(if eb.status != SiftStatus::Ok as u32 {
-            sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb)
-        } else {
-            SiftError::oom(format!("out of memory allocating {bytes} bytes"), String::new())
-        });
-    }
-    Ok(ptr)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) host_palloc(bytes: usize, zero: bool) -> Result<*mut u8, SiftError> => { let mut eb = SiftErrBuf::default(); let ptr = { sift_host_alloc(ptr::null_mut::<HostMemCtx>(), ptr::null_mut(), bytes.max(1), 8, zero, &mut eb) }; if ptr.is_null() { return Err(if eb.status != SiftStatus::Ok as u32 { sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb) } else { SiftError::oom(format!("out of memory allocating {bytes} bytes"), String::new()) }); } Ok(ptr) };
 }
 #[inline]
 pub unsafe fn host_pfree<T>(p: *mut T) {
@@ -57,24 +46,11 @@ pub(crate) fn create_temp_allocset(name: &core::ffi::CStr) -> Result<(*mut HostM
 }
 pub use crate::shared::CScopeChunkExtent;
 pub use crate::shared::CSiftByteRange;
-#[inline]
-pub(crate) unsafe fn host_alloc_cur(bytes: usize, zero: bool, err: *mut SiftErrBuf) -> *mut u8 {
-    unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), bytes, 0, zero, err) }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) host_alloc_cur(bytes: usize, zero: bool, err: *mut SiftErrBuf) -> *mut u8 => { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), bytes, 0, zero, err) };
 }
-#[inline]
-pub(crate) fn mcxt_create_child(name: &core::ffi::CStr, exact: bool) -> Result<*mut HostMemCtx, sift_host::SiftError> {
-    let parent = super::pg_leaf::sift_host_current_mcxt();
-    let mut cx = ptr::null_mut();
-    crate::call_host_ptr(|err| unsafe {
-        crate::scope::store::pg::sift_pg_mcxt_create(
-            sift_pg_base::pg::context(parent),
-            name.as_ptr(),
-            exact,
-            &mut cx,
-            err,
-        )
-    })?;
-    Ok(cx)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) mcxt_create_child(name: &core::ffi::CStr, exact: bool) -> Result<*mut HostMemCtx, sift_host::SiftError> => { let parent = super::pg_leaf::sift_host_current_mcxt(); let mut cx = ptr::null_mut(); crate::call_host_ptr(|err| { crate::scope::store::pg::sift_pg_mcxt_create( sift_pg_base::pg::context(parent), name.as_ptr(), exact, &mut cx, err, ) })?; Ok(cx) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) mcxt_create_switch(rel: Option<&HostRel>, name: &core::ffi::CStr, exact: bool,) -> (*mut HostMemCtx, sift_pg_base::pg::PgMcxtGuard) => { let cx = crate::pg_result_val(rel, || mcxt_create_child(name, exact)); (cx, sift_pg_base::pg::PgMcxtGuard::switch(cx)) };
@@ -90,9 +66,8 @@ pub(crate) const fn meas_mask_low_bits(nb: u32) -> crate::scope::store::over::co
     };
     crate::scope::store::over::core::CSiftMeasMask { w }
 }
-#[inline]
-pub(crate) unsafe fn host_alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool, err: *mut SiftErrBuf) -> *mut u8 {
-    unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes, 0, zero, err) }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) host_alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool, err: *mut SiftErrBuf) -> *mut u8 => { sift_host_alloc(cx, ptr::null_mut(), bytes, 0, zero, err) };
 }
 pub(crate) fn union_u16(mut a: &[u16], mut b: &[u16], out: &mut [u16]) -> u32 {
     let mut k = 0usize;
@@ -137,18 +112,6 @@ pub(crate) fn union_u16(mut a: &[u16], mut b: &[u16], out: &mut [u16]) -> u32 {
     }
     k as u32
 }
-pub(crate) fn horizon_begin_pair(rel: &HostRel, summary: &sift_abi::HostRel) {
-    if summary.as_ptr() != rel.as_ptr().cast() {
-        unsafe {
-            crate::pg_try_fn(rel.as_ptr(), || {
-                crate::scope::store::pg::sift_pg_horizon_vac_begin(rel.as_ptr())?;
-                let s2 = crate::scope::store::pg::sift_pg_horizon_vac_begin(summary.as_ptr());
-                if s2.is_err() {
-                    crate::host::sift_horizon_vacuum_read_end(rel.as_ptr());
-                    return s2;
-                }
-                Ok(())
-            });
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) horizon_begin_pair(rel: &HostRel, summary: &sift_abi::HostRel) => { if summary.as_ptr() != rel.as_ptr().cast() { { crate::pg_try_fn(rel.as_ptr(), || { crate::scope::store::pg::sift_pg_horizon_vac_begin(rel.as_ptr())?; let s2 = crate::scope::store::pg::sift_pg_horizon_vac_begin(summary.as_ptr()); if s2.is_err() { crate::host::sift_horizon_vacuum_read_end(rel.as_ptr()); return s2; } Ok(()) }); } } };
 }

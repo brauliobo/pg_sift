@@ -226,8 +226,7 @@ fn view_cube(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranCubeC, SiftError
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2s_source(p: &CScopeParts) -> SiftScopeGranSourceC => { SiftScopeGranSourceC::new(p, &PARTS_OPS) };
 }
-/// The rows the old object counts, and those of them the parts no longer count.
-pub(crate) fn changed_sources(p: &CScopeParts) -> (SiftScopeGranSourceC, SiftScopeGranSourceC) {
-    let source = |ops| unsafe { SiftScopeGranSourceC::new(p, ops) };
-    (source(&OLD_OPS), source(&TAKEN_OPS))
+crate::scope::store::pg::pg_safe_fns! {
+    /// The rows the old object counts, and those of them the parts no longer count.
+    pub(crate) changed_sources(p: &CScopeParts) -> (SiftScopeGranSourceC, SiftScopeGranSourceC) => { let source = |ops| { SiftScopeGranSourceC::new(p, ops) }; (source(&OLD_OPS), source(&TAKEN_OPS)) };
 }

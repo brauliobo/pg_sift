@@ -402,52 +402,7 @@ pub(crate) fn live_key(
         }
     }
 }
-pub(crate) fn sift_f2s_live_cube_lookup(
-    p_ptr: &CScopeParts,
-    scope_key: i64,
-    month: i32,
-    unfiltered_excl: bool,
-    distinct: bool,
-    out: &mut SiftScopeCubeAccC,
-    have: &mut bool,
-) -> bool {
-    unsafe {
-        if !ensure_live_sig(p_ptr) {
-            return false;
-        }
-        let key = live_key(p_ptr, scope_key, month, unfiltered_excl, distinct);
-        let snap = p_ptr.snap;
-        let hit = crate::pg_result_val(p_ptr.base_relation(), || {
-            sift_scope_live_cube_get(&key, snap.cast::<sift_abi::HostSnap>().as_ref(), sift_pg_vis_snap_xmin(snap), out)
-        });
-        let Some(has_cube) = hit else {
-            return false;
-        };
-        *have = has_cube;
-        true
-    }
-}
-pub(crate) fn sift_f2s_live_cube_store(
-    p_ptr: &CScopeParts,
-    scope_key: i64,
-    month: i32,
-    unfiltered_excl: bool,
-    distinct: bool,
-    cube: Option<&SiftScopeCubeAccC>,
-) {
-    unsafe {
-        if !ensure_live_sig(p_ptr) {
-            return;
-        }
-        let key = live_key(p_ptr, scope_key, month, unfiltered_excl, distinct);
-        crate::pg_try_fn(core::ptr::null_mut(), || {
-            sift_scope_live_cube_put(
-                &key,
-                sift_pg_base::pg::held(p_ptr.snap),
-                p_ptr.live_all_settled.get(),
-                p_ptr.live_settled_after.get(),
-                cube,
-            )
-        });
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_live_cube_lookup(p_ptr: &CScopeParts, scope_key: i64, month: i32, unfiltered_excl: bool, distinct: bool, out: &mut SiftScopeCubeAccC, have: &mut bool,) -> bool => { if !ensure_live_sig(p_ptr) { return false; } let key = live_key(p_ptr, scope_key, month, unfiltered_excl, distinct); let snap = p_ptr.snap; let hit = crate::pg_result_val(p_ptr.base_relation(), || { sift_scope_live_cube_get(&key, snap.cast::<sift_abi::HostSnap>().as_ref(), sift_pg_vis_snap_xmin(snap), out) }); let Some(has_cube) = hit else { return false; }; *have = has_cube; true };
+    pub(crate) sift_f2s_live_cube_store(p_ptr: &CScopeParts, scope_key: i64, month: i32, unfiltered_excl: bool, distinct: bool, cube: Option<&SiftScopeCubeAccC>,) => { if !ensure_live_sig(p_ptr) { return; } let key = live_key(p_ptr, scope_key, month, unfiltered_excl, distinct); crate::pg_try_fn(core::ptr::null_mut(), || { sift_scope_live_cube_put( &key, sift_pg_base::pg::held(p_ptr.snap), p_ptr.live_all_settled.get(), p_ptr.live_settled_after.get(), cube, ) }); };
 }

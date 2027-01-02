@@ -71,13 +71,9 @@ const _: () = {
 };
 pub(crate) use sift_f2_def_map_key as sift_pg_def_map_key;
 pub(crate) use sift_scope_time_leaf as sift_pg_scope_time_leaf;
-#[inline]
-pub(crate) unsafe fn sift_scope_time_leaf(cols: *const CColDef, ncols: i32) -> i32 {
-    unsafe { crate::host::sift_scope_time_leaf(cols.cast(), ncols) }
-}
-#[inline]
-pub(crate) unsafe fn sift_f2_def_map_key(d: *const CColDef) -> bool {
-    unsafe { crate::host::sift_f2_def_map_key(&*d.cast()) }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_scope_time_leaf(cols: *const CColDef, ncols: i32) -> i32 => { crate::host::sift_scope_time_leaf(cols.cast(), ncols) };
+    pub(crate) sift_f2_def_map_key(d: *const CColDef) -> bool => { crate::host::sift_f2_def_map_key(&*d.cast()) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) base_measures_of(cfg: &CScopeCfgFull) -> i32 => { let mn = if cfg.map_meas.is_null() { 0 } else { i32::from((*cfg.map_meas).n) }; let ln = sift_pg_list_meas_slots(cfg.list_meas) as i32; i32::from(cfg.shape.nmeas) - mn - ln };

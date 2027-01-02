@@ -176,31 +176,8 @@ pub(super) fn checkpoint_diff(
         Ok(Some(out))
     }
 }
-pub(crate) fn checkpoint_pairs(
-    owner: &sift_abi::HostRel,
-    heap: &sift_abi::HostRel,
-    store: Option<&sift_pg_table::types::CSiftF2Store>,
-    cfg: &mut CScopeCfgFull,
-    snap: &HostSnap,
-    old: &SiftScopeMetaC,
-    budget: &CSiftScopeRefreshBudget,
-    live_rows: u64,
-    rebuild_steps: u64,
-    changed: &mut SiftConnKeysC,
-    edits: &mut Option<&mut SiftScopePairMapC>,
-) -> Result<CheckpointDiff, sift_host::SiftError> {
-    unsafe {
-        let mut mem = ptr::null_mut();
-        sift_rs_f2b_mem_open(&*heap.as_ptr(), &*owner.as_ptr(), store, cfg, true, &mut mem)?;
-        cfg.mem = mem.cast();
-        let journal = PairJournal::new(owner, cfg.ord, old, snap);
-        let Some(mut d) = journal.checkpoint_changes(heap, cfg)? else {
-            return Ok(CheckpointDiff::Failed(None));
-        };
-        let result = reconcile(&d, owner, cfg, old, budget, live_rows, rebuild_steps, changed, edits);
-        free_checkpoint(&mut d);
-        result
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) checkpoint_pairs(owner: &sift_abi::HostRel, heap: &sift_abi::HostRel, store: Option<&sift_pg_table::types::CSiftF2Store>, cfg: &mut CScopeCfgFull, snap: &HostSnap, old: &SiftScopeMetaC, budget: &CSiftScopeRefreshBudget, live_rows: u64, rebuild_steps: u64, changed: &mut SiftConnKeysC, edits: &mut Option<&mut SiftScopePairMapC>,) -> Result<CheckpointDiff, sift_host::SiftError> => { let mut mem = ptr::null_mut(); sift_rs_f2b_mem_open(&*heap.as_ptr(), &*owner.as_ptr(), store, cfg, true, &mut mem)?; cfg.mem = mem.cast(); let journal = PairJournal::new(owner, cfg.ord, old, snap); let Some(mut d) = journal.checkpoint_changes(heap, cfg)? else { return Ok(CheckpointDiff::Failed(None)); }; let result = reconcile(&d, owner, cfg, old, budget, live_rows, rebuild_steps, changed, edits); free_checkpoint(&mut d); result };
 }
 fn reconcile(
     d: &CCkptDiff,

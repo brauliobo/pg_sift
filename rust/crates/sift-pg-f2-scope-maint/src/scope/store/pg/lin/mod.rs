@@ -165,17 +165,8 @@ pub(crate) fn sift_pg_transform_attach_draft(
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_pg_transform_abort(rel: &HostRel, prep: &mut ScopeLineagePrepared,) -> Result<(), sift_host::SiftError> => { crate::scope::store::pg::pg_try_copy(|| { crate::host::sift_transform_abort(&*rel.as_ptr(), &mut prep.xform); prep.active = false; }) };
 }
-#[inline]
-fn transform_root_present(rel: &HostRel) -> bool {
-    unsafe {
-        let mut rv: shared::CSiftTransformRootView = sift_pg_base::zero::FromZeros::new_zeroed();
-        if crate::host::sift_transform_read_root(rel.as_ptr(), &mut rv) {
-            crate::host::sift_transform_root_free(&mut rv);
-            true
-        } else {
-            false
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    transform_root_present(rel: &HostRel) -> bool => { let mut rv: shared::CSiftTransformRootView = sift_pg_base::zero::FromZeros::new_zeroed(); if crate::host::sift_transform_read_root(rel.as_ptr(), &mut rv) { crate::host::sift_transform_root_free(&mut rv); true } else { false } };
 }
 #[inline]
 pub(crate) fn sift_pg_transform_has_folded_check(

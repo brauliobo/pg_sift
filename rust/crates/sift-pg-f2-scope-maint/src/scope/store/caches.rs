@@ -73,26 +73,14 @@ pub struct CProbeEnv {
     pub is_mvcc: bool,
     pub is_serializable: bool,
 }
-#[inline]
-pub fn sift_cache_room(bytes: usize) -> Result<bool, SiftError> {
-    let mut ok = false;
-    unsafe { sift_pg_base::host_result!(crate::host::sift_rs_r3_cache_room(bytes, &mut ok)) }?;
-    Ok(ok)
-}
-#[inline]
-pub fn sift_cache_commit() -> Result<bool, SiftError> {
-    let mut ok = false;
-    unsafe { sift_pg_base::host_result!(crate::host::sift_rs_r3_cache_commit(&mut ok)) }?;
-    Ok(ok)
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_cache_room(bytes: usize) -> Result<bool, SiftError> => { let mut ok = false; { sift_pg_base::host_result!(crate::host::sift_rs_r3_cache_room(bytes, &mut ok)) }?; Ok(ok) };
+    pub sift_cache_commit() -> Result<bool, SiftError> => { let mut ok = false; { sift_pg_base::host_result!(crate::host::sift_rs_r3_cache_commit(&mut ok)) }?; Ok(ok) };
 }
 pub use crate::host::sift_cache_tick;
-#[inline]
-pub(crate) unsafe fn sift_cache_adopt(cx: *mut HostMemCtx) -> Result<(), SiftError> {
-    unsafe { sift_cache_adopt_in(cx, ptr::null_mut()) }
-}
-#[inline]
-pub unsafe fn sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::host_result!(crate::host::sift_rs_r3_cache_adopt_in(cx, parent)) }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_cache_adopt(cx: *mut HostMemCtx) -> Result<(), SiftError> => { sift_cache_adopt_in(cx, ptr::null_mut()) };
+    pub sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx) -> Result<(), SiftError> => { sift_pg_base::host_result!(crate::host::sift_rs_r3_cache_adopt_in(cx, parent)) };
 }
 pub use crate::host::sift_cache_cx_bytes;
 use crate::scope::store::delta::rt::sift_f2b_hook_tid_resolve;

@@ -95,20 +95,8 @@ pub(crate) fn store_dictionary(plan: &mut CScopeDimPlan, strings: &[Vec<u8>]) ->
     plan.ndict = strings.len() as u32;
     Ok(())
 }
-pub(crate) unsafe fn sift_f2s_dim_plan_pack(plan: &CScopeDimPlan, lens_out: *mut u32, data_out: *mut u8) {
-    unsafe {
-        let (pl, mut off) = (plan, 0usize);
-        for (k, &len) in sift_pg_base::guard::opt_slice(pl.dict_len, pl.ndict as usize).iter().enumerate() {
-            *lens_out.add(k) = len;
-            if len > 0 {
-                {
-                    let src = *pl.dict_str.add(k) as *const u8;
-                    sift_pg_base::guard::copy_opt(src, data_out.add(off), len as usize);
-                }
-            }
-            off += len as usize;
-        }
-    }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_f2s_dim_plan_pack(plan: &CScopeDimPlan, lens_out: *mut u32, data_out: *mut u8) -> () => { let (pl, mut off) = (plan, 0usize); for (k, &len) in sift_pg_base::guard::opt_slice(pl.dict_len, pl.ndict as usize).iter().enumerate() { *lens_out.add(k) = len; if len > 0 { { let src = *pl.dict_str.add(k) as *const u8; sift_pg_base::guard::copy_opt(src, data_out.add(off), len as usize); } } off += len as usize; } };
 }
 pub(crate) unsafe fn unpack_plan(
     lens: &[u32],

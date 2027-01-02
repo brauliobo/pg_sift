@@ -14,17 +14,8 @@ use core::ffi::c_char;
 use core::mem::size_of;
 
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-pub(crate) unsafe fn sift_scope_dict_code(n: u32, off: *const u32, bytes: *const c_char, key_bytes: &[u8]) -> i32 {
-    unsafe {
-        let off = opt_slice(off, n as usize + 1);
-
-        sift_host::sort::binary_search_usize(0, n as usize, |mid| {
-            let o0 = off[mid] as usize;
-            let o1 = off[mid + 1] as usize;
-            opt_slice(bytes.cast::<u8>().add(o0), o1 - o0).cmp(key_bytes)
-        })
-        .map_or(-1, |mid| mid as i32)
-    }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_scope_dict_code(n: u32, off: *const u32, bytes: *const c_char, key_bytes: &[u8]) -> i32 => { let off = opt_slice(off, n as usize + 1); sift_host::sort::binary_search_usize(0, n as usize, |mid| { let o0 = off[mid] as usize; let o1 = off[mid + 1] as usize; opt_slice(bytes.cast::<u8>().add(o0), o1 - o0).cmp(key_bytes) }) .map_or(-1, |mid| mid as i32) };
 }
 pub(crate) fn sift_rs_f2b_maps_decode(
     p: &crate::scope::store::structs::CScopeParts,

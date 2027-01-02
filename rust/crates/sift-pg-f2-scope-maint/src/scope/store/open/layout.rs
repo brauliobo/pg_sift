@@ -65,12 +65,8 @@ const _: () = {
     assert!(offset_of!(CScopeLayoutFull, nrollups) == 13116);
     assert!(offset_of!(CScopeLayoutFull, nlist_cubes) == 13136);
 };
-fn open_store(rel: &HostRel) -> &CF2Store {
-    let mut store = ptr::null_mut();
-    unsafe {
-        crate::pg_result(rel.as_ptr(), || sift_pg_f2_store_open(Some(rel), &mut store));
-        &*store.cast()
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    open_store(rel: &HostRel) -> &CF2Store => { let mut store = ptr::null_mut(); { crate::pg_result(rel.as_ptr(), || sift_pg_f2_store_open(Some(rel), &mut store)); &*store.cast() } };
 }
 crate::scope::store::pg::pg_safe_fns! {
     /// The table of a summary keeps its columns: one of an index is rebuilt with them.
@@ -81,30 +77,10 @@ pub(super) fn meta_base_bins(meta: &SiftScopeMetaC) -> Option<&SiftScopeBaseBins
     // SAFETY: `base_bins` is the storage of a `SiftScopeBaseBinsC`.
     meta.has_base_bins.then(|| unsafe { &*(&raw const meta.base_bins).cast() })
 }
-/// Shape of the cube of key `key`, `None` when the key has none.
-pub(super) fn key_cube_shape(meta: &SiftScopeMetaC, key: u32, need: SiftScopeNeedMaskC) -> Option<SiftScopeShapeC> {
-    let mut cube = SiftScopeCubeAccC::default();
-    unsafe {
-        let root = scope_root_at(meta, key);
-        if !sift_scope_key_cube_mask(meta, &*((&raw const root).cast()), SIFT_SCOPE_NO_MONTH, need, &mut cube) {
-            return None;
-        }
-        let shape = cube.shape;
-        sift_scube_free(&mut cube);
-        Some(shape)
-    }
-}
-fn layout_dim_reads_leaf(store: &CF2Store, l: &CScopeLayoutFull, leaf: i32) -> bool {
-    l.dims.iter().take(l.ndims.max(0) as usize).any(|dim| unsafe {
-        let dim_leaf = match dim.path {
-            path if path > 0 => path - 1,
-            _ => *store.att_first.add(dim.col as usize),
-        };
-        dim_leaf == leaf
-            || (dim.kind == SIFT_SDIM_ARR_FLAGS
-                && (0..store.ncols).contains(&dim_leaf)
-                && i32::from((*(*store.schema).cols.add(dim_leaf as usize)).parent) == leaf)
-    })
+crate::scope::store::pg::pg_safe_fns! {
+    /// Shape of the cube of key `key`, `None` when the key has none.
+    pub(super) key_cube_shape(meta: &SiftScopeMetaC, key: u32, need: SiftScopeNeedMaskC) -> Option<SiftScopeShapeC> => { let mut cube = SiftScopeCubeAccC::default(); { let root = scope_root_at(meta, key); if !sift_scope_key_cube_mask(meta, &*((&raw const root).cast()), SIFT_SCOPE_NO_MONTH, need, &mut cube) { return None; } let shape = cube.shape; sift_scube_free(&mut cube); Some(shape) } };
+    layout_dim_reads_leaf(store: &CF2Store, l: &CScopeLayoutFull, leaf: i32) -> bool => { l.dims.iter().take(l.ndims.max(0) as usize).any(|dim| { let dim_leaf = match dim.path { path if path > 0 => path - 1, _ => *store.att_first.add(dim.col as usize), }; dim_leaf == leaf || (dim.kind == SIFT_SDIM_ARR_FLAGS && (0..store.ncols).contains(&dim_leaf) && i32::from((*(*store.schema).cols.add(dim_leaf as usize)).parent) == leaf) }) };
 }
 /// Whether a change of `leaf` changes the summary; the dimensions are those of `layout`, or the
 /// declared ones without it.
@@ -164,14 +140,8 @@ pub unsafe fn sift_f2_scope_reads_any(rel: *mut HostRel, leaves: *const i16, n: 
 pub fn sift_f2s_pair_types(member: u32, key: u32) -> bool {
     sift_pg_w4_pair_types(member, key)
 }
-pub unsafe fn sift_f2_scope_keymap(rel: *mut HostRel, ord: i32) -> *mut CSiftKeyMap {
-    unsafe {
-        let rel = sift_pg_base::pg::held(rel);
-        let fact = crate::pg_result_val(Some(rel), || FactTable::of(rel));
-        crate::pg_result_val(Some(rel), || {
-            super::super::pairs_rt::key_map(fact.as_ptr(), rel.as_ptr(), &*sift_pg_scope_spec_at(rel, ord), false)
-        })
-    }
+sift_pg_base::pg_plain_fns! {
+    pub sift_f2_scope_keymap(rel: *mut HostRel, ord: i32) -> *mut CSiftKeyMap => { let rel = sift_pg_base::pg::held(rel); let fact = crate::pg_result_val(Some(rel), || FactTable::of(rel)); crate::pg_result_val(Some(rel), || { super::super::pairs_rt::key_map(fact.as_ptr(), rel.as_ptr(), &*sift_pg_scope_spec_at(rel, ord), false) }) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2s_ready(rel: &HostRel, store: &CF2Store, ord: i32) -> bool => { sift_f2s_supported(store, ord) && (!sift_pg_store_is_table(ptr::from_ref(store).cast()) || crate::pg_result_val(Some(rel), || sift_pg_w4_scope_ready_check(rel, ord))) };
@@ -279,15 +249,9 @@ pub extern "C" fn sift_f2s_storage_cfg(
 ) {
     sift_f2s_storage_cfg_rs(storage, store, ord, cfg);
 }
-/// The leaf of column `col` when the column has exactly one.
-fn single_leaf(store: &CF2Store, col: i32) -> Option<usize> {
-    if !(1..=store.natts).contains(&col) || store.att_first.is_null() {
-        return None;
-    }
-    unsafe {
-        let leaf = usize::try_from(*store.att_first.add(col as usize)).ok()?;
-        (sift_f2_store_attr_leaves(ptr::from_ref(store).cast(), col) == 1).then_some(leaf)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    /// The leaf of column `col` when the column has exactly one.
+    single_leaf(store: &CF2Store, col: i32) -> Option<usize> => { if !(1..=store.natts).contains(&col) || store.att_first.is_null() { return None; } { let leaf = usize::try_from(*store.att_first.add(col as usize)).ok()?; (sift_f2_store_attr_leaves(ptr::from_ref(store).cast(), col) == 1).then_some(leaf) } };
 }
 pub extern "C" fn sift_f2_scope_ring_eligible(rel: Option<&HostRel>, col: i32) -> bool {
     let Some(rel) = rel else {
@@ -569,12 +533,8 @@ pub(crate) fn sift_f2_scope_layout_storage_rs(
         true
     }
 }
-pub unsafe fn sift_f2_scope_layout_storage(
-    storage: *const CSiftScopeStorage,
-    ord: i32,
-    out: *mut CScopeLayoutFull,
-) -> bool {
-    unsafe { sift_f2_scope_layout_storage_rs(&*storage, ord, &mut *out) }
+sift_pg_base::pg_plain_fns! {
+    pub sift_f2_scope_layout_storage(storage: *const CSiftScopeStorage, ord: i32, out: *mut CScopeLayoutFull,) -> bool => { sift_f2_scope_layout_storage_rs(&*storage, ord, &mut *out) };
 }
 pub(crate) fn sift_f2_scope_layout(rel: &HostRel, ord: i32, out: &mut CScopeLayoutFull) -> bool {
     let storage = CSiftScopeStorage::new(rel, rel);

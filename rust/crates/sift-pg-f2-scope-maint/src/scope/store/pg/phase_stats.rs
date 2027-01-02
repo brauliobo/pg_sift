@@ -285,15 +285,8 @@ pub(crate) fn sift_pg_w6a_cur_subxid() -> u32 {
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_pg_hold_interrupts(hold: bool) => { if hold { sift_pg_sys::pg::InterruptHoldoffCount += 1; } else { sift_pg_sys::pg::InterruptHoldoffCount -= 1; } };
 }
-pub(crate) fn sift_pg_w6b_par_barrier_event() -> u32 {
-    static EV: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-    let e = EV.load(core::sync::atomic::Ordering::Relaxed);
-    if e != 0 {
-        return e;
-    }
-    let e = unsafe { sift_pg_sys::pg::WaitEventExtensionNew(c"SiftScopeParBarrier".as_ptr()) };
-    EV.store(e, core::sync::atomic::Ordering::Relaxed);
-    e
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_w6b_par_barrier_event() -> u32 => { static EV: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0); let e = EV.load(core::sync::atomic::Ordering::Relaxed); if e != 0 { return e; } let e = { sift_pg_sys::pg::WaitEventExtensionNew(c"SiftScopeParBarrier".as_ptr()) }; EV.store(e, core::sync::atomic::Ordering::Relaxed); e };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_pg_w6a_proc_self(pid_out: &mut i32, procno_out: &mut i32) => { *pid_out = sift_pg_base::pg::externs::MyProcPid; *procno_out = sift_pg_sys::pg::MyProcNumber; };

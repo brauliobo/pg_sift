@@ -17,28 +17,11 @@ crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_scope_plan_synopsis_build(index: Option<&HostRel>, ledger: Option<&SiftDerivedLedger>, out: &mut CScopePlanSynopsis,) -> bool => { crate::pg_result_val(index, || sift_rs_f2b_plan_synopsis_build(index, ledger, out)) };
     pub(crate) sift_scope_plan_synopsis_apply(page: &mut [u8; sift_f2_wire::page::BLCKSZ], syn: &CScopePlanSynopsis, has_syn: bool,) => { pg_global::result(|| sift_rs_f2b_plan_synopsis_apply(page, syn, has_syn)); };
 }
-pub(crate) fn sift_scope_plan_synopsis_read_meta_rs(
-    index: &HostRel,
-    syn_out: Option<&mut CScopePlanSynopsis>,
-) -> (SiftColMetaPageData, bool) {
-    let mut meta: SiftColMetaPageData = FromZeros::new_zeroed();
-    let has_syn =
-        unsafe { crate::pg_result_val(Some(index), || sift_rs_f2b_plan_synopsis_read_meta(index, syn_out, &mut meta)) };
-    (meta, has_syn)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_scope_plan_synopsis_read_meta_rs(index: &HostRel, syn_out: Option<&mut CScopePlanSynopsis>,) -> (SiftColMetaPageData, bool) => { let mut meta: SiftColMetaPageData = FromZeros::new_zeroed(); let has_syn = { crate::pg_result_val(Some(index), || sift_rs_f2b_plan_synopsis_read_meta(index, syn_out, &mut meta)) }; (meta, has_syn) };
 }
-pub unsafe fn sift_scope_plan_synopsis_read_meta(
-    index: *mut HostRel,
-    syn_out: *mut CScopePlanSynopsis,
-    has_syn_out: *mut bool,
-) -> SiftColMetaPageData {
-    unsafe {
-        let (meta, has_syn) =
-            { sift_scope_plan_synopsis_read_meta_rs(sift_pg_base::pg::held(index), syn_out.as_mut()) };
-        {
-            sift_pg_base::guard::write_opt(has_syn_out, has_syn)
-        };
-        meta
-    }
+sift_pg_base::pg_plain_fns! {
+    pub sift_scope_plan_synopsis_read_meta(index: *mut HostRel, syn_out: *mut CScopePlanSynopsis, has_syn_out: *mut bool,) -> SiftColMetaPageData => { let (meta, has_syn) = { sift_scope_plan_synopsis_read_meta_rs(sift_pg_base::pg::held(index), syn_out.as_mut()) }; { sift_pg_base::guard::write_opt(has_syn_out, has_syn) }; meta };
 }
 /* ---- delta_journal / misc_utils / route_members / impact_members ---- */
 pub extern "C" fn sift_scope_xs_explain(x: Option<&CSiftScopeExecStats>, es: Option<&sift_abi::PgExplainState>) {
@@ -47,21 +30,8 @@ pub extern "C" fn sift_scope_xs_explain(x: Option<&CSiftScopeExecStats>, es: Opt
     };
     unsafe { pg_global::result(|| sift_rs_f2b_xs_explain(x, es)) };
 }
-pub(crate) unsafe fn sift_scope_am_plan_impact(
-    heap: &sift_abi::HostRel,
-    base: &sift_abi::HostRel,
-    index: &sift_abi::HostRel,
-    ledger: *const crate::f2::preagg::derived::abi::SiftDerivedLedger,
-    plan: *const sift_pg_sys::pg::Plan,
-    out: *mut CSiftScopeImpactPlan,
-) -> bool {
-    let mut ok = false;
-    unsafe {
-        crate::pg_result(index.as_ptr(), || {
-            sift_rs_f2b_am_plan_impact(heap, base, index, &*ledger, &*plan, &mut *out, &mut ok)
-        });
-    }
-    ok
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_scope_am_plan_impact(heap: &sift_abi::HostRel, base: &sift_abi::HostRel, index: &sift_abi::HostRel, ledger: *const crate::f2::preagg::derived::abi::SiftDerivedLedger, plan: *const sift_pg_sys::pg::Plan, out: *mut CSiftScopeImpactPlan,) -> bool => { let mut ok = false; { crate::pg_result(index.as_ptr(), || { sift_rs_f2b_am_plan_impact(heap, base, index, &*ledger, &*plan, &mut *out, &mut ok) }); } ok };
 }
 pub unsafe extern "C" fn sift_f2s_key_members(
     heap: *mut sift_abi::HostRel,

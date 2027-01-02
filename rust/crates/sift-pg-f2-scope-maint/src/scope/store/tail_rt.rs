@@ -51,33 +51,9 @@ unsafe extern "C" fn rw_cb(a: *mut c_void) {
         });
     }
 }
-fn raise_cut(p: &sift_pg_col::host::types::CSiftPart, hw: u32, cut: &mut u32) -> bool {
-    let hi = unsafe { sift_pg_derived_part_hi_block(p) };
-    if hi > *cut {
-        if hi >= hw {
-            return false;
-        }
-        *cut = hi;
-    }
-    true
-}
-
-#[inline]
-fn collect_chunk(
-    p_ptr: &sift_pg_col::host::types::CSiftPart,
-    sg: u64,
-    hw: u32,
-    cut: &mut u32,
-    ch: &mut Vec<CMove>,
-) -> bool {
-    let p = &*p_ptr;
-    if p.is_packed || !p.remote.is_null() || (sg != 0 && p.hdr().part_gen >= sg) {
-        return raise_cut(p_ptr, hw, cut);
-    }
-    if unsafe { sift_pg_derived_part_touches_tail(p_ptr, *cut, ptr::null_mut()) } {
-        ch.push(CMove { gen_id: p.hdr().part_gen, nh: p.header_blk, p: p_ptr, mv: CSiftPartMove::default() });
-    }
-    true
+crate::scope::store::pg::pg_safe_fns! {
+    raise_cut(p: &sift_pg_col::host::types::CSiftPart, hw: u32, cut: &mut u32) -> bool => { let hi = { sift_pg_derived_part_hi_block(p) }; if hi > *cut { if hi >= hw { return false; } *cut = hi; } true };
+    collect_chunk(p_ptr: &sift_pg_col::host::types::CSiftPart, sg: u64, hw: u32, cut: &mut u32, ch: &mut Vec<CMove>,) -> bool => { let p = &*p_ptr; if p.is_packed || !p.remote.is_null() || (sg != 0 && p.hdr().part_gen >= sg) { return raise_cut(p_ptr, hw, cut); } if { sift_pg_derived_part_touches_tail(p_ptr, *cut, ptr::null_mut()) } { ch.push(CMove { gen_id: p.hdr().part_gen, nh: p.header_blk, p: p_ptr, mv: CSiftPartMove::default() }); } true };
 }
 
 pub(crate) unsafe fn sift_f2b_hook_relocate_tail_run(

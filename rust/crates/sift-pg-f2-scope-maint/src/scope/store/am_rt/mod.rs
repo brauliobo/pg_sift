@@ -47,20 +47,14 @@ pub(super) fn summary_ref(record: &SiftDerivedRecord) -> CSiftManifestScopeRef {
         meta_gen: record.part.part_gen,
     }
 }
-#[inline]
-pub(super) fn read_col_meta_eb(
-    rel: &sift_abi::HostRel,
-    meta: &mut SiftColMetaPageData,
-) -> Result<(), sift_host::SiftError> {
-    let mut tlen = 0usize;
-    unsafe { sift_pg_col_meta_read_tail(rel, ptr::null_mut(), 0, &mut tlen, core::ptr::from_mut(meta).cast()) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) read_col_meta_eb(rel: &sift_abi::HostRel, meta: &mut SiftColMetaPageData,) -> Result<(), sift_host::SiftError> => { let mut tlen = 0usize; { sift_pg_col_meta_read_tail(rel, ptr::null_mut(), 0, &mut tlen, core::ptr::from_mut(meta).cast()) } };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(super) read_col_meta(rel: &sift_abi::HostRel) -> SiftColMetaPageData => { let mut meta: SiftColMetaPageData = sift_pg_base::zero::FromZeros::new_zeroed(); crate::pg_result(rel.as_ptr(), || read_col_meta_eb(rel, &mut meta)); meta };
 }
-#[inline]
-pub(super) fn delete_mcxt(rel: &sift_abi::HostRel, cx: &sift_abi::HostMemCtx) {
-    unsafe { crate::pg_result(rel.as_ptr(), || host_mcxt_delete(cx.as_ptr())) };
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) delete_mcxt(rel: &sift_abi::HostRel, cx: &sift_abi::HostMemCtx) => { { crate::pg_result(rel.as_ptr(), || host_mcxt_delete(cx.as_ptr())) }; };
 }
 fn cached_scope_root(
     index: &sift_abi::HostRel,
@@ -234,19 +228,8 @@ pub(super) fn summary_header(
         Ok(entry)
     }
 }
-pub(super) fn summary_reference(
-    base: &sift_abi::HostRel,
-    summary: &sift_abi::HostRel,
-) -> Result<Option<CSiftManifestScopeRef>, sift_host::SiftError> {
-    let entry = summary_header(base, summary)?;
-    if entry.reference.is_none() {
-        let mut store = ptr::null_mut();
-        unsafe {
-            sift_pg_f2_store_open(Some(base), &mut store)?;
-            sift_pg_w6a_derived_note_unusable(summary, base, store.as_mut(), &entry.header)?;
-        }
-    }
-    Ok(entry.reference)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) summary_reference(base: &sift_abi::HostRel, summary: &sift_abi::HostRel,) -> Result<Option<CSiftManifestScopeRef>, sift_host::SiftError> => { let entry = summary_header(base, summary)?; if entry.reference.is_none() { let mut store = ptr::null_mut(); { sift_pg_f2_store_open(Some(base), &mut store)?; sift_pg_w6a_derived_note_unusable(summary, base, store.as_mut(), &entry.header)?; } } Ok(entry.reference) };
 }
 pub extern "C" fn sift_scope_am_ref(
     storage_ptr: Option<&CScopeStorageFull>,
@@ -395,15 +378,8 @@ pub extern "C" fn sift_scope_am_current(
         })
     }
 }
-pub(crate) fn sift_scope_am_links_base_rows(index: &sift_abi::HostRel) -> bool {
-    let mut flags = 0u32;
-    unsafe {
-        crate::pg_result(index.as_ptr(), || {
-            flags = sift_pg_w6a_col_meta_ro_compat(index)?;
-            Ok(())
-        })
-    };
-    (flags & SIFT_ROCOMPAT_SCOPE_BASE_ROWS as u32) != 0
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_scope_am_links_base_rows(index: &sift_abi::HostRel) -> bool => { let mut flags = 0u32; { crate::pg_result(index.as_ptr(), || { flags = sift_pg_w6a_col_meta_ro_compat(index)?; Ok(()) }) }; (flags & SIFT_ROCOMPAT_SCOPE_BASE_ROWS as u32) != 0 };
 }
 pub unsafe fn sift_scope_am_stored_share(base: *mut u8, summary: *mut sift_abi::HostRel) -> f64 {
     unsafe {
@@ -558,31 +534,9 @@ pub extern "C" fn sift_rs_f2b_am_refresh_needed(
     let root = prev.records.first();
     root.is_some_and(|root| unsafe { sift_scope_cow_needs_repack(index, &root.part) })
 }
-pub(super) fn open_summary_plan(
-    base: &sift_abi::HostRel,
-    index: &sift_abi::HostRel,
-    root: &SiftDerivedRecord,
-) -> (SiftScopeMetaC, *const CPlanSnapshot) {
-    let r = summary_ref(root);
-    let mut meta: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
-    let mut plan: *const CPlanSnapshot = ptr::null();
-    unsafe {
-        crate::scope::store::cow::api::sift_f2_scope_open_ref(index, &r, &mut meta, SIFT_SMETA_OPEN_LAZY_TOPK);
-        crate::pg_result(base.as_ptr(), || {
-            sift_pg_w4_plan_cache_get(base.as_ptr().cast::<sift_abi::HostRel>().as_ref(), &mut plan)
-        });
-    }
-    (meta, plan)
-}
-pub(crate) fn sift_scope_am_pairs_changed_nowait(index: &sift_abi::HostRel, ledger: &SiftDerivedLedger) -> bool {
-    unsafe {
-        crate::pg_result_val(Some(index), || {
-            let Some(_locks) = InputLocks::of_scope(&*index.as_ptr(), 0)? else {
-                return Ok(false);
-            };
-            pg_try_copy(|| scope_pairs_refresh_needed(index, ledger, false, false))
-        })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) open_summary_plan(base: &sift_abi::HostRel, index: &sift_abi::HostRel, root: &SiftDerivedRecord,) -> (SiftScopeMetaC, *const CPlanSnapshot) => { let r = summary_ref(root); let mut meta: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed(); let mut plan: *const CPlanSnapshot = ptr::null(); { crate::scope::store::cow::api::sift_f2_scope_open_ref(index, &r, &mut meta, SIFT_SMETA_OPEN_LAZY_TOPK); crate::pg_result(base.as_ptr(), || { sift_pg_w4_plan_cache_get(base.as_ptr().cast::<sift_abi::HostRel>().as_ref(), &mut plan) }); } (meta, plan) };
+    pub(crate) sift_scope_am_pairs_changed_nowait(index: &sift_abi::HostRel, ledger: &SiftDerivedLedger) -> bool => { crate::pg_result_val(Some(index), || { let Some(_locks) = InputLocks::of_scope(&*index.as_ptr(), 0)? else { return Ok(false); }; pg_try_copy(|| scope_pairs_refresh_needed(index, ledger, false, false)) }) };
 }
 pub extern "C" fn sift_rs_scope_hash_options(
     index: Option<&sift_abi::HostRel>,

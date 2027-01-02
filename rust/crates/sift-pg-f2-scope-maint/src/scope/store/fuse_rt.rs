@@ -46,13 +46,9 @@ fn sift_pg_mem_pool_cap_div(budget: u64, div: i32) -> u64 {
     let share = budget / (div.max(1) as u64);
     share.min(((super::MAX_ALLOC_SIZE / 2) - 1) as u64).max(sift_abi::pg::BLCKSZ as u64)
 }
-#[inline]
-fn fuse_scopes_ptr(h: &CFuseHdr) -> *mut CFuseScope {
-    unsafe { ptr::from_ref(h).add(1).cast::<CFuseScope>().cast_mut() }
-}
-#[inline]
-fn fuse_lens_ptr(h: &CFuseHdr) -> *const u64 {
-    unsafe { ptr::from_ref(h).byte_add(h.lens_off).cast::<u64>() }
+crate::scope::store::pg::pg_safe_fns! {
+    fuse_scopes_ptr(h: &CFuseHdr) -> *mut CFuseScope => { ptr::from_ref(h).add(1).cast::<CFuseScope>().cast_mut() };
+    fuse_lens_ptr(h: &CFuseHdr) -> *const u64 => { ptr::from_ref(h).byte_add(h.lens_off).cast::<u64>() };
 }
 /// The file where participant `who` leaves the summary of scope `ord`.
 pub(super) fn scope_file_name(ord: i32, who: i32) -> std::ffi::CString {
@@ -106,30 +102,9 @@ pub(crate) unsafe fn open_sources(
     }
     Ok(())
 }
-pub(crate) fn close_sources(srcs: &mut CFuseParSrcs) {
-    unsafe {
-        for i in 0..srcs.nsrc.max(0) as usize {
-            let source = &mut *srcs.src.add(i);
-            sift_host_free(core::mem::replace(&mut source.part_gidx_map, ptr::null()).cast_mut());
-            if core::mem::take(&mut *srcs.meta_open.add(i)) {
-                let _ = sift_rs_f2a_scope_meta_close(&mut *srcs.metas.add(i));
-            }
-            (*srcs.readers.add(i)).close();
-        }
-        srcs.nsrc = 0;
-    }
-}
-fn fuse_finish_cx(
-    srcs: &mut CFuseParSrcs,
-    prev: sift_pg_base::pg::PgMcxtGuard,
-    scx: &HostMemCtx,
-    release_os: bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        close_sources(srcs);
-        drop(prev);
-        if release_os { sift_pg_mem_delete_release(scx.as_ptr()) } else { host_mcxt_delete(scx.as_ptr()) }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) close_sources(srcs: &mut CFuseParSrcs) => { for i in 0..srcs.nsrc.max(0) as usize { let source = &mut *srcs.src.add(i); sift_host_free(core::mem::replace(&mut source.part_gidx_map, ptr::null()).cast_mut()); if core::mem::take(&mut *srcs.meta_open.add(i)) { let _ = sift_rs_f2a_scope_meta_close(&mut *srcs.metas.add(i)); } (*srcs.readers.add(i)).close(); } srcs.nsrc = 0; };
+    fuse_finish_cx(srcs: &mut CFuseParSrcs, prev: sift_pg_base::pg::PgMcxtGuard, scx: &HostMemCtx, release_os: bool,) -> Result<(), sift_host::SiftError> => { close_sources(srcs); drop(prev); if release_os { sift_pg_mem_delete_release(scx.as_ptr()) } else { host_mcxt_delete(scx.as_ptr()) } };
 }
 unsafe fn fuse_run_scopes(
     h_ptr: *mut CFuseHdr,
@@ -445,20 +420,6 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_worker_run(
         status
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_fuse_par_cleanup_run(
-    shm: Option<&mut CFuseHdr>,
-    dsa: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let Some(shm) = shm else {
-            return Ok(());
-        };
-        let h = &mut *shm;
-        if h.merge_parts_dp != INVALID_DSA_POINTER {
-            sift_pg_dsa_free_ptr(dsa.cast(), h.merge_parts_dp)?;
-            h.merge_parts_dp = INVALID_DSA_POINTER;
-            h.merge_nparts = 0;
-        }
-        Ok(())
-    }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_f2b_hook_fuse_par_cleanup_run(shm: Option<&mut CFuseHdr>, dsa: *mut c_void,) -> Result<(), sift_host::SiftError> => { let Some(shm) = shm else { return Ok(()); }; let h = &mut *shm; if h.merge_parts_dp != INVALID_DSA_POINTER { sift_pg_dsa_free_ptr(dsa.cast(), h.merge_parts_dp)?; h.merge_parts_dp = INVALID_DSA_POINTER; h.merge_nparts = 0; } Ok(()) };
 }

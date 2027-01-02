@@ -107,21 +107,8 @@ pub(crate) fn open_part_then<T>(
     let mut part = sift_pg_part_open(rel, blk, gen_id)?;
     opener(SummaryPart::Opened(unsafe { part.as_mut() }))
 }
-pub(crate) fn open_summary_ref(
-    rel: &HostRel,
-    sref: &CSiftManifestScopeRef,
-    m: &mut SiftScopeMetaC,
-    flags: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let ok = open_part_then(rel, sref.header_blk, sref.meta_gen, |part| open_summary_part(rel, part, m, flags))?;
-        if !ok {
-            let msg = format!("The summary of scope {} is damaged.", sref.scope_ord);
-            let cmsg = CString::new(msg).unwrap_or_default();
-            return sift_pg_corrupt(rel.as_ptr(), cmsg.as_ptr());
-        }
-        Ok(())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) open_summary_ref(rel: &HostRel, sref: &CSiftManifestScopeRef, m: &mut SiftScopeMetaC, flags: u32,) -> Result<(), sift_host::SiftError> => { let ok = open_part_then(rel, sref.header_blk, sref.meta_gen, |part| open_summary_part(rel, part, m, flags))?; if !ok { let msg = format!("The summary of scope {} is damaged.", sref.scope_ord); let cmsg = CString::new(msg).unwrap_or_default(); return sift_pg_corrupt(rel.as_ptr(), cmsg.as_ptr()); } Ok(()) };
 }
 pub(crate) fn open_tree(
     rel: &HostRel,

@@ -293,20 +293,8 @@ pub(super) fn route_meta_acquire(
         })
     }
 }
-pub(super) fn route_meta_release(slot: Option<&mut RouteMetaSlot>, pin: Option<&mut SiftCachePin>) {
-    let Some(slot) = slot else {
-        return;
-    };
-    if slot.slot.pins <= 1 {
-        route_bind(slot, None);
-    }
-    unsafe {
-        if let Some(pin) = pin {
-            sift_pin_cache_unpin(pin);
-        } else {
-            route_slot_release(&raw mut slot.slot);
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) route_meta_release(slot: Option<&mut RouteMetaSlot>, pin: Option<&mut SiftCachePin>) => { let Some(slot) = slot else { return; }; if slot.slot.pins <= 1 { route_bind(slot, None); } { if let Some(pin) = pin { sift_pin_cache_unpin(pin); } else { route_slot_release(&raw mut slot.slot); } } };
 }
 fn member_head(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranHeadC, sift_host::SiftError> {
     {
@@ -331,25 +319,8 @@ const fn zones_only(
 }
 pub(super) static MEMBER_ZONES: SourceOps = zones_only(member_head);
 static TIMED_ZONES: SourceOps = zones_only(timed_head);
-pub(crate) fn sift_f2s_read_mask(
-    p: &CScopeParts,
-    m: &SiftScopeMetaC,
-    keys: &[i64],
-    changed: &[i64],
-    span: &CSiftScopeSpan,
-    mask: &mut SiftScopeReadMaskC,
-) {
-    unsafe {
-        let src = SiftScopeGranSourceC::new(p, if span.all { &MEMBER_ZONES } else { &TIMED_ZONES });
-        sift_scope_rmask_build(
-            m,
-            keys,
-            (!changed.is_empty()).then_some((changed, &src)),
-            core::ptr::from_ref(span).cast(),
-            mask,
-        );
-        sift_pg_w5b_xs_mask((*mask).kept);
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_read_mask(p: &CScopeParts, m: &SiftScopeMetaC, keys: &[i64], changed: &[i64], span: &CSiftScopeSpan, mask: &mut SiftScopeReadMaskC,) => { let src = SiftScopeGranSourceC::new(p, if span.all { &MEMBER_ZONES } else { &TIMED_ZONES }); sift_scope_rmask_build( m, keys, (!changed.is_empty()).then_some((changed, &src)), core::ptr::from_ref(span).cast(), mask, ); sift_pg_w5b_xs_mask((*mask).kept); };
 }
 pub(super) fn named_parts_open<'r>(
     rel: &'r HostRel,

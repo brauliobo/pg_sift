@@ -62,19 +62,8 @@ const _: () = {
     assert!(offset_of!(CScopeBuildSpec, append_dict) == 2496);
 };
 pub(crate) use sift_pg_cdict_intern as sift_pg_w4_cdict_intern;
-pub(crate) fn doc_present_leaf(store: &CF2Store, leaf: i32) -> i32 {
-    unsafe {
-        let cols = (*store.schema).cols;
-        let attno = (*cols.add(leaf as usize)).attno;
-        let mut i = *store.att_first.add(attno as usize);
-        while i >= 0 && i < store.ncols && (*cols.add(i as usize)).attno == attno {
-            if (*cols.add(i as usize).cast::<SiftColDef>()).is_present() {
-                return i;
-            }
-            i += 1;
-        }
-        -1
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) doc_present_leaf(store: &CF2Store, leaf: i32) -> i32 => { let cols = (*store.schema).cols; let attno = (*cols.add(leaf as usize)).attno; let mut i = *store.att_first.add(attno as usize); while i >= 0 && i < store.ncols && (*cols.add(i as usize)).attno == attno { if (*cols.add(i as usize).cast::<SiftColDef>()).is_present() { return i; } i += 1; } -1 };
 }
 fn resident_sample() -> SiftError {
     SiftError::invariant("dimension samples need a scan of the input")
@@ -265,23 +254,8 @@ impl DimStrRows<Strings> for DimReader<'_> {
         }
     }
 }
-pub(crate) fn sift_f2s_dim_leaf_exact_all(p: &CScopeParts, leaf: i32) -> bool {
-    let mut res = true;
-    unsafe {
-        crate::pg_try_fn(p.relation().as_ptr(), || {
-            for i in 0..p.n.get().max(0) as usize {
-                let s = &p.slots()[i];
-                let phys = s.column(p, leaf)?.direct_leaf();
-                let ex = s.leaf_exact(p, phys)?;
-                if phys < 0 || !ex {
-                    res = false;
-                    return Ok(());
-                }
-            }
-            Ok(())
-        });
-    }
-    res
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_dim_leaf_exact_all(p: &CScopeParts, leaf: i32) -> bool => { let mut res = true; { crate::pg_try_fn(p.relation().as_ptr(), || { for i in 0..p.n.get().max(0) as usize { let s = &p.slots()[i]; let phys = s.column(p, leaf)?.direct_leaf(); let ex = s.leaf_exact(p, phys)?; if phys < 0 || !ex { res = false; return Ok(()); } } Ok(()) }); } res };
 }
 pub(crate) fn sift_f2s_dim_key_exists_selective(p: &CScopeParts, leaf: i32) -> bool {
     unsafe {
@@ -365,13 +339,8 @@ unsafe fn dim_col_meta_one(
         }
     }
 }
-pub(crate) fn sift_f2s_dim_zones(store: &CF2Store, cfg: &CScopeCfgFull, leaf: i32) -> bool {
-    unsafe {
-        let c = cfg;
-        let m = dim_col_meta_one(store, c, ptr::null(), leaf);
-        let in_exp = c.explicit_dims && sift_pg_list_has_int(c.dims.cast(), leaf);
-        sift_rs_f2b_dim_zones(&m, leaf, c.member_leaf, c.time_leaf, c.explicit_dims, in_exp)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_dim_zones(store: &CF2Store, cfg: &CScopeCfgFull, leaf: i32) -> bool => { let c = cfg; let m = dim_col_meta_one(store, c, ptr::null(), leaf); let in_exp = c.explicit_dims && sift_pg_list_has_int(c.dims.cast(), leaf); sift_rs_f2b_dim_zones(&m, leaf, c.member_leaf, c.time_leaf, c.explicit_dims, in_exp) };
 }
 pub(crate) fn reset_dims(cfg: &mut CScopeCfgFull, spec: &mut CScopeBuildSpec, plan: &mut CScopeDimPlan) {
     *plan = CScopeDimPlan::default();

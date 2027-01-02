@@ -37,8 +37,8 @@ pub(crate) use crate::host::sift_mem_sort_kb as sift_pg_mem_sort_kb;
 pub(crate) fn sift_pg_maint_can_write_since(cost: u64, count_write: bool, started: u64) -> bool {
     sift_maint_step_can_write_since(sift_f2_step_budget(), cost, count_write, started)
 }
-pub(crate) fn relation_identity(rel: &HostRel) -> (CRelFileLocator, u32) {
-    (rel.locator(), unsafe { sift_f2_rel_hash(rel.as_ptr()) })
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) relation_identity(rel: &HostRel) -> (CRelFileLocator, u32) => (rel.locator(), { sift_f2_rel_hash(rel.as_ptr()) });
 }
 use crate::f2::scope::common::sift_f2_rel_hash;
 use crate::host::sift_maint_step_can_write_since;
@@ -146,22 +146,9 @@ pub(crate) fn sift_f2b_hook_ctree_route_opt_info(
     *opt_blob_off_out = cr.opt_dir.blob_off;
     *opt_blob_len_out = cr.opt_dir.blob_len;
 }
-pub(crate) unsafe fn create_temp_mcxt(name: *const c_char) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
-    let cur = sift_host_current_mcxt();
-    let mut cx = ptr::null_mut();
-    crate::call_host_ptr(|err| unsafe {
-        sift_pg_mcxt_create(sift_pg_base::pg::context(cur), name, false, &mut cx, err)
-    })?;
-    Ok(cx)
-}
-pub(crate) unsafe fn enter_temp_mcxt(
-    name: *const c_char,
-) -> Result<(*mut c_void, sift_pg_base::pg::PgMcxtGuard), sift_host::SiftError> {
-    unsafe {
-        let cx = create_temp_mcxt(name)?;
-        let old = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        Ok((cx.cast(), old))
-    }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) create_temp_mcxt(name: *const c_char) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> => { let cur = sift_host_current_mcxt(); let mut cx = ptr::null_mut(); crate::call_host_ptr(|err| { sift_pg_mcxt_create(sift_pg_base::pg::context(cur), name, false, &mut cx, err) })?; Ok(cx) };
+    pub(crate) enter_temp_mcxt(name: *const c_char,) -> Result<(*mut c_void, sift_pg_base::pg::PgMcxtGuard), sift_host::SiftError> => { let cx = create_temp_mcxt(name)?; let old = sift_pg_base::pg::PgMcxtGuard::switch(cx); Ok((cx.cast(), old)) };
 }
 pub(crate) use super::pg_spill_rt::{
     sift_f2b_hook_log_dirty_chunks, sift_f2b_hook_log_pair_sort, sift_f2b_hook_log_pub_live,

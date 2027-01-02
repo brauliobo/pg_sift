@@ -326,13 +326,6 @@ pub(crate) unsafe fn sift_f2s_par_bg_workers(storage: *const c_void, heap: &sift
     }
     workers.max(0)
 }
-pub(crate) unsafe fn sift_f2s_par_defer_ok(storage: *const c_void, heap: &sift_abi::HostRel, nmap_meas: i32) -> bool {
-    unsafe {
-        let mut env = CParBgPolicyEnv::default();
-        sift_f2b_hook_par_bg_env(storage.as_ref(), heap, &mut env);
-        if env.standalone {
-            return sift_f2s_par_bg_workers(storage, heap) > 0;
-        }
-        nmap_meas == 0 && sift_f2b_hook_par_maint_ok(storage, heap.as_ptr())
-    }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_f2s_par_defer_ok(storage: *const c_void, heap: &sift_abi::HostRel, nmap_meas: i32) -> bool => { let mut env = CParBgPolicyEnv::default(); sift_f2b_hook_par_bg_env(storage.as_ref(), heap, &mut env); if env.standalone { return sift_f2s_par_bg_workers(storage, heap) > 0; } nmap_meas == 0 && sift_f2b_hook_par_maint_ok(storage, heap.as_ptr()) };
 }

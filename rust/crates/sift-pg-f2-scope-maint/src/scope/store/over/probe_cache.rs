@@ -150,21 +150,8 @@ fn gone_need_covers(have: &CSiftScopeNeedMask, want: &CSiftScopeNeedMask) -> boo
 fn gone_need_eq(a: &CSiftScopeNeedMask, b: &CSiftScopeNeedMask) -> bool {
     a.meas_mask == b.meas_mask && a.dim_mask == b.dim_mask && a.map_mask == b.map_mask && a.rollup_mask == b.rollup_mask
 }
-fn gone_slot_matches(c: &GoneCacheSlot, pk: &CGonePartsKey, exact_need: bool) -> bool {
-    if !c.slot.in_use
-        || c.slot.stale
-        || c.locator != pk.locator
-        || c.summary != pk.summary
-        || c.version != pk.version
-        || c.gen_id != pk.gen_id
-        || c.ord != pk.ord
-        || c.leaf != pk.leaf
-        || c.path_meas != pk.path_meas
-    {
-        return false;
-    }
-    let need_ok = if exact_need { gone_need_eq(&c.need, &pk.need) } else { gone_need_covers(&c.need, &pk.need) };
-    need_ok && unsafe { sift_snap_vis_equal(&raw const c.vis, pk.snap) }
+crate::scope::store::pg::pg_safe_fns! {
+    gone_slot_matches(c: &GoneCacheSlot, pk: &CGonePartsKey, exact_need: bool) -> bool => { if !c.slot.in_use || c.slot.stale || c.locator != pk.locator || c.summary != pk.summary || c.version != pk.version || c.gen_id != pk.gen_id || c.ord != pk.ord || c.leaf != pk.leaf || c.path_meas != pk.path_meas { return false; } let need_ok = if exact_need { gone_need_eq(&c.need, &pk.need) } else { gone_need_covers(&c.need, &pk.need) }; need_ok && { sift_snap_vis_equal(&raw const c.vis, pk.snap) } };
 }
 pub(crate) fn sift_rs_f2b_gone_cache_put(
     p: &crate::scope::store::structs::CScopeParts,

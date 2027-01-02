@@ -56,16 +56,8 @@ pub struct CSiftSlabCacheEntry {
     pub ring: [*mut i64; SIFT_SCOPE_TOPK_EXTRA],
     pub ring_null: [*mut u8; SIFT_SCOPE_TOPK_EXTRA],
 }
-fn host_repalloc<T>(slot: &mut *mut T, bytes: usize) -> Result<(), SiftError> {
-    unsafe {
-        let mut eb = SiftErrBuf::uninit_header();
-        let next = sift_host_realloc((*slot).cast(), ptr::null_mut(), bytes.max(1), eb.as_mut_ptr());
-        if next.is_null() {
-            return Err(err_from_buf(SiftStatus::ErrOom, &eb));
-        }
-        *slot = next.cast::<T>();
-        Ok(())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    host_repalloc<T>(slot: &mut *mut T, bytes: usize) -> Result<(), SiftError> => { let mut eb = SiftErrBuf::uninit_header(); let next = sift_host_realloc((*slot).cast(), ptr::null_mut(), bytes.max(1), eb.as_mut_ptr()); if next.is_null() { return Err(err_from_buf(SiftStatus::ErrOom, &eb)); } *slot = next.cast::<T>(); Ok(()) };
 }
 fn regrow_col<T>(slot: &mut *mut T, cap: usize) -> Result<(), SiftError> {
     let bytes = cap

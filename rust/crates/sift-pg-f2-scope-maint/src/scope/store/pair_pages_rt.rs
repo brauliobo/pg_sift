@@ -160,16 +160,8 @@ impl<B: PairBlock> PCol<B> {
         self.tag.fill(u64::MAX);
     }
 }
-fn alloc_ppages_in_cx(name: &'static core::ffi::CStr) -> Result<(*mut c_void, *mut PPages), sift_host::SiftError> {
-    unsafe {
-        let cx = super::common::mcxt_create_child(name, false)?;
-        let mut eb = SiftErrBuf::default();
-        let p_raw = sift_host_alloc(cx, ptr::null_mut(), size_of::<PPages>(), 0, true, &mut eb);
-        if p_raw.is_null() {
-            return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
-        }
-        Ok((cx.cast(), p_raw.cast()))
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    alloc_ppages_in_cx(name: &'static core::ffi::CStr) -> Result<(*mut c_void, *mut PPages), sift_host::SiftError> => { let cx = super::common::mcxt_create_child(name, false)?; let mut eb = SiftErrBuf::default(); let p_raw = sift_host_alloc(cx, ptr::null_mut(), size_of::<PPages>(), 0, true, &mut eb); if p_raw.is_null() { return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb)); } Ok((cx.cast(), p_raw.cast())) };
 }
 impl PPages {
     fn key(&mut self, pos: u64) -> Result<i64, SiftError> {

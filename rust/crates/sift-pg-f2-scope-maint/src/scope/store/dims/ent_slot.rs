@@ -7,24 +7,8 @@ use sift_f2_scope_store::ent_slot_alg::{
     LeafShapeAcc, TailRow, ZoneStep, mark_dead_flags, select_tail_ring_topk, u16_in_sorted,
 };
 use sift_f2_scope_store::over_exec::scale_time;
-pub(crate) fn decode_flags(
-    offsets: &[u32],
-    cells: &[CSiftStrCell],
-    flags: &[Option<&[u8]>],
-    sel: Option<&[u16]>,
-    dst: &mut [i64],
-) {
-    for (i, d) in dst.iter_mut().enumerate() {
-        let row = sel.map_or(i, |a| usize::from(a[i]));
-        let mut bits = 0;
-        for cell in &cells[offsets[row] as usize..offsets[row + 1] as usize] {
-            if !cell.isnull {
-                let bytes = unsafe { opt_slice(cell.p.cast(), cell.len as usize) };
-                bits |= match_flag_bits(bytes, flags);
-            }
-        }
-        *d = i64::from(bits);
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) decode_flags(offsets: &[u32], cells: &[CSiftStrCell], flags: &[Option<&[u8]>], sel: Option<&[u16]>, dst: &mut [i64],) => { for (i, d) in dst.iter_mut().enumerate() { let row = sel.map_or(i, |a| usize::from(a[i])); let mut bits = 0; for cell in &cells[offsets[row] as usize..offsets[row + 1] as usize] { if !cell.isnull { let bytes = { opt_slice(cell.p.cast(), cell.len as usize) }; bits |= match_flag_bits(bytes, flags); } } *d = i64::from(bits); } };
 }
 pub(crate) fn sift_rs_f2b_dim_slab_dict_exact(tags: &[u8]) -> bool {
     slab_dict_tags_exact(tags)

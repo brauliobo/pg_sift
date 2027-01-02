@@ -8,15 +8,9 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::handles::{SiftF2ScopeCfg, SiftScopeOptions};
 
-pub(crate) fn sift_f2s_cfg(rel: &HostRel, store: &CF2Store, ord: i32, sc: &mut CScopeCfgFull) {
-    unsafe { crate::pg_try_fn(rel.as_ptr(), || sift_rs_f2b_cfg(rel, store, ord, sc)) };
-}
-fn validate_opt(which: i32, value: Option<&c_char>) {
-    unsafe {
-        crate::pg_try_fn(ptr::null_mut(), || {
-            sift_rs_f2b_cfg_validate_opt(which, value.map(|v| core::ffi::CStr::from_ptr(v)))
-        });
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_cfg(rel: &HostRel, store: &CF2Store, ord: i32, sc: &mut CScopeCfgFull) => { { crate::pg_try_fn(rel.as_ptr(), || sift_rs_f2b_cfg(rel, store, ord, sc)) }; };
+    validate_opt(which: i32, value: Option<&c_char>) => { crate::pg_try_fn(ptr::null_mut(), || { sift_rs_f2b_cfg_validate_opt(which, value.map(|v| core::ffi::CStr::from_ptr(v))) }); };
 }
 pub extern "C" fn sift_scope_validate_dims(value: Option<&c_char>) {
     validate_opt(0, value);

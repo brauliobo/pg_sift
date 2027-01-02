@@ -565,19 +565,8 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
         sift_pg_build_set_list_cube(b, start(keys), keys.len() as u64, start(members), members.len() as u64)
     }
 }
-pub fn list_cube_clean(sc: &ScopeHandle) -> bool {
-    unsafe {
-        let p_ptr = sc.source.parts();
-        if sc.meta.list_cube.len() == 0 || sc.nchanged > 0 || p_ptr.is_null() {
-            return false;
-        }
-        let p = &*p_ptr.cast::<CScopeParts>();
-        p.added.get().is_null()
-            && !p.any_dirty
-            && !p.has_replacements.get()
-            && p.key_edits.is_empty()
-            && !(p.meta_dual_excl && !p.meta_excl_covered)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub list_cube_clean(sc: &ScopeHandle) -> bool => { let p_ptr = sc.source.parts(); if sc.meta.list_cube.len() == 0 || sc.nchanged > 0 || p_ptr.is_null() { return false; } let p = &*p_ptr.cast::<CScopeParts>(); p.added.get().is_null() && !p.any_dirty && !p.has_replacements.get() && p.key_edits.is_empty() && !(p.meta_dual_excl && !p.meta_excl_covered) };
 }
 pub fn open_list_cube(
     meta: &SiftScopeMetaC,

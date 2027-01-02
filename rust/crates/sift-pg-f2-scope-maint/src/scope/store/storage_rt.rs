@@ -75,23 +75,8 @@ pub fn write_sections(
     }
 }
 pub(crate) use crate::scope::store::types::sift_pg_manifest_read_scopes as sift_f2b_hook_read_manifest_scopes;
-fn refs_extents(
-    rel: &HostRel,
-    refs: &[CSiftManifestScopeRef],
-    keep: Option<&[CSiftManifestScopeRef]>,
-) -> Result<Vec<CSiftExtent>, sift_host::SiftError> {
-    unsafe {
-        let mut out = Vec::new();
-        for (i, r) in refs.iter().enumerate() {
-            if (r.flags & SIFT_SCOPEREF_HELD) == 0 {
-                continue;
-            }
-            let rp = sift_pg_part_open(rel, r.header_blk, r.meta_gen)?;
-            let kp = keep.map(|ks| sift_pg_part_open(rel, ks[i].header_blk, ks[i].meta_gen)).transpose()?;
-            out.extend(sift_rs_f2b_scope_part_blocks(rel, rp.as_ref(), kp.map(|p| p.as_ref()), keep.is_none())?);
-        }
-        Ok(out)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    refs_extents(rel: &HostRel, refs: &[CSiftManifestScopeRef], keep: Option<&[CSiftManifestScopeRef]>,) -> Result<Vec<CSiftExtent>, sift_host::SiftError> => { let mut out = Vec::new(); for (i, r) in refs.iter().enumerate() { if (r.flags & SIFT_SCOPEREF_HELD) == 0 { continue; } let rp = sift_pg_part_open(rel, r.header_blk, r.meta_gen)?; let kp = keep.map(|ks| sift_pg_part_open(rel, ks[i].header_blk, ks[i].meta_gen)).transpose()?; out.extend(sift_rs_f2b_scope_part_blocks(rel, rp.as_ref(), kp.map(|p| p.as_ref()), keep.is_none())?); } Ok(out) };
 }
 fn release_made_inner(rel: &HostRel, refs: &mut [CSiftManifestScopeRef]) -> Result<(), sift_host::SiftError> {
     {

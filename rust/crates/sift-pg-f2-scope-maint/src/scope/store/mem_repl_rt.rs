@@ -20,17 +20,8 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::col_delta::srv_scan::part_deltas;
 use sift_pg_f2_storage::storage::col_delta::view::{GranuleDeltas, PartDeltas};
-#[inline]
-pub(crate) unsafe fn sift_mem_init(
-    t: *mut c_void,
-    name: *const c_char,
-    cx: *mut HostMemCtx,
-    own: bool,
-    cls: i32,
-    np: i32,
-    no: i32,
-) {
-    unsafe { crate::host::sift_mem_init(t.cast(), name, cx, own, cls, np, no) }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_mem_init(t: *mut c_void, name: *const c_char, cx: *mut HostMemCtx, own: bool, cls: i32, np: i32, no: i32,) -> () => { crate::host::sift_mem_init(t.cast(), name, cx, own, cls, np, no) };
 }
 pub(crate) fn sift_f2b_hook_mem_leaf(d: &CColDef) -> bool {
     let m = col_meta(d, false, false);
@@ -38,36 +29,9 @@ pub(crate) fn sift_f2b_hook_mem_leaf(d: &CColDef) -> bool {
 }
 pub(crate) use crate::scope::store::pg::sift_pg_keystore_close as sift_f2b_hook_mem_release_close;
 pub(crate) use crate::scope::store::pg::sift_pg_keystore_open_refresh as sift_f2b_hook_mem_hold_open;
-pub(crate) fn sift_f2b_hook_mem_bytes_run(
-    m_ptr: &mut CSiftF2Mem,
-    code: i64,
-    len: &mut u32,
-    ptr_out: &mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
-    let m = &*m_ptr;
-    unsafe {
-        sift_pg_mem_bytes_raw(
-            m.map.as_mut(),
-            m.store.cast::<sift_abi::handles::SiftF2Store>().as_mut(),
-            code,
-            len,
-            ptr_out,
-        )
-    }
-}
-pub(crate) fn sift_f2b_hook_mem_code_lookup(m: &CSiftF2Mem, bytes: &[u8]) -> Result<(bool, i64), sift_host::SiftError> {
-    let mut code = 0;
-    let mut found = false;
-    unsafe {
-        sift_pg_mem_code_lookup_raw(
-            m.map.as_mut(),
-            m.store.cast::<sift_abi::handles::SiftF2Store>().as_mut(),
-            bytes,
-            &mut code,
-            &mut found,
-        )
-    }?;
-    Ok((found, code))
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_mem_bytes_run(m_ptr: &mut CSiftF2Mem, code: i64, len: &mut u32, ptr_out: &mut *const c_char,) -> Result<(), sift_host::SiftError> => { let m = &*m_ptr; { sift_pg_mem_bytes_raw( m.map.as_mut(), m.store.cast::<sift_abi::handles::SiftF2Store>().as_mut(), code, len, ptr_out, ) } };
+    pub(crate) sift_f2b_hook_mem_code_lookup(m: &CSiftF2Mem, bytes: &[u8]) -> Result<(bool, i64), sift_host::SiftError> => { let mut code = 0; let mut found = false; { sift_pg_mem_code_lookup_raw( m.map.as_mut(), m.store.cast::<sift_abi::handles::SiftF2Store>().as_mut(), bytes, &mut code, &mut found, ) }?; Ok((found, code)) };
 }
 pub(crate) use crate::scope::store::pg::sift_pg_keymap_bytes as sift_f2b_hook_keymap_bytes;
 pub(crate) use crate::scope::store::pg::sift_pg_keystore_word_codes as sift_f2b_hook_keystore_word_codes;

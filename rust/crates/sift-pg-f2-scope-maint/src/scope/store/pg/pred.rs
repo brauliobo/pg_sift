@@ -37,13 +37,8 @@ pub(crate) fn index_column(index: &HostRel, natts: i32, att: i16) -> Option<usiz
     };
     columns.iter().position(|&column| column == att)
 }
-pub(crate) fn sift_pg_list_has_str(list: Option<&sift_abi::PgList>, s: &CStr) -> bool {
-    unsafe {
-        let target = s.to_bytes();
-        let list_p = list.map_or(ptr::null(), |l| ptr::from_ref(l).cast());
-        { sift_pg_base::pg::ast::list_iter_ptr::<c_char>(list_p) }
-            .any(|nm| !nm.is_null() && { CStr::from_ptr(nm) }.to_bytes() == target)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_list_has_str(list: Option<&sift_abi::PgList>, s: &CStr) -> bool => { let target = s.to_bytes(); let list_p = list.map_or(ptr::null(), |l| ptr::from_ref(l).cast()); { sift_pg_base::pg::ast::list_iter_ptr::<c_char>(list_p) } .any(|nm| !nm.is_null() && { CStr::from_ptr(nm) }.to_bytes() == target) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     /// The columns that a clause reads, one entry for each place.

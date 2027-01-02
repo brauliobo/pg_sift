@@ -153,9 +153,8 @@ pub(crate) fn sift_pg_mem_budget_maint(div: i32, min_mb: i32) -> u64 {
     crate::host::sift_mem_budget_bytes(sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(), div, min_mb) as u64
 }
 pub(crate) use crate::host::sift_fsm_meta_move_set as sift_pg_fsm_meta_move_set;
-#[inline]
-pub(crate) unsafe fn sift_pg_horizon_vac_end(rel: *mut HostRel) {
-    unsafe { crate::host::sift_horizon_vacuum_read_end(rel) };
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_pg_horizon_vac_end(rel: *mut HostRel) -> () => { { crate::host::sift_horizon_vacuum_read_end(rel) }; };
 }
 #[inline]
 pub(crate) fn sift_pg_uncommitted_abort_quiet(guard: &mut sift_abi::HostBuildGuard) {
@@ -187,9 +186,8 @@ use crate::f2::scope::store::pg_leaf::sift_f2_step_budget;
 pub(crate) use crate::host::sift_maint_step_active;
 use crate::host::sift_maint_step_can_reserve_since;
 pub(crate) use crate::host::{sift_maint_step_lock_waiter, sift_maint_step_spent};
-#[inline]
-pub(crate) unsafe fn sift_source_begin(c: *mut c_void, e: *const CSiftPartitionEntry) {
-    unsafe { crate::host::sift_source_begin(&mut *c.cast(), &*e.cast()) }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_source_begin(c: *mut c_void, e: *const CSiftPartitionEntry) -> () => { crate::host::sift_source_begin(&mut *c.cast(), &*e.cast()) };
 }
 pub(crate) use crate::f2::cube::api::sift_scope_build_reports_granule;
 #[inline]
@@ -201,21 +199,8 @@ pub(crate) fn payload_pages(bytes: u64) -> u64 {
     let p = crate::scope::store::SIFT_PAGE_PAYLOAD as u64;
     if bytes == 0 { 0 } else { bytes.div_ceil(p) }
 }
-pub(crate) unsafe fn enter_temp_mcxt_vac(
-    rel: &HostRel,
-    name: *const c_char,
-) -> Result<(*mut sift_abi::HostMemCtx, sift_pg_base::pg::PgMcxtGuard), sift_host::SiftError> {
-    unsafe {
-        let (cx, old) = { crate::scope::store::pg_leaf::enter_temp_mcxt(name)? };
-        if let Err(e) = { sift_pg_horizon_vac_begin(rel.as_ptr()) } {
-            drop(old);
-            {
-                sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast())
-            };
-            return Err(e);
-        }
-        Ok((cx.cast(), old))
-    }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) enter_temp_mcxt_vac(rel: &HostRel, name: *const c_char,) -> Result<(*mut sift_abi::HostMemCtx, sift_pg_base::pg::PgMcxtGuard), sift_host::SiftError> => { let (cx, old) = { crate::scope::store::pg_leaf::enter_temp_mcxt(name)? }; if let Err(e) = { sift_pg_horizon_vac_begin(rel.as_ptr()) } { drop(old); { sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast()) }; return Err(e); } Ok((cx.cast(), old)) };
 }
 
 sift_pg_base::from_zeros!(CSourcePage);

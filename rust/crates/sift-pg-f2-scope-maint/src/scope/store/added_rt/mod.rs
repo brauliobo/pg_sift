@@ -63,16 +63,8 @@ fn merge_added_cube(
     }
 }
 /* ---- 3. delta_serve & delta_range (100% pure Rust calling f2a_cube_ffi!) ---- */
-pub(crate) fn changed_members(sc: &ScopeHandle, key: i64) -> &[i64] {
-    let p = sc.parts();
-    unsafe {
-        let edits = &p.key_edits;
-        if edits.is_empty() {
-            return sc.changed();
-        }
-        let Ok(i) = edits.binary_search_by_key(&key, |e| e.key) else { return &[] };
-        sift_pg_base::guard::opt_slice(edits[i].members, edits[i].nmembers as usize)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) changed_members(sc: &ScopeHandle, key: i64) -> &[i64] => { let p = sc.parts(); { let edits = &p.key_edits; if edits.is_empty() { return sc.changed(); } let Ok(i) = edits.binary_search_by_key(&key, |e| e.key) else { return &[] }; sift_pg_base::guard::opt_slice(edits[i].members, edits[i].nmembers as usize) } };
 }
 pub(crate) fn sift_f2b_hook_delta_key_cube_unchanged(
     sc: &ScopeHandle,
@@ -229,26 +221,8 @@ pub(crate) fn sift_f2b_hook_delta_slice_cube(
         Ok(())
     }
 }
-pub(crate) fn sift_f2b_hook_delta_months_live(
-    sc: &ScopeHandle,
-    key: i64,
-    nch: &mut u32,
-    ms: &mut *mut i32,
-    nm: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *nch = sc.nchanged;
-        *ms = ptr::null_mut();
-        *nm = 0;
-        if sc.nchanged != 0 {
-            return Ok(());
-        }
-        let root = match sift_rs_f2a_scope_l2_find_ord(&sc.meta, key)? {
-            Some((_, root)) => root,
-            None => SiftScopeL2RootC { scope_key: key, ..Default::default() },
-        };
-        sift_rs_f2a_scope_months_live(&sc.meta, &root, sc.entity(), ms, nm)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_delta_months_live(sc: &ScopeHandle, key: i64, nch: &mut u32, ms: &mut *mut i32, nm: &mut u32,) -> Result<(), sift_host::SiftError> => { *nch = sc.nchanged; *ms = ptr::null_mut(); *nm = 0; if sc.nchanged != 0 { return Ok(()); } let root = match sift_rs_f2a_scope_l2_find_ord(&sc.meta, key)? { Some((_, root)) => root, None => SiftScopeL2RootC { scope_key: key, ..Default::default() }, }; sift_rs_f2a_scope_months_live(&sc.meta, &root, sc.entity(), ms, nm) };
 }
 pub(crate) fn sift_f2b_hook_delta_range_meta_info(
     sc: &ScopeHandle,
@@ -455,38 +429,8 @@ pub(crate) fn sift_f2b_hook_delta_em_scope_key(
         )
     }
 }
-pub(crate) fn sift_f2b_hook_delta_em_day_presence(
-    sc: &ScopeHandle,
-    eid: i64,
-    d0: i32,
-    d1: i32,
-    ue: bool,
-    mm: CSiftMeasMask,
-    ar: &mut bool,
-    pr: &mut CSiftMeasMask,
-    sk: &mut CSiftMeasMask,
-    un: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mm_c = SiftMeasMaskC { w: mm.w };
-        let mut found = false;
-        sift_rs_f2a_scope_entity_month_day_presence(
-            (&raw const sc.meta).cast(),
-            eid,
-            d0,
-            d1,
-            true,
-            ue,
-            mm_c,
-            ptr::null(),
-            0,
-            ar,
-            core::ptr::from_mut(pr).cast::<SiftMeasMaskC>(),
-            core::ptr::from_mut(sk).cast::<SiftMeasMaskC>(),
-            un,
-            &mut found,
-        )
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_delta_em_day_presence(sc: &ScopeHandle, eid: i64, d0: i32, d1: i32, ue: bool, mm: CSiftMeasMask, ar: &mut bool, pr: &mut CSiftMeasMask, sk: &mut CSiftMeasMask, un: &mut bool,) -> Result<(), sift_host::SiftError> => { let mm_c = SiftMeasMaskC { w: mm.w }; let mut found = false; sift_rs_f2a_scope_entity_month_day_presence( (&raw const sc.meta).cast(), eid, d0, d1, true, ue, mm_c, ptr::null(), 0, ar, core::ptr::from_mut(pr).cast::<SiftMeasMaskC>(), core::ptr::from_mut(sk).cast::<SiftMeasMaskC>(), un, &mut found, ) };
 }
 /* ---- 4. added_rows pure-Rust hooks ---- */
 pub(crate) fn sift_f2b_hook_added_keyset_member_pm(

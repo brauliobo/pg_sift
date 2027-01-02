@@ -159,24 +159,8 @@ fn scopes_tier(
         Ok(due)
     }
 }
-pub(crate) fn part_shape(
-    rel: Option<&HostRel>,
-    d: &CSiftPartDesc,
-    part_id: u32,
-) -> Result<(u32, u64), sift_host::SiftError> {
-    if d.ngranules != 0 || d.nrows == 0 {
-        return Ok((d.ngranules, d.nrows));
-    }
-    unsafe {
-        let (sc, old) = enter_temp_mcxt(c"sift scope part shape".as_ptr())?;
-        let shape = sift_pg_part_open_desc(rel, d, part_id).map(|p| {
-            let h = p.as_ref().hdr();
-            (h.ngranules, h.nrows)
-        });
-        drop(old);
-        sift_pg_base::pg::mcxt::pg_mcxt_delete(sc.cast());
-        shape
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) part_shape(rel: Option<&HostRel>, d: &CSiftPartDesc, part_id: u32,) -> Result<(u32, u64), sift_host::SiftError> => { if d.ngranules != 0 || d.nrows == 0 { return Ok((d.ngranules, d.nrows)); } { let (sc, old) = enter_temp_mcxt(c"sift scope part shape".as_ptr())?; let shape = sift_pg_part_open_desc(rel, d, part_id).map(|p| { let h = p.as_ref().hdr(); (h.ngranules, h.nrows) }); drop(old); sift_pg_base::pg::mcxt::pg_mcxt_delete(sc.cast()); shape } };
 }
 pub(crate) unsafe fn diff_parts(
     rel: *mut HostRel,

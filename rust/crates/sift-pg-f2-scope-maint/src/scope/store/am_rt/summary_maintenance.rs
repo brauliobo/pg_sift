@@ -19,36 +19,9 @@ pub(super) fn note_scope_full_build(kind: &core::ffi::CStr, rebuilt_parts: u64, 
         with_refreshes(|r| r.full += 1);
     }
 }
-pub(super) fn track_scope_record(
-    index: &sift_abi::HostRel,
-    build: &mut SiftDerivedBuild<'_>,
-    rec: &mut SiftDerivedRecord,
-) {
-    if rec.part.part_gen != rec.link.derived_gen {
-        build.publication_admitted = true;
-        rec.link.derived_gen = rec.part.part_gen;
-        unsafe {
-            crate::pg_result(index.as_ptr(), || build.guard.track_part(&rec.part, 0));
-            mark_published(index);
-        }
-    }
-}
-pub(super) fn link_covered_rows(
-    index: &sift_abi::HostRel,
-    base: &sift_abi::HostRel,
-    root: &SiftDerivedRecord,
-    build: &mut SiftDerivedBuild<'_>,
-) {
-    if build.ledger.links_base_rows {
-        return;
-    }
-    let (mut meta, plan) = { super::open_summary_plan(base, index, root) };
-    unsafe {
-        build.ledger.header.total_linked_rows = sift_f2s_named_rows(base, &*plan, &meta);
-        build.ledger.links_base_rows = true;
-        build.ledger.scope_absorbed = meta.absorbed.len() > 0;
-        sift_scope_meta_close(&mut meta);
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) track_scope_record(index: &sift_abi::HostRel, build: &mut SiftDerivedBuild<'_>, rec: &mut SiftDerivedRecord,) => { if rec.part.part_gen != rec.link.derived_gen { build.publication_admitted = true; rec.link.derived_gen = rec.part.part_gen; { crate::pg_result(index.as_ptr(), || build.guard.track_part(&rec.part, 0)); mark_published(index); } } };
+    pub(super) link_covered_rows(index: &sift_abi::HostRel, base: &sift_abi::HostRel, root: &SiftDerivedRecord, build: &mut SiftDerivedBuild<'_>,) => { if build.ledger.links_base_rows { return; } let (mut meta, plan) = { super::open_summary_plan(base, index, root) }; { build.ledger.header.total_linked_rows = sift_f2s_named_rows(base, &*plan, &meta); build.ledger.links_base_rows = true; build.ledger.scope_absorbed = meta.absorbed.len() > 0; sift_scope_meta_close(&mut meta); } };
 }
 pub extern "C" fn sift_rs_f2b_am_build(
     heap: Option<&sift_abi::HostRel>,
@@ -355,17 +328,8 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
         true
     }
 }
-fn append_and_link_record(
-    index: &sift_abi::HostRel,
-    base_rel: &sift_abi::HostRel,
-    build: &mut SiftDerivedBuild<'_>,
-    rec: &SiftDerivedRecord,
-) {
-    unsafe {
-        crate::pg_result(index.as_ptr(), || build.append(rec, false));
-        crate::pg_result(index.as_ptr(), || link(index, &rec.part, None, build));
-        link_covered_rows(index, base_rel, rec, build);
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    append_and_link_record(index: &sift_abi::HostRel, base_rel: &sift_abi::HostRel, build: &mut SiftDerivedBuild<'_>, rec: &SiftDerivedRecord,) => { crate::pg_result(index.as_ptr(), || build.append(rec, false)); crate::pg_result(index.as_ptr(), || link(index, &rec.part, None, build)); link_covered_rows(index, base_rel, rec, build); };
 }
 fn superseded_blocks(
     index: &sift_abi::HostRel,
@@ -404,18 +368,6 @@ fn superseded_blocks(
         Ok(blocks)
     }
 }
-pub(crate) fn sift_scope_am_release_superseded(index: &sift_abi::HostRel, old: &SiftPartDesc, new: &SiftPartDesc) {
-    unsafe {
-        crate::pg_result(index.as_ptr(), || {
-            let (cx, guard) = crate::scope::store::pg_leaf::enter_temp_mcxt(c"sift scope release superseded".as_ptr())?;
-            let result = superseded_blocks(index, old, new);
-            drop(guard);
-            sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast());
-            let blocks = result?;
-            if !blocks.is_empty() {
-                crate::scope::store::types::sift_pg_fsm_release(index, &blocks, 0)?;
-            }
-            Ok(())
-        });
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_scope_am_release_superseded(index: &sift_abi::HostRel, old: &SiftPartDesc, new: &SiftPartDesc) => { crate::pg_result(index.as_ptr(), || { let (cx, guard) = crate::scope::store::pg_leaf::enter_temp_mcxt(c"sift scope release superseded".as_ptr())?; let result = superseded_blocks(index, old, new); drop(guard); sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast()); let blocks = result?; if !blocks.is_empty() { crate::scope::store::types::sift_pg_fsm_release(index, &blocks, 0)?; } Ok(()) }); };
 }

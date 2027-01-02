@@ -531,29 +531,9 @@ pub(crate) fn need_covers(have: &CSiftScopeNeedMask, want: &CSiftScopeNeedMask) 
 pub(crate) fn settled_visible(mv: &HotVis, snap_xmin: u64) -> bool {
     mv.settled && snap_xmin != 0 && (mv.settled_after == 0 || mv.settled_after < snap_xmin)
 }
-#[inline]
-pub(crate) fn mvcc_matches(mv: &HotVis, snap: Option<&HostSnap>, snap_xmin: u64) -> bool {
-    settled_visible(mv, snap_xmin)
-        || unsafe {
-            sift_snap_vis_equal(&raw const mv.vis, snap.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()))
-        }
-}
-pub(crate) fn build_hot_vis(
-    cx: &HostMemCtx,
-    snap: Option<&HostSnap>,
-    settled: bool,
-    settled_after: u64,
-) -> Result<HotVis, sift_host::SiftError> {
-    unsafe {
-        let bytes = sift_snap_vis_bytes(snap.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()));
-        let xids = if bytes > 0 {
-            alloc_typed_in::<u32>(cx.as_ptr(), bytes / size_of::<u32>(), false)?
-        } else {
-            ptr::null_mut()
-        };
-        let vis = sift_snap_vis_copy(snap.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()), xids);
-        Ok(HotVis { settled, settled_after, vis })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) mvcc_matches(mv: &HotVis, snap: Option<&HostSnap>, snap_xmin: u64) -> bool => settled_visible(mv, snap_xmin) || { sift_snap_vis_equal(&raw const mv.vis, snap.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const())) };
+    pub(crate) build_hot_vis(cx: &HostMemCtx, snap: Option<&HostSnap>, settled: bool, settled_after: u64,) -> Result<HotVis, sift_host::SiftError> => { let bytes = sift_snap_vis_bytes(snap.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const())); let xids = if bytes > 0 { alloc_typed_in::<u32>(cx.as_ptr(), bytes / size_of::<u32>(), false)? } else { ptr::null_mut() }; let vis = sift_snap_vis_copy(snap.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()), xids); Ok(HotVis { settled, settled_after, vis }) };
 }
 /// Takes the slot that holds `key`, or a free one, and gives it the context `cx`.
 ///

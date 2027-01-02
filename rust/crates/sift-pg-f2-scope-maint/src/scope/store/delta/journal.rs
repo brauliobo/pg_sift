@@ -59,17 +59,8 @@ fn journal_payload<'a>(
         Ok((crc32c(&raw) == hdr.crc32c).then_some(raw))
     }
 }
-pub(crate) fn open_journal(
-    rel: &HostRel,
-    part: &sift_pg_col::host::types::CSiftPart,
-    meta: &mut SiftScopeMetaC,
-    flags: u32,
-) -> Result<bool, SiftError> {
-    let Some(hdr) = journal_header(rel, part)? else { return Ok(false) };
-    let Some(raw) = (unsafe { journal_payload(McxtRef::from_raw(ptr::null_mut()), rel, part, &hdr)? }) else {
-        return Ok(false);
-    };
-    attach_journal(rel, &hdr, raw, meta, flags)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) open_journal(rel: &HostRel, part: &sift_pg_col::host::types::CSiftPart, meta: &mut SiftScopeMetaC, flags: u32,) -> Result<bool, SiftError> => { let Some(hdr) = journal_header(rel, part)? else { return Ok(false) }; let Some(raw) = ({ journal_payload(McxtRef::from_raw(ptr::null_mut()), rel, part, &hdr)? }) else { return Ok(false); }; attach_journal(rel, &hdr, raw, meta, flags) };
 }
 pub(crate) fn verify_journal(
     rel: &HostRel,

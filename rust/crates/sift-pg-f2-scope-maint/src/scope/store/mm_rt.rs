@@ -38,17 +38,8 @@ pub(crate) fn phys_direct_triple(
     }
     Ok((pa, pb, pc))
 }
-pub(crate) fn map_phys_of(
-    p: &crate::scope::store::structs::CScopeParts,
-    s: &CScopeSlot,
-    m: &CSiftScopeMapMeasure,
-) -> Result<Option<(i32, i32, i32)>, sift_host::SiftError> {
-    unsafe {
-        let st = p.f2_store();
-        let par_leaf = i32::from((*(*st.schema).cols.add(usize::from(m.val_leaf))).parent);
-        let (pr, k, v) = phys_direct_triple(p, s, par_leaf, i32::from(m.key_leaf), i32::from(m.val_leaf))?;
-        Ok(if pr >= 0 && k >= 0 && v >= 0 { Some((pr, k, v)) } else { None })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) map_phys_of(p: &crate::scope::store::structs::CScopeParts, s: &CScopeSlot, m: &CSiftScopeMapMeasure,) -> Result<Option<(i32, i32, i32)>, sift_host::SiftError> => { let st = p.f2_store(); let par_leaf = i32::from((*(*st.schema).cols.add(usize::from(m.val_leaf))).parent); let (pr, k, v) = phys_direct_triple(p, s, par_leaf, i32::from(m.key_leaf), i32::from(m.val_leaf))?; Ok(if pr >= 0 && k >= 0 && v >= 0 { Some((pr, k, v)) } else { None }) };
 }
 pub(crate) fn sift_f2b_hook_mm_key_leaf(st_ptr: &CF2Store, v: i32) -> i32 {
     unsafe {
@@ -125,42 +116,9 @@ pub(crate) fn sift_f2b_hook_mm_bind_from(c: &mut CScopeCfgFull, st: &CF2Store, f
         }
     }
 }
-fn bind_maps_inner(c: &mut CScopeCfgFull, st: &CF2Store, ms_ptr: &CScopeMapMeasures) {
-    c.map_meas = core::ptr::from_ref(ms_ptr).cast();
-    {
-        sift_f2b_hook_mm_bind_from(c, st, 0)
-    };
-    c.dset_filter_meas = unsafe {
-        sift_dset_filter_pick(
-            core::ptr::from_ref(ms_ptr).cast::<SiftScopeMapMeasuresC>().as_ref(),
-            c.list_meas.cast::<SiftScopeListMeasuresC>().as_ref(),
-        )
-    };
-    if c.shape.ndsets > 0 && c.dset_filter_meas >= 0 {
-        c.shape.ndsets = 2;
-    }
-}
-pub(crate) fn sift_f2b_hook_mm_bind(c: &mut CScopeCfgFull, st: &CF2Store, ms: &CScopeMapMeasures) -> bool {
-    if ms.n == 0 {
-        return true;
-    }
-    if ms.entry[0].slot != c.shape.nmeas {
-        return false;
-    }
-    for i in 0..usize::from(ms.n) {
-        let m = &ms.entry[i];
-        let vl = i32::from(m.val_leaf);
-        if vl >= st.ncols
-            || { sift_f2b_hook_mm_key_leaf(st, vl) } != i32::from(m.key_leaf)
-            || !sift_f2b_hook_cfg_kept(st, unsafe { c.spec.as_ref() }, vl)
-        {
-            return false;
-        }
-    }
-    {
-        bind_maps_inner(c, st, ms)
-    };
-    true
+crate::scope::store::pg::pg_safe_fns! {
+    bind_maps_inner(c: &mut CScopeCfgFull, st: &CF2Store, ms_ptr: &CScopeMapMeasures) => { c.map_meas = core::ptr::from_ref(ms_ptr).cast(); { sift_f2b_hook_mm_bind_from(c, st, 0) }; c.dset_filter_meas = { sift_dset_filter_pick( core::ptr::from_ref(ms_ptr).cast::<SiftScopeMapMeasuresC>().as_ref(), c.list_meas.cast::<SiftScopeListMeasuresC>().as_ref(), ) }; if c.shape.ndsets > 0 && c.dset_filter_meas >= 0 { c.shape.ndsets = 2; } };
+    pub(crate) sift_f2b_hook_mm_bind(c: &mut CScopeCfgFull, st: &CF2Store, ms: &CScopeMapMeasures) -> bool => { if ms.n == 0 { return true; } if ms.entry[0].slot != c.shape.nmeas { return false; } for i in 0..usize::from(ms.n) { let m = &ms.entry[i]; let vl = i32::from(m.val_leaf); if vl >= st.ncols || { sift_f2b_hook_mm_key_leaf(st, vl) } != i32::from(m.key_leaf) || !sift_f2b_hook_cfg_kept(st, { c.spec.as_ref() }, vl) { return false; } } { bind_maps_inner(c, st, ms) }; true };
 }
 pub(crate) fn sift_f2b_hook_mm_cuts_match(c: &CScopeCfgFull, ms: &CScopeMapMeasures) -> bool {
     for i in 0..usize::from(ms.n) {

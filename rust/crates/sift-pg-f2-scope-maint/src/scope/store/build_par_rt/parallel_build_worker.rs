@@ -238,29 +238,11 @@ pub(super) fn launch(par: &mut CF2ScopePar, hdr: &ScopeBuildShared) -> bool {
         true
     }
 }
-pub(super) fn pool_end(par: &mut CF2ScopePar) {
-    unsafe {
-        let pool = par.pool;
-        if pool.is_null() {
-            return;
-        }
-        let ldr = { (*pool).leader };
-        sift_pg_w6b_pool_detach_register(ldr.cast(), pool.cast(), true);
-        sift_pg_w6b_par_barrier_leave((*pool).phase.as_mut_ptr().cast());
-        sift_pg_w6b_par_end(ldr.cast());
-        sift_host_free(ldr);
-        sift_host_free(pool);
-        par.pool = ptr::null_mut();
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) pool_end(par: &mut CF2ScopePar) => { let pool = par.pool; if pool.is_null() { return; } let ldr = { (*pool).leader }; sift_pg_w6b_pool_detach_register(ldr.cast(), pool.cast(), true); sift_pg_w6b_par_barrier_leave((*pool).phase.as_mut_ptr().cast()); sift_pg_w6b_par_end(ldr.cast()); sift_host_free(ldr); sift_host_free(pool); par.pool = ptr::null_mut(); };
 }
-pub(crate) unsafe fn sift_f2s_par_end(par: *mut CF2ScopePar) {
-    unsafe {
-        if !par.is_null() && !{ (*par).pool }.is_null() {
-            {
-                pool_end(&mut *par)
-            };
-        }
-    }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_f2s_par_end(par: *mut CF2ScopePar) -> () => { if !par.is_null() && !{ (*par).pool }.is_null() { { pool_end(&mut *par) }; } };
 }
 pub(super) fn make_header(par: &CF2ScopePar, cfg: &CScopeCfgFull, mode: i32) -> ScopeBuildShared {
     unsafe {

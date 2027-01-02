@@ -208,13 +208,6 @@ pub(crate) fn copy_reused_chunk(
     Ok(off)
 }
 /* ---- chunk_tree_verify.c ---- */
-pub unsafe fn sift_rs_f2b_ctree_verify(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || sift_f2b_hook_ctree_verify_part(&*rel, &*part);
-        crate::guard::run_ffi(err, _f)
-    }
+sift_pg_base::pg_plain_fns! {
+    pub sift_rs_f2b_ctree_verify(rel: *mut HostRel, part: *const sift_pg_col::host::types::CSiftPart, err: *mut SiftErrBuf,) -> SiftStatus => { let _f = || sift_f2b_hook_ctree_verify_part(&*rel, &*part); crate::guard::run_ffi(err, _f) };
 }

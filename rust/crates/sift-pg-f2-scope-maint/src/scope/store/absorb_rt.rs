@@ -52,22 +52,8 @@ pub(crate) fn part_at_wm(d: &CSiftPartDesc, flags: u32) -> bool {
     (flags & SIFT_SMETA_L2_ONLY) == 0 || d.level >= 2
 }
 
-pub(crate) fn sift_f2b_hook_absorbable_rows(
-    d_ptr: &CSiftPartDesc,
-    previous: Option<&SiftScopeAbsorbedC>,
-    horizon: u64,
-) -> u64 {
-    let d = d_ptr;
-    if !sift_pg_f24_ext_write_allowed()
-        || d.dv_blk == INVALID_BLOCK_NUMBER
-        || (u32::from(d.flags) & SIFT_PART_FLAG_DV_SETTLED) == 0
-        || !sift_pg_fxid_precedes(d.dv_max_xid, horizon)
-    {
-        return 0;
-    }
-    let already =
-        unsafe { sift_scope_absorbed_span_rows(previous.map_or(ptr::null(), ptr::from_ref), d.part_gen, 0, u32::MAX) };
-    d.ndead - d.ndead.min(already)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_absorbable_rows(d_ptr: &CSiftPartDesc, previous: Option<&SiftScopeAbsorbedC>, horizon: u64,) -> u64 => { let d = d_ptr; if !sift_pg_f24_ext_write_allowed() || d.dv_blk == INVALID_BLOCK_NUMBER || (u32::from(d.flags) & SIFT_PART_FLAG_DV_SETTLED) == 0 || !sift_pg_fxid_precedes(d.dv_max_xid, horizon) { return 0; } let already = { sift_scope_absorbed_span_rows(previous.map_or(ptr::null(), ptr::from_ref), d.part_gen, 0, u32::MAX) }; d.ndead - d.ndead.min(already) };
 }
 
 pub(crate) fn sift_f2b_hook_view_absorbed(p_ptr: &CScopeParts) -> *const c_void {
@@ -79,13 +65,8 @@ pub(crate) fn sift_f2b_hook_view_absorbed(p_ptr: &CScopeParts) -> *const c_void 
     }
 }
 
-pub(crate) fn sift_f2b_hook_view_counts_cells(
-    p_ptr: &crate::scope::store::structs::CScopeParts,
-    s: &CScopeSlot,
-) -> bool {
-    let ab = sift_f2b_hook_view_absorbed(p_ptr);
-    let pg = s.part_gen;
-    !unsafe { sift_scope_absorbed_delta(ab.cast(), pg) }.is_null()
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_view_counts_cells(p_ptr: &crate::scope::store::structs::CScopeParts, s: &CScopeSlot,) -> bool => { let ab = sift_f2b_hook_view_absorbed(p_ptr); let pg = s.part_gen; !{ sift_scope_absorbed_delta(ab.cast(), pg) }.is_null() };
 }
 
 pub(crate) fn absorbed_rows<'a>(p: &'a CScopeParts, s: &CScopeSlot, g: u32) -> &'a [u16] {
@@ -119,15 +100,8 @@ fn add_hit(h: &mut CSiftScopeRowHits, member: i64, g: u32, err: &mut SiftErrBuf)
     }
 }
 
-unsafe fn kept_gen_cb(arg: *mut c_void, gen_id: u64) -> bool {
-    unsafe {
-        let d = { &*arg.cast::<CSiftF2PartDiff>() };
-        if d.nretired == 0 || d.retired.is_null() {
-            return true;
-        }
-        let sl = { sift_pg_base::guard::opt_slice(d.retired, d.nretired as usize) };
-        sl.binary_search(&gen_id).is_err()
-    }
+sift_pg_base::pg_plain_fns! {
+    kept_gen_cb(arg: *mut c_void, gen_id: u64) -> bool => { let d = { &*arg.cast::<CSiftF2PartDiff>() }; if d.nretired == 0 || d.retired.is_null() { return true; } let sl = { sift_pg_base::guard::opt_slice(d.retired, d.nretired as usize) }; sl.binary_search(&gen_id).is_err() };
 }
 
 pub(crate) unsafe fn sift_f2b_hook_absorb_run(

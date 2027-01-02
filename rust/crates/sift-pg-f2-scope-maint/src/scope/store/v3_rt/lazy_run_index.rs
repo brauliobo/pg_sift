@@ -12,27 +12,8 @@ use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::refresh::rt::part_shape;
 use crate::scope::store::types::{CGenMap, CManifestRead, sift_pg_limit_exceeded_err};
 use core::ptr;
-fn attach_lazy(
-    p: &mut CScopeParts,
-    old: &SiftScopeMetaC,
-    mr: &CManifestRead,
-    plan: &V3ScanPlan,
-    scap: i32,
-) -> Result<(), SiftError> {
-    unsafe {
-        p.lazy_v3 = true;
-        p.lazy_old = old;
-        p.lazy_extra_rows = plan.skipped_rows;
-        p.mr = *mr;
-        p.lazy_loaded = super::super::state::alloc_copy_min1(&plan.mr_dirty)?;
-        let so = (crate::f2::scope::store::common::host_palloc((scap.max(1) as usize) * 4, false)?).cast::<i32>();
-        p.slot_order = so;
-        for i in 0..p.n.get().max(0) {
-            p.slot_order.add(i as usize).write(i);
-        }
-        p.part_id_map = CGenMap::from_manifest(mr)?;
-        Ok(())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    attach_lazy(p: &mut CScopeParts, old: &SiftScopeMetaC, mr: &CManifestRead, plan: &V3ScanPlan, scap: i32,) -> Result<(), SiftError> => { p.lazy_v3 = true; p.lazy_old = old; p.lazy_extra_rows = plan.skipped_rows; p.mr = *mr; p.lazy_loaded = super::super::state::alloc_copy_min1(&plan.mr_dirty)?; let so = (crate::f2::scope::store::common::host_palloc((scap.max(1) as usize) * 4, false)?).cast::<i32>(); p.slot_order = so; for i in 0..p.n.get().max(0) { p.slot_order.add(i as usize).write(i); } p.part_id_map = CGenMap::from_manifest(mr)?; Ok(()) };
 }
 pub(crate) fn refresh_parts<'a>(
     input: &'a crate::scope::store::refresh::main_rt::RefreshInput<'_>,

@@ -70,11 +70,8 @@ pub(crate) fn expected_refs(rel: &HostRel, refs: &mut [CSiftManifestScopeRef]) -
     }
     Ok(())
 }
-pub unsafe fn sift_f2s_release_made_quiet(rel: *mut HostRel, refs: *mut CSiftManifestScopeRef, nrefs: i32) {
-    if refs.is_null() || nrefs <= 0 {
-        return;
-    }
-    unsafe { release_made_quiet(&*rel, sift_pg_base::guard::opt_slice_mut(refs, nrefs as usize)) };
+sift_pg_base::pg_plain_fns! {
+    pub sift_f2s_release_made_quiet(rel: *mut HostRel, refs: *mut CSiftManifestScopeRef, nrefs: i32) -> () => { if refs.is_null() || nrefs <= 0 { return; } { release_made_quiet(&*rel, sift_pg_base::guard::opt_slice_mut(refs, nrefs as usize)) }; };
 }
 impl ReadinessMemoState {
     fn entries(&mut self, epoch: u64) -> &mut HashMap<ReadinessKey, ReadinessVal> {

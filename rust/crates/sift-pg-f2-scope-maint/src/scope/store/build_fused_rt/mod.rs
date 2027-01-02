@@ -58,14 +58,8 @@ fn local_file(fz: &mut CF2ScopeFuse, s: i32, who: i32) -> &mut Option<SpillFile>
     // SAFETY: a build without a file set has a place for each scope and participant.
     unsafe { &mut *fz.local.cast::<Option<SpillFile>>().add((s * (*fz.h).max_participants + who) as usize) }
 }
-#[inline]
-pub(crate) fn dim_plan_bytes(plan: Option<&CScopeDimPlan>) -> usize {
-    let Some(plan) = plan else { return 0 };
-    if plan.ndict == 0 {
-        return 0;
-    }
-    let lens_s = unsafe { sift_pg_base::guard::opt_slice(plan.dict_len, plan.ndict as usize) };
-    lens_s.iter().map(|&x| x as usize).sum()
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) dim_plan_bytes(plan: Option<&CScopeDimPlan>) -> usize => { let Some(plan) = plan else { return 0 }; if plan.ndict == 0 { return 0; } let lens_s = { sift_pg_base::guard::opt_slice(plan.dict_len, plan.ndict as usize) }; lens_s.iter().map(|&x| x as usize).sum() };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(super) fuse_scope_ptr(h: &mut CFuseHdr, s: i32) -> *mut CFuseScope => { ptr::from_mut(h).byte_add(size_of::<CFuseHdr>()).cast::<CFuseScope>().add(s as usize) };
@@ -248,18 +242,8 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
     }
     out
 }
-pub(super) unsafe fn fuse_first_key_cb(
-    arg: *const c_void,
-    i: u32,
-    ord_out: *mut i64,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let pm = arg.cast::<SiftScopePairMapC>();
-        let span = sift_spm_member_at(&*pm, i);
-        *ord_out = if span.first < span.end { i64::from(sift_spm_ordinal_at(&*pm, span.first)) } else { -1 };
-        SiftStatus::Ok
-    }
+sift_pg_base::pg_plain_fns! {
+    pub(super) fuse_first_key_cb(arg: *const c_void, i: u32, ord_out: *mut i64, _err: *mut SiftErrBuf,) -> SiftStatus => { let pm = arg.cast::<SiftScopePairMapC>(); let span = sift_spm_member_at(&*pm, i); *ord_out = if span.first < span.end { i64::from(sift_spm_ordinal_at(&*pm, span.first)) } else { -1 }; SiftStatus::Ok };
 }
 pub(super) fn decide_one(
     fz: &mut CF2ScopeFuse,
@@ -429,8 +413,8 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_decide(
     }
     ok
 }
-pub unsafe fn sift_f2_scope_fuse_size(fz: *const CF2ScopeFuse) -> usize {
-    unsafe { (*fz).size }
+sift_pg_base::pg_plain_fns! {
+    pub sift_f2_scope_fuse_size(fz: *const CF2ScopeFuse) -> usize => { (*fz).size };
 }
 pub unsafe extern "C" fn sift_f2_scope_fuse_share(
     fz_ptr: *mut CF2ScopeFuse,

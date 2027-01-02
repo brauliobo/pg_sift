@@ -294,7 +294,6 @@
 2	fn	partentry_disk_tail_blk
 22	fn	pdel_has
 3	fn	pdel_may_hit
-3	fn	pg_list_ptrs
 5	fn	pg_sqlstate_err
 3	fn	pg_synopsis_may_have_key
 2	fn	pin

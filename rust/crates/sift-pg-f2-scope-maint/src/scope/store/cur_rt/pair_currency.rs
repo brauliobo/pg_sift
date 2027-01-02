@@ -329,19 +329,8 @@ impl PairJournal<'_> {
         checkpoint_diff(heap, self.rel, cfg, self.snap, self.meta, true)
     }
 }
-pub(crate) fn record_range_resume(owner: &HostRel, ord: i32, part_gen: u64, after_member: i64, snap: &HostSnap) {
-    unsafe {
-        let mut st = JournalStamps::default();
-        let mut why = -1i32;
-        let ok = part_gen != 0 && after_member < i64::MAX && {
-            crate::pg_result(owner.as_ptr(), || {
-                sift_pg_w5b_scope_take(&*owner.as_ptr(), ord, &*snap.as_ptr(), &mut st, &mut why)
-            });
-            why == SIFT_CONN_OK
-        };
-        let loc = owner.locator();
-        RANGE_RESUME.with(|r| r.borrow_mut().record(loc, ord, part_gen, after_member, ok.then_some(st)));
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) record_range_resume(owner: &HostRel, ord: i32, part_gen: u64, after_member: i64, snap: &HostSnap) => { let mut st = JournalStamps::default(); let mut why = -1i32; let ok = part_gen != 0 && after_member < i64::MAX && { crate::pg_result(owner.as_ptr(), || { sift_pg_w5b_scope_take(&*owner.as_ptr(), ord, &*snap.as_ptr(), &mut st, &mut why) }); why == SIFT_CONN_OK }; let loc = owner.locator(); RANGE_RESUME.with(|r| r.borrow_mut().record(loc, ord, part_gen, after_member, ok.then_some(st))); };
 }
 pub(crate) fn clear_range_resume(owner: &HostRel, ord: i32) {
     let loc = owner.locator();
@@ -369,9 +358,8 @@ impl PairJournal<'_> {
     }
 }
 pub(crate) use super::super::open::schema_matches_store as sift_f2s_schema_matches;
-pub fn sift_f2s_fresh_snapshot() -> *mut sift_abi::HostSnap {
-    let snap = unsafe { crate::pg_result_val(None, || Ok(RegisteredSnap::fresh()?)) };
-    snap.map_or(ptr::null_mut(), RegisteredSnap::into_raw)
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_f2s_fresh_snapshot() -> *mut sift_abi::HostSnap => { let snap = { crate::pg_result_val(None, || Ok(RegisteredSnap::fresh()?)) }; snap.map_or(ptr::null_mut(), RegisteredSnap::into_raw) };
 }
 pub extern "C" fn sift_f2_scope_current(rel: &HostRel, ord: i32) -> bool {
     let rel = rel.as_ptr();

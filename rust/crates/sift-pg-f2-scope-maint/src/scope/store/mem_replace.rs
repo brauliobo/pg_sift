@@ -96,16 +96,8 @@ pub(crate) fn sift_rs_f2b_mem_hold(m: &mut CSiftF2Mem) -> Result<(), SiftError> 
     Ok(())
 }
 
-#[inline]
-pub(crate) fn sift_rs_f2b_mem_release(m: &mut CSiftF2Mem) -> Result<(), SiftError> {
-    let next = m.holds - 1;
-    m.holds = next;
-    if next == 0 {
-        let store = m.store;
-        m.store = ptr::null_mut();
-        return unsafe { sift_f2b_hook_mem_release_close(store) };
-    }
-    Ok(())
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_mem_release(m: &mut CSiftF2Mem) -> Result<(), SiftError> => { let next = m.holds - 1; m.holds = next; if next == 0 { let store = m.store; m.store = ptr::null_mut(); return { sift_f2b_hook_mem_release_close(store) }; } Ok(()) };
 }
 
 /// Replaces `sift_f2s_mem_map` (`src/col/f2/scope/mem.c`).
@@ -113,9 +105,9 @@ pub(crate) fn sift_f2s_mem_map(mem: Option<&CSiftF2Mem>) -> *mut sift_pg_base::a
     mem.map_or(ptr::null_mut(), |m| m.map)
 }
 
-/// Replaces `sift_f2s_mem_transient` (`src/col/f2/scope/mem.c`).
-pub(crate) fn sift_f2s_mem_transient(mem: Option<&CSiftF2Mem>) -> bool {
-    mem.is_some_and(|m| unsafe { sift_keymap_transient_n(&*m.map) > 0 })
+crate::scope::store::pg::pg_safe_fns! {
+    /// Replaces `sift_f2s_mem_transient` (`src/col/f2/scope/mem.c`).
+    pub(crate) sift_f2s_mem_transient(mem: Option<&CSiftF2Mem>) -> bool => mem.is_some_and(|m| { sift_keymap_transient_n(&*m.map) > 0 });
 }
 
 pub(crate) use super::mem_repl_rt::sift_f2b_hook_mem_bytes_run as sift_rs_f2b_mem_bytes;
@@ -371,22 +363,8 @@ pub(crate) fn translate_transient(
     }
 }
 
-pub(crate) fn translate(sc: &CScopeCfgFull, changed: &mut SiftConnKeysC, limit: u32) -> Result<bool, SiftError> {
-    if sc.mem.is_null() || changed.n == 0 {
-        return Ok(true);
-    }
-    unsafe {
-        let words = sift_pg_base::guard::opt_slice(changed.keys, changed.n as usize);
-        let mut codes = SiftConnKeysC::default();
-        if !translate_stored(sc, words, &mut codes, limit, &mut false)?
-            || !translate_transient(sc, words, &mut codes, limit)?
-        {
-            return Ok(false);
-        }
-        changed.keys = codes.keys;
-        changed.n = codes.n;
-        Ok(true)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) translate(sc: &CScopeCfgFull, changed: &mut SiftConnKeysC, limit: u32) -> Result<bool, SiftError> => { if sc.mem.is_null() || changed.n == 0 { return Ok(true); } { let words = sift_pg_base::guard::opt_slice(changed.keys, changed.n as usize); let mut codes = SiftConnKeysC::default(); if !translate_stored(sc, words, &mut codes, limit, &mut false)? || !translate_transient(sc, words, &mut codes, limit)? { return Ok(false); } changed.keys = codes.keys; changed.n = codes.n; Ok(true) } };
 }
 
 /// Replaces `sift_f2s_mem_slab` (`src/col/f2/scope/mem.c`).

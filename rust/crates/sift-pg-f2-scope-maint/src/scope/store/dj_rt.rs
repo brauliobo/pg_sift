@@ -201,20 +201,9 @@ pub(crate) fn commit_journal(
     }
 }
 /* ---- unnamed / chunk_part / route_members / ocr pure-Rust hooks ---- */
-pub(crate) fn sift_f2b_hook_unnamed_invariant(count: i32) -> Result<(), sift_host::SiftError> {
-    let msg = format!("scope: summaries of {count} relations unnamed at once");
-    let cmsg = CString::new(msg).unwrap_or_default();
-    unsafe { sift_pg_invariant_fail(cmsg.as_ptr()) }
-}
-pub(crate) fn sift_f2b_hook_preserve_check(obj: Section<'_>, old: &CScopeChunkReader, hot: bool) -> bool {
-    let cr = old;
-    let start = if hot { cr.hot_start } else { cr.cold_start };
-    if start.is_null() {
-        return false;
-    }
-    obj.reader::<SiftScopePoolC>()
-        .map(core::cell::UnsafeCell::get)
-        .is_some_and(|pool| unsafe { (*pool).borrow_source } == core::ptr::from_ref(old).cast())
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_unnamed_invariant(count: i32) -> Result<(), sift_host::SiftError> => { let msg = format!("scope: summaries of {count} relations unnamed at once"); let cmsg = CString::new(msg).unwrap_or_default(); { sift_pg_invariant_fail(cmsg.as_ptr()) } };
+    pub(crate) sift_f2b_hook_preserve_check(obj: Section<'_>, old: &CScopeChunkReader, hot: bool) -> bool => { let cr = old; let start = if hot { cr.hot_start } else { cr.cold_start }; if start.is_null() { return false; } obj.reader::<SiftScopePoolC>() .map(core::cell::UnsafeCell::get) .is_some_and(|pool| { (*pool).borrow_source } == core::ptr::from_ref(old).cast()) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2b_hook_pck2_read_hdr(s: Section<'_>, h_out: &mut CSiftPairCkptV2Hdr, ok_out: &mut bool,) -> Result<(), sift_host::SiftError> => { sift_rs_f2a_pck2_read_hdr(s, core::ptr::from_mut(h_out).cast::<SiftPairCkptV2HdrC>(), ok_out) };

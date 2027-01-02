@@ -106,15 +106,8 @@ impl Default for BridgeInputs {
 pub(super) fn loc_eq(a: CRelFileLocator, b: CRelFileLocator) -> bool {
     a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
 }
-#[inline]
-pub(super) fn bridge_get(create: bool) -> *mut BridgeShmState {
-    let mut ptr_out = ptr::null_mut();
-    unsafe {
-        crate::pg_try_fn(core::ptr::null_mut(), || {
-            sift_pg_w6a_bridge_shm(create, size_of::<BridgeShmState>(), &mut ptr_out)
-        });
-    }
-    ptr_out.cast()
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) bridge_get(create: bool) -> *mut BridgeShmState => { let mut ptr_out = ptr::null_mut(); { crate::pg_try_fn(core::ptr::null_mut(), || { sift_pg_w6a_bridge_shm(create, size_of::<BridgeShmState>(), &mut ptr_out) }); } ptr_out.cast() };
 }
 #[inline]
 pub(super) fn owner_alive(e: &BridgeEntry) -> bool {
@@ -154,12 +147,8 @@ pub(super) fn bridge_reap_dead(st: &mut BridgeStripeState) {
         }
     }
 }
-pub(super) fn bridge_lock_stripe(s: &mut BridgeShmState, loc: CRelFileLocator) -> (i32, &mut BridgeStripeState) {
-    let si = unsafe { sift_pg_w6a_bridge_stripe(&loc) };
-    sift_pg_w6a_bridge_lock(si, true, false);
-    let st = &mut s.stripe[si as usize];
-    bridge_reap_dead(st);
-    (si, st)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) bridge_lock_stripe(s: &mut BridgeShmState, loc: CRelFileLocator) -> (i32, &mut BridgeStripeState) => { let si = { sift_pg_w6a_bridge_stripe(&loc) }; sift_pg_w6a_bridge_lock(si, true, false); let st = &mut s.stripe[si as usize]; bridge_reap_dead(st); (si, st) };
 }
 pub(super) fn with_locked_stripe<R>(
     s: &mut BridgeShmState,
@@ -446,8 +435,8 @@ pub fn sift_f2s_lineage_has_consumers(base: &HostRel) -> bool {
         any
     }
 }
-pub unsafe fn sift_f2s_bridge_prune(rel: *mut HostRel) {
-    bridge_prune(unsafe { &*rel }, true);
+sift_pg_base::pg_plain_fns! {
+    pub sift_f2s_bridge_prune(rel: *mut HostRel) -> () => { bridge_prune({ &*rel }, true); };
 }
 pub(super) fn bridge_prune(host: &HostRel, prune_lineage: bool) {
     unsafe {

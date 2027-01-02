@@ -50,48 +50,9 @@ pub(crate) use super::query_rt::sift_rs_f2b_map_part_code;
 use super::structs::{CScopeParts, CScopeSlot};
 use sift_host::SiftError;
 use sift_pg_base::pg::PgMcxtGuard;
-pub(super) fn sift_f2s_map_local_codes(
-    md: &CMapDispatch,
-    gd: &CSiftGranuleDict,
-    proj: &mut [MapProjection<'_>],
-    slots: CSiftMeasMask,
-) {
-    unsafe {
-        for j in slots.iter() {
-            let pr = &mut proj[j as usize];
-            let key = pr.key;
-            let code = sift_scope_dict_code(gd.n, gd.off, gd.bytes, key);
-            pr.code = code;
-            if code >= 0 {
-                let bucket = (code as u32) % (2 * SIFT_SCOPE_MEAS_CAP as u32);
-                md.add(bucket as usize, j);
-            }
-        }
-    }
-}
-pub(crate) fn sift_rs_f2b_map_accum_cells<P>(
-    rel: &HostRel,
-    pp: &P,
-    cube: i32,
-    dict_n: u32,
-    counts: &mut [u64],
-    inexact: &mut bool,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let ngran = sift_f2b_hook_preagg_ngranules(ptr::from_ref(pp).cast());
-        let mut covered = false;
-        for g in 0..ngran {
-            crate::pg::check_interrupts()?;
-            let has_cells = {
-                let mut __ho_val = false;
-                let output = &mut __ho_val;
-                (sift_f2b_hook_preagg_gran_step(rel, pp, cube, g, &mut counts[..dict_n as usize], inexact, output))
-                    .map(|()| __ho_val)
-            }?;
-            covered |= has_cells;
-        }
-        Ok(covered)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) sift_f2s_map_local_codes(md: &CMapDispatch, gd: &CSiftGranuleDict, proj: &mut [MapProjection<'_>], slots: CSiftMeasMask,) => { for j in slots.iter() { let pr = &mut proj[j as usize]; let key = pr.key; let code = sift_scope_dict_code(gd.n, gd.off, gd.bytes, key); pr.code = code; if code >= 0 { let bucket = (code as u32) % (2 * SIFT_SCOPE_MEAS_CAP as u32); md.add(bucket as usize, j); } } };
+    pub(crate) sift_rs_f2b_map_accum_cells<P>(rel: &HostRel, pp: &P, cube: i32, dict_n: u32, counts: &mut [u64], inexact: &mut bool,) -> Result<bool, sift_host::SiftError> => { let ngran = sift_f2b_hook_preagg_ngranules(ptr::from_ref(pp).cast()); let mut covered = false; for g in 0..ngran { crate::pg::check_interrupts()?; let has_cells = { let mut __ho_val = false; let output = &mut __ho_val; (sift_f2b_hook_preagg_gran_step(rel, pp, cube, g, &mut counts[..dict_n as usize], inexact, output)) .map(|()| __ho_val) }?; covered |= has_cells; } Ok(covered) };
 }
 pub(crate) struct CellBatch<'a> {
     pub rows: &'a [(usize, u32)],

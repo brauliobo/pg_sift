@@ -401,21 +401,9 @@ pub(crate) unsafe fn sift_f2s_project(
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2s_em_needed(p: &CScopeParts) -> bool => { if !p.build.is_null() { sift_pg_w5a_scope_build_em_live(&*p.build) } else { p.cfg().time_leaf >= 0 } };
 }
-#[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub(crate) fn sift_f2s_member_owned(p: &CScopeParts, member: i64) -> bool {
-    unsafe {
-        if p.pm.get().is_null() {
-            return true;
-        }
-        let mut has = false;
-        crate::pg_try_fn(p.relation().as_ptr(), || {
-            let mut it = SiftScopeOwnersC::default();
-            sift_rs_f2a_spm_owners(&*p.pm.get(), member, &mut it)?;
-            let mut ord = 0u32;
-            sift_rs_f2a_spm_next(&mut it, &mut ord, &mut has)
-        });
-        has
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    #[cfg_attr(not(feature = "testing"), allow(dead_code))]
+    pub(crate) sift_f2s_member_owned(p: &CScopeParts, member: i64) -> bool => { if p.pm.get().is_null() { return true; } let mut has = false; crate::pg_try_fn(p.relation().as_ptr(), || { let mut it = SiftScopeOwnersC::default(); sift_rs_f2a_spm_owners(&*p.pm.get(), member, &mut it)?; let mut ord = 0u32; sift_rs_f2a_spm_next(&mut it, &mut ord, &mut has) }); has };
 }
 pub(crate) fn sift_f2s_members_any_owned(p: &CScopeParts, r: &mut SiftScopeRowsFullC, remember: bool) -> bool {
     unsafe {
@@ -517,43 +505,12 @@ pub(crate) fn sift_f2s_view_open(
         Ok(())
     }
 }
-pub(crate) fn sift_f2s_view_project_member(gv: &mut CGranViewWrap, member_phys: i32) {
-    unsafe {
-        if gv.projected_all || !gv.batch || member_phys < 0 {
-            return;
-        }
-        let chunks = gv.v.chunks;
-        if !chunks.is_null() && !(*chunks.add((member_phys + 1) as usize)).is_null() {
-            return;
-        }
-        let part = slot_part_open(&*gv.p, &*gv.s);
-        let ncols = ((*part).hdr().ncols) as usize;
-        let mut mw = vec![false; ncols.max(1)];
-        mw[member_phys as usize] = true;
-        sift_f2s_project(&*gv.p, &*gv.s, gv.g, &mut gv.v, mw.as_mut_ptr());
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_view_project_member(gv: &mut CGranViewWrap, member_phys: i32) => { if gv.projected_all || !gv.batch || member_phys < 0 { return; } let chunks = gv.v.chunks; if !chunks.is_null() && !(*chunks.add((member_phys + 1) as usize)).is_null() { return; } let part = slot_part_open(&*gv.p, &*gv.s); let ncols = ((*part).hdr().ncols) as usize; let mut mw = vec![false; ncols.max(1)]; mw[member_phys as usize] = true; sift_f2s_project(&*gv.p, &*gv.s, gv.g, &mut gv.v, mw.as_mut_ptr()); };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2s_view_project_all(gv_ptr: &mut CGranViewWrap) => { let gv = &mut *gv_ptr; if gv.projected_all || !gv.batch { return; } sift_f2s_project(&*gv.p, &*gv.s, gv.g, &mut gv.v, gv.want); gv.projected_all = true; };
 }
-pub(crate) fn sift_f2s_slot_granule_cols(
-    p_ptr: &CScopeParts,
-    s: &CScopeSlot,
-    g: u32,
-    want: &[bool],
-    gd_out: &mut CSiftGranuleDesc,
-) -> *mut c_char {
-    unsafe {
-        let part = slot_part_open(p_ptr, s);
-        Phase::SlotGranuleCols.visit();
-        let gd = sift_f2s_slot_gdesc(p_ptr, s, g);
-        *gd_out = gd;
-        let mut rec = ptr::null_mut();
-        let p_ptr = p_ptr;
-        crate::pg_try_fn(p_ptr.relation().as_ptr(), || {
-            sift_pg_w5a_mcxt_alloc_huge(gd.data_len as usize, &mut rec)?;
-            sift_pg_w5a_part_read_granule_into(p_ptr.relation().as_ptr(), part, g, want.as_ptr(), &gd, rec.cast())
-        });
-        rec.cast()
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_slot_granule_cols(p_ptr: &CScopeParts, s: &CScopeSlot, g: u32, want: &[bool], gd_out: &mut CSiftGranuleDesc,) -> *mut c_char => { let part = slot_part_open(p_ptr, s); Phase::SlotGranuleCols.visit(); let gd = sift_f2s_slot_gdesc(p_ptr, s, g); *gd_out = gd; let mut rec = ptr::null_mut(); let p_ptr = p_ptr; crate::pg_try_fn(p_ptr.relation().as_ptr(), || { sift_pg_w5a_mcxt_alloc_huge(gd.data_len as usize, &mut rec)?; sift_pg_w5a_part_read_granule_into(p_ptr.relation().as_ptr(), part, g, want.as_ptr(), &gd, rec.cast()) }); rec.cast() };
 }

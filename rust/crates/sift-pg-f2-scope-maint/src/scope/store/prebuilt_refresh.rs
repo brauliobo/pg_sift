@@ -69,16 +69,8 @@ struct CFlipCtx {
     nsp: i32,
     cur: i32,
 }
-fn validate_compat(
-    store: &CF2Store,
-    cfg: &mut CScopeCfgFull,
-    old: &SiftScopeMetaC,
-    then_out: &mut *mut SiftScopePairMapC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let ok = super::open::bind_summary(cfg, store, old) && old.hdr.flags & ((1u32 << 1) | 32) == 0;
-        if ok { crate::f2::cube::route::sift_rs_f2a_scope_member_pairmap(old, then_out) } else { Ok(()) }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    validate_compat(store: &CF2Store, cfg: &mut CScopeCfgFull, old: &SiftScopeMetaC, then_out: &mut *mut SiftScopePairMapC,) -> Result<(), sift_host::SiftError> => { let ok = super::open::bind_summary(cfg, store, old) && old.hdr.flags & ((1u32 << 1) | 32) == 0; if ok { crate::f2::cube::route::sift_rs_f2a_scope_member_pairmap(old, then_out) } else { Ok(()) } };
 }
 pub(crate) fn sift_f2b_hook_prebuildable_run(rel: &HostRel, ok_out: &mut bool) -> Result<(), sift_host::SiftError> {
     unsafe {

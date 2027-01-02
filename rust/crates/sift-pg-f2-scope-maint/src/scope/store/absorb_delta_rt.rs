@@ -99,38 +99,14 @@ pub(crate) fn sift_f2b_hook_absorbed_verify_run(
         Ok(())
     }
 }
-pub(crate) fn sift_f2b_hook_patch_counted_info(
-    p: &CScopeParts,
-    s: &CScopeSlot,
-    g: u32,
-    bm: &mut i32,
-    nc: &mut u32,
-    cells: &mut *const CSiftScopeAbsorbedCell,
-) {
-    unsafe {
-        let sc = p.cfg();
-        let ab = sift_f2b_hook_view_absorbed(p);
-        let pg = s.part_gen;
-        Phase::PatchCounted.visit();
-        *bm = base_measures_of(sc);
-        *cells = sift_scope_absorbed_cells(ab.cast(), pg, g, nc).cast();
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_patch_counted_info(p: &CScopeParts, s: &CScopeSlot, g: u32, bm: &mut i32, nc: &mut u32, cells: &mut *const CSiftScopeAbsorbedCell,) => { let sc = p.cfg(); let ab = sift_f2b_hook_view_absorbed(p); let pg = s.part_gen; Phase::PatchCounted.visit(); *bm = base_measures_of(sc); *cells = sift_scope_absorbed_cells(ab.cast(), pg, g, nc).cast(); };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2b_hook_patch_counted_meas_ptrs(p: &CScopeParts, r_ptr: &mut SiftScopeRowsFullC, m: i32, att: &mut i16, mp: &mut *mut u64, np: &mut *mut u8,) => { let (sc, r) = (p.cfg(), &*r_ptr); *att = sift_pg_f2_delta_attnum(p.store_ptr(), sc.meas_leaf[m as usize]); *mp = r.meas[m as usize] as *mut _; *np = r.meas_null[m as usize].cast_mut(); };
 }
-pub(crate) fn granule_counted(p_ptr: &CScopeParts, s: &CScopeSlot, changed: GranuleDeltas<'_>) -> bool {
-    Phase::GranCounted.visit();
-    let mut n = 0u32;
-    let counted = unsafe {
-        let cells = sift_scope_absorbed_cells(p_ptr.absorbed.cast(), s.part_gen, changed.id(), &mut n);
-        opt_slice(cells, n as usize)
-    };
-    n > 0
-        && changed
-            .cells()
-            .map(|cell| (cell.row(), cell.attnum(), cell.flags(), cell.bits()))
-            .eq(counted.iter().map(|cell| (cell.row, cell.attnum, cell.flags, cell.val)))
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) granule_counted(p_ptr: &CScopeParts, s: &CScopeSlot, changed: GranuleDeltas<'_>) -> bool => { Phase::GranCounted.visit(); let mut n = 0u32; let counted = { let cells = sift_scope_absorbed_cells(p_ptr.absorbed.cast(), s.part_gen, changed.id(), &mut n); opt_slice(cells, n as usize) }; n > 0 && changed .cells() .map(|cell| (cell.row(), cell.attnum(), cell.flags(), cell.bits())) .eq(counted.iter().map(|cell| (cell.row, cell.attnum, cell.flags, cell.val))) };
 }
 fn is_plain_meas(sc: &CScopeCfgFull, excl: i32, leaf: i32) -> bool {
     Phase::PlainMeasure.visit();

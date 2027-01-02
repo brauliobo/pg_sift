@@ -119,21 +119,8 @@ fn handoff_plan_fill(plan: &mut HandoffLayout, out: &CLineageHandoffOut) {
         plan.v3_part_dir.maxlen = (out.v3_part_dir_len as i32) + 1;
     }
 }
-fn handoff_pool_open(
-    pool: &mut SiftScopePoolC,
-    has_pool: &mut bool,
-    limit: u64,
-    pb: Option<&mut SiftScopePoolBudgetC>,
-) -> Result<(), SiftError> {
-    unsafe {
-        let mcxt = sift_host_current_mcxt();
-        crate::cube::pool::sift_scpool_init(pool, sift_pg_base::pg::context(mcxt), limit)?;
-        if let Some(pb) = pb {
-            sift_scpool_attach_budget(pool, core::ptr::from_mut(pb).cast());
-        }
-        *has_pool = true;
-        Ok(())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    handoff_pool_open(pool: &mut SiftScopePoolC, has_pool: &mut bool, limit: u64, pb: Option<&mut SiftScopePoolBudgetC>,) -> Result<(), SiftError> => { let mcxt = sift_host_current_mcxt(); crate::cube::pool::sift_scpool_init(pool, sift_pg_base::pg::context(mcxt), limit)?; if let Some(pb) = pb { sift_scpool_attach_budget(pool, core::ptr::from_mut(pb).cast()); } *has_pool = true; Ok(()) };
 }
 pub(crate) fn sift_f2s_lineage_plan_free(p: &mut CScopeHandoffPlan) {
     unsafe {

@@ -122,30 +122,8 @@ crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_pg_w6a_plan_ensure_hydrated(rel: Option<&HostRel>, plan_io: &mut *const CPlanSnapshot,) -> Result<(), sift_host::SiftError> => { let mcxt = crate::scope::store::pg::pg_cur_mcxt(); crate::scope::store::pg::pg_try_copy(|| { crate::host::sift_plan_ensure_hydrated( rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), ptr::from_mut(plan_io).cast(), mcxt, ); }) };
     pub(crate) sift_pg_w6a_plan_has_l0(base: &sift_abi::HostRel, plan_io: &mut *const CPlanSnapshot, has_l0_out: &mut bool,) -> Result<(), sift_host::SiftError> => { let mcxt = sift_pg_base::pg::mcxt::mcxt_current(); crate::scope::store::pg::pg_try_copy(|| { *has_l0_out = crate::host::sift_plan_has_l0( base, &mut *ptr::from_mut(plan_io).cast(), <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(mcxt), ) }) };
 }
-pub(crate) fn sift_pg_w4_plan_map_put(
-    plan: &sift_pg_sys::pg::Plan,
-    ord: i32,
-    meta_gen: u64,
-    hash: u32,
-    maps: &CScopeMapMeasures,
-    lay: &CScopeLayoutFull,
-    has_bb: bool,
-    bb: Option<&crate::f2::cube::abi::SiftScopeBaseBinsC>,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
-            crate::host::sift_plan_scope_map_put(crate::host::SiftPlanScopeMapPutArgs {
-                snap: ptr::from_ref(plan).cast(),
-                ord,
-                meta_gen,
-                schema_hash: hash,
-                maps: ptr::from_ref(maps).cast(),
-                dims: ptr::from_ref(lay).cast(),
-                has_base_bins: has_bb,
-                base_bins: bb.map_or(ptr::null(), |b| ptr::from_ref(b).cast()),
-            });
-        })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_w4_plan_map_put(plan: &sift_pg_sys::pg::Plan, ord: i32, meta_gen: u64, hash: u32, maps: &CScopeMapMeasures, lay: &CScopeLayoutFull, has_bb: bool, bb: Option<&crate::f2::cube::abi::SiftScopeBaseBinsC>,) -> Result<(), sift_host::SiftError> => { crate::scope::store::pg::pg_try_copy(|| { crate::host::sift_plan_scope_map_put(crate::host::SiftPlanScopeMapPutArgs { snap: ptr::from_ref(plan).cast(), ord, meta_gen, schema_hash: hash, maps: ptr::from_ref(maps).cast(), dims: ptr::from_ref(lay).cast(), has_base_bins: has_bb, base_bins: bb.map_or(ptr::null(), |b| ptr::from_ref(b).cast()), }); }) };
 }
 #[inline]
 pub(crate) fn sift_pg_f2_store_open(

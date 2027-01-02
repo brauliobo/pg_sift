@@ -83,35 +83,8 @@ pub(crate) fn sift_pg_mem_code_lookup_raw(
         st
     })
 }
-pub(crate) fn sift_pg_keystore_word_codes(
-    st_p: &mut c_void,
-    w: &[i64],
-    m: &mut *mut i64,
-    n: &mut u32,
-    cap: &mut u32,
-    mt: &mut bool,
-    lim: u32,
-    ok: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut a_u3: u64 = 0;
-        let st = unsafe {
-            crate::scope::store::pg::storage::sift_f2s_pg_keystore_word_codes(
-                ptr::from_mut(st_p).cast(),
-                w.as_ptr().cast(),
-                ptr::from_mut(m).cast(),
-                n,
-                cap,
-                mt,
-                w.len() as u64,
-                u64::from(lim),
-                &raw mut a_u3,
-                err,
-            )
-        };
-        *ok = a_u3 != 0;
-        st
-    })
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_keystore_word_codes(st_p: &mut c_void, w: &[i64], m: &mut *mut i64, n: &mut u32, cap: &mut u32, mt: &mut bool, lim: u32, ok: &mut bool,) -> Result<(), sift_host::SiftError> => { sift_pg_base::guard::call_host(|err| { let mut a_u3: u64 = 0; let st = { crate::scope::store::pg::storage::sift_f2s_pg_keystore_word_codes( ptr::from_mut(st_p).cast(), w.as_ptr().cast(), ptr::from_mut(m).cast(), n, cap, mt, w.len() as u64, u64::from(lim), &raw mut a_u3, err, ) }; *ok = a_u3 != 0; st }) };
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_mem_open_rel(heap: *mut HostRel, index: *mut HostRel, spec: *const sift_abi::handles::SiftAggSpec, write: bool, map: *mut *mut sift_pg_base::abi::engine::CSiftKeyMap, oid: *mut u32) -> Result<(), sift_host::SiftError> => super::pg_open_keymap_rel(12, sift_pg_base::pg::held(heap), sift_pg_base::pg::held(index), spec.as_ref(), false, write, &mut *map, oid.as_mut());
@@ -119,30 +92,8 @@ sift_pg_base::pg_plain_fns! {
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w4_cdict_create(cx: *mut sift_abi::HostMemCtx, out: *mut *mut c_void) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| *out = crate::host::sift_cdict_create(cx).cast());
 }
-pub(crate) unsafe fn sift_pg_cdict_intern(
-    seen: *mut c_void,
-    s: *const c_char,
-    len: u32,
-    code_out: *mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::guard::call_host(|err| {
-            let mut a_u2: u64 = 0;
-            let st = {
-                crate::scope::store::pg::storage::sift_f2s_pg_cdict_intern(
-                    seen.cast(),
-                    s.cast(),
-                    u64::from(len),
-                    &raw mut a_u2,
-                    err,
-                )
-            };
-            {
-                sift_pg_base::guard::write_opt(code_out, a_u2 as u32)
-            };
-            st
-        })
-    }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_pg_cdict_intern(seen: *mut c_void, s: *const c_char, len: u32, code_out: *mut u32,) -> Result<(), sift_host::SiftError> => { sift_pg_base::guard::call_host(|err| { let mut a_u2: u64 = 0; let st = { crate::scope::store::pg::storage::sift_f2s_pg_cdict_intern( seen.cast(), s.cast(), u64::from(len), &raw mut a_u2, err, ) }; { sift_pg_base::guard::write_opt(code_out, a_u2 as u32) }; st }) };
 }
 pub(crate) fn sift_pg_part_dict_code(
     rel: &HostRel,

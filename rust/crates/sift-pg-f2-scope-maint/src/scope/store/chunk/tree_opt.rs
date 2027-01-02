@@ -200,18 +200,8 @@ fn opt_lru_read_sub(
         Ok(())
     }
 }
-fn read_opt_entry(r: &mut CScopeChunkReader, slot: usize, idx: u32) -> Result<CScopeOptSubEntry, SiftError> {
-    unsafe {
-        let oc: &CScopeOptCache = &r.opt_cache[slot];
-        if oc.has_entries {
-            let ptr = if !oc.ext_entries.is_null() { oc.ext_entries } else { oc.entries.as_ptr() };
-            return Ok(*ptr.add(idx as usize));
-        }
-        let idx_off = oc.idx_off;
-        let mut raw = [0u8; size_of::<CScopeOptSubEntry>()];
-        packed_read(r, idx_off + u64::from(idx) * (size_of::<CScopeOptSubEntry>() as u64), &mut raw)?;
-        Ok(ptr::read_unaligned(raw.as_ptr().cast::<CScopeOptSubEntry>()))
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    read_opt_entry(r: &mut CScopeChunkReader, slot: usize, idx: u32) -> Result<CScopeOptSubEntry, SiftError> => { let oc: &CScopeOptCache = &r.opt_cache[slot]; if oc.has_entries { let ptr = if !oc.ext_entries.is_null() { oc.ext_entries } else { oc.entries.as_ptr() }; return Ok(*ptr.add(idx as usize)); } let idx_off = oc.idx_off; let mut raw = [0u8; size_of::<CScopeOptSubEntry>()]; packed_read(r, idx_off + u64::from(idx) * (size_of::<CScopeOptSubEntry>() as u64), &mut raw)?; Ok(ptr::read_unaligned(raw.as_ptr().cast::<CScopeOptSubEntry>())) };
 }
 fn opt_blob_read(
     r: &mut CScopeChunkReader,

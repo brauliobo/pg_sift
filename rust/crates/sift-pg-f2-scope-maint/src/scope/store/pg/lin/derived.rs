@@ -422,22 +422,6 @@ pub(crate) fn sift_pg_w4_scope_ready_check(rel: &HostRel, ord: i32) -> Result<bo
         Ok(ok)
     }
 }
-#[inline]
-fn run_lineage_subxact<T>(
-    ctx: &mut T,
-    base: &sift_abi::HostRel,
-    floor: bool,
-    oid: u32,
-) -> Result<bool, sift_host::SiftError> {
-    let warned = crate::scope::store::pg::call_host_out(0, |warned, err| unsafe {
-        crate::scope::store::pg::storage::sift_f2s_pg_run_in_subxact(
-            core::ptr::from_mut(ctx).cast(),
-            base.as_ptr(),
-            u64::from(floor),
-            u64::from(oid),
-            warned,
-            err,
-        )
-    })?;
-    Ok(warned != 0)
+crate::scope::store::pg::pg_safe_fns! {
+    run_lineage_subxact<T>(ctx: &mut T, base: &sift_abi::HostRel, floor: bool, oid: u32,) -> Result<bool, sift_host::SiftError> => { let warned = crate::scope::store::pg::call_host_out(0, |warned, err| { crate::scope::store::pg::storage::sift_f2s_pg_run_in_subxact( core::ptr::from_mut(ctx).cast(), base.as_ptr(), u64::from(floor), u64::from(oid), warned, err, ) })?; Ok(warned != 0) };
 }

@@ -33,13 +33,8 @@ pub(crate) fn packed_read(r: &mut CScopeChunkReader, off: u64, dst: &mut [u8]) -
     }
     crate::scope::store::pg_leaf::ctree_packed_read(r, off, dst)
 }
-pub(crate) fn cx_alloc(cx: &HostMemCtx, bytes: usize) -> Result<*mut u8, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let p = unsafe { sift_host_alloc(cx.as_ptr(), ptr::null_mut(), bytes.max(1), 8, false, &mut eb) };
-    if p.is_null() {
-        return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
-    }
-    Ok(p.cast::<u8>())
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) cx_alloc(cx: &HostMemCtx, bytes: usize) -> Result<*mut u8, SiftError> => { let mut eb = SiftErrBuf::default(); let p = { sift_host_alloc(cx.as_ptr(), ptr::null_mut(), bytes.max(1), 8, false, &mut eb) }; if p.is_null() { return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb)); } Ok(p.cast::<u8>()) };
 }
 pub(crate) use crate::scope::store::hot_cache::hot_put;
 #[inline]

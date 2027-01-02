@@ -376,18 +376,8 @@ pub(crate) fn sift_f2s_dims_slab_exact(p: &CScopeParts, rb_ptr: &CRowBuf, want: 
         exact
     }
 }
-fn load_granule_str_codes(
-    v: &CGranuleView,
-    phys: i32,
-    n: usize,
-) -> Result<(Vec<u32>, Vec<bool>, CSiftGranuleDict, bool), sift_host::SiftError> {
-    unsafe {
-        let mut codes = vec![0u32; n];
-        let mut nl = vec![false; n];
-        let mut gd: CSiftGranuleDict = FromZeros::new_zeroed();
-        let coded = sift_pg_granule_str_codes(v, phys, codes.as_mut_ptr(), nl.as_mut_ptr(), &mut gd)?;
-        Ok((codes, nl, gd, coded))
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    load_granule_str_codes(v: &CGranuleView, phys: i32, n: usize,) -> Result<(Vec<u32>, Vec<bool>, CSiftGranuleDict, bool), sift_host::SiftError> => { let mut codes = vec![0u32; n]; let mut nl = vec![false; n]; let mut gd: CSiftGranuleDict = FromZeros::new_zeroed(); let coded = sift_pg_granule_str_codes(v, phys, codes.as_mut_ptr(), nl.as_mut_ptr(), &mut gd)?; Ok((codes, nl, gd, coded)) };
 }
 fn map_dict_entries<T>(gd: &CSiftGranuleDict, mut f: impl FnMut(&[u8]) -> T) -> Vec<T> {
     unsafe {
@@ -399,10 +389,6 @@ fn map_dict_entries<T>(gd: &CSiftGranuleDict, mut f: impl FnMut(&[u8]) -> T) -> 
             .collect()
     }
 }
-fn load_granule_str_cells(v: &CGranuleView, phys: i32, n: usize) -> Result<Vec<CSiftStrCell>, sift_host::SiftError> {
-    unsafe {
-        let mut cells = vec![<CSiftStrCell as FromZeros>::new_zeroed(); n];
-        sift_pg_granule_strs(v, phys, cells.as_mut_ptr())?;
-        Ok(cells)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    load_granule_str_cells(v: &CGranuleView, phys: i32, n: usize) -> Result<Vec<CSiftStrCell>, sift_host::SiftError> => { let mut cells = vec![<CSiftStrCell as FromZeros>::new_zeroed(); n]; sift_pg_granule_strs(v, phys, cells.as_mut_ptr())?; Ok(cells) };
 }

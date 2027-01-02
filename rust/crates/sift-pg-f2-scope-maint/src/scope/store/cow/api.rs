@@ -10,12 +10,8 @@ use core::ffi::c_char;
 use sift_abi::HostRel;
 use sift_abi::handles::SiftScopeMeta;
 use sift_pg_base::pg::frame::global as pg_global;
-pub(crate) unsafe fn sift_scope_cow_needs_repack(rel: &HostRel, root: &SiftPartDesc) -> bool {
-    unsafe {
-        crate::pg_result_val(Some(rel), || {
-            inspect_directory(rel, root, |spans| !spans.is_empty() && cow_dir_select_slice(spans, None))
-        })
-    }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_scope_cow_needs_repack(rel: &HostRel, root: &SiftPartDesc) -> bool => { crate::pg_result_val(Some(rel), || { inspect_directory(rel, root, |spans| !spans.is_empty() && cow_dir_select_slice(spans, None)) }) };
 }
 pub extern "C" fn sift_scope_cow_dead_bytes(
     rel: &HostRel,

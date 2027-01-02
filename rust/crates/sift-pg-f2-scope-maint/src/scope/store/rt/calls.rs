@@ -1,16 +1,13 @@
 use super::*;
 pub(crate) use crate::f2::scope::common::sift_scope_pairs_multiset;
 pub(crate) use crate::host::sift_part_tail_read;
-#[inline]
-pub(crate) fn sift_scope_am_owner(storage: &CScopeStorageFull) -> *mut sift_abi::HostRel {
-    unsafe { crate::f2::scope::common::sift_scope_am_owner(core::ptr::from_ref(storage).cast()) }.cast()
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_scope_am_owner(storage: &CScopeStorageFull) -> *mut sift_abi::HostRel => { crate::f2::scope::common::sift_scope_am_owner(core::ptr::from_ref(storage).cast()) }.cast();
 }
 pub(crate) use crate::f2::scope::store::types::{sift_maint_step_active, sift_maint_step_lock_waiter};
 pub(crate) use crate::host::sift_maint_step_bytes;
-#[inline]
-pub fn sift_derived_record(ledger: &SiftDerivedLedger, src_gen: u64) -> *const SiftDerivedRecord {
-    unsafe { crate::f2::preagg::derived_ledger_api::sift_derived_record(core::ptr::from_ref(ledger).cast(), src_gen) }
-        .cast()
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_derived_record(ledger: &SiftDerivedLedger, src_gen: u64) -> *const SiftDerivedRecord => { crate::f2::preagg::derived_ledger_api::sift_derived_record(core::ptr::from_ref(ledger).cast(), src_gen) } .cast();
 }
 pub(crate) use crate::f2::scope::store::mem_repl_rt::sift_mem_init;
 pub(crate) use crate::f2::scope::store::pg_leaf::sift_f2_step_budget;

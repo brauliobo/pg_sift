@@ -31,21 +31,9 @@ pub(crate) use crate::scope::store::cow::rt::{
 };
 
 use crate::scope::store::pg_leaf::sift_pg_seg_corrupt as sift_f2b_hook_cow_seg_corrupt;
-#[inline]
-pub(crate) fn cow_spans(dir: &CScopeCowDir) -> &[CScopeCowSpan] {
-    let n = dir.n as usize;
-    if n == 0 {
-        return &[];
-    }
-    unsafe { sift_pg_base::guard::opt_slice(core::ptr::from_ref(dir).add(1).cast(), n) }
-}
-#[inline]
-pub(crate) fn cow_spans_mut(dir: &mut CScopeCowDir) -> &mut [CScopeCowSpan] {
-    let n = dir.n as usize;
-    if n == 0 {
-        return &mut [];
-    }
-    unsafe { sift_pg_base::guard::opt_slice_mut(core::ptr::from_mut(dir).add(1).cast(), n) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) cow_spans(dir: &CScopeCowDir) -> &[CScopeCowSpan] => { let n = dir.n as usize; if n == 0 { return &[]; } { sift_pg_base::guard::opt_slice(core::ptr::from_ref(dir).add(1).cast(), n) } };
+    pub(crate) cow_spans_mut(dir: &mut CScopeCowDir) -> &mut [CScopeCowSpan] => { let n = dir.n as usize; if n == 0 { return &mut []; } { sift_pg_base::guard::opt_slice_mut(core::ptr::from_mut(dir).add(1).cast(), n) } };
 }
 pub(crate) use sift_abi::bytes::range_within;
 #[inline]

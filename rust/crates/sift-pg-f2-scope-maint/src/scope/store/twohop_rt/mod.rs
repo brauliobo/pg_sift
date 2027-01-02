@@ -29,12 +29,8 @@ use sift_pg_sys::pg::GetMemoryChunkSpace;
 mod pair_merge;
 pub use self::pair_merge::live_members;
 pub(crate) use self::pair_merge::{read_members, sift_f2s_merge_pairs};
-pub(crate) fn sift_f2s_pairs_array(n: u64, width: usize) -> *mut c_void {
-    let mut out = ptr::null_mut();
-    unsafe {
-        crate::pg_try_fn(core::ptr::null_mut(), || sift_pg_w5a_mcxt_alloc_huge((n.max(1) as usize) * width, &mut out))
-    };
-    out
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_pairs_array(n: u64, width: usize) -> *mut c_void => { let mut out = ptr::null_mut(); { crate::pg_try_fn(core::ptr::null_mut(), || sift_pg_w5a_mcxt_alloc_huge((n.max(1) as usize) * width, &mut out)) }; out };
 }
 #[cfg(feature = "testing")]
 fn map_bytes(pm: &mut SiftScopePairMapC) -> usize {

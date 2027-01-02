@@ -177,17 +177,8 @@ pub(crate) fn sift_f2b_hook_mm_count(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_mm_pick(
-    sort: *mut c_void,
-    st_ptr: &sift_pg_table::types::CSiftF2Store,
-    c_ptr: *mut c_void,
-    ms_ptr: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (im, ic) = finish_map_sort(&mut *sort)?;
-        finalize_pick(&im, &ic[..im.len()], &[], st_ptr, &mut *c_ptr.cast(), &mut *ms_ptr.cast());
-    }
-    Ok(())
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_f2b_hook_mm_pick(sort: *mut c_void, st_ptr: &sift_pg_table::types::CSiftF2Store, c_ptr: *mut c_void, ms_ptr: *mut c_void,) -> Result<(), sift_host::SiftError> => { { let (im, ic) = finish_map_sort(&mut *sort)?; finalize_pick(&im, &ic[..im.len()], &[], st_ptr, &mut *c_ptr.cast(), &mut *ms_ptr.cast()); } Ok(()) };
 }
 pub(crate) unsafe fn sift_f2b_hook_mm_from_p1(
     st_ptr: &sift_pg_table::types::CSiftF2Store,
@@ -298,30 +289,8 @@ pub(crate) unsafe fn sift_f2b_hook_mm_infer(
         sift_f2b_hook_mm_pick(sort, &*sc.store, c_ptr, ms_ptr)
     }
 }
-pub(crate) fn sift_f2b_hook_mm_want(
-    p: &crate::scope::store::structs::CScopeParts,
-    s: &CScopeSlot,
-    mm: CSiftMeasMask,
-    w: &mut [bool],
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let ms_ptr = (p.cfg().map_meas).cast::<CScopeMapMeasures>();
-        if ms_ptr.is_null() {
-            return Ok(());
-        }
-        let ms = &*ms_ptr;
-        for i in 0..usize::from(ms.n) {
-            let m = &ms.entry[i];
-            if mm.test(u32::from(m.slot))
-                && let Some((pr, k, v)) = map_phys_of(p, s, m)?
-            {
-                w[pr as usize] = true;
-                w[k as usize] = true;
-                w[v as usize] = true;
-            }
-        }
-        Ok(())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_mm_want(p: &crate::scope::store::structs::CScopeParts, s: &CScopeSlot, mm: CSiftMeasMask, w: &mut [bool],) -> Result<(), sift_host::SiftError> => { let ms_ptr = (p.cfg().map_meas).cast::<CScopeMapMeasures>(); if ms_ptr.is_null() { return Ok(()); } let ms = &*ms_ptr; for i in 0..usize::from(ms.n) { let m = &ms.entry[i]; if mm.test(u32::from(m.slot)) && let Some((pr, k, v)) = map_phys_of(p, s, m)? { w[pr as usize] = true; w[k as usize] = true; w[v as usize] = true; } } Ok(()) };
 }
 pub(crate) fn sift_f2b_hook_mm_part_exact(
     p_ptr: &crate::scope::store::structs::CScopeParts,

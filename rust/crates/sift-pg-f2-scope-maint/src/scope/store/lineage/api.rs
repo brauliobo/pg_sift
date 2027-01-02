@@ -13,17 +13,8 @@ pub unsafe extern "C" fn sift_f2_scope_prebuildable(rel: *mut sift_abi::HostRel)
     unsafe { crate::pg_try_fn(rel, || sift_rs_f2b_prebuildable(&*rel, &mut ret_val)) };
     ret_val
 }
-pub unsafe fn sift_f2s_lineage_fold_add(
-    buf: *mut CSiftLineageFoldBuf,
-    old_gen: u64,
-    tid: u64,
-    old_granule: u32,
-    old_row: u16,
-    flags: u16,
-) {
-    unsafe {
-        pg_global::result(|| sift_rs_f2b_lineage_fold_add(buf.as_mut(), old_gen, tid, old_granule, old_row, flags));
-    }
+sift_pg_base::pg_plain_fns! {
+    pub sift_f2s_lineage_fold_add(buf: *mut CSiftLineageFoldBuf, old_gen: u64, tid: u64, old_granule: u32, old_row: u16, flags: u16,) -> () => { pg_global::result(|| sift_rs_f2b_lineage_fold_add(buf.as_mut(), old_gen, tid, old_granule, old_row, flags)); };
 }
 pub extern "C" fn sift_f2s_lineage_parse_bytes(
     raw: Option<&mut u8>,
@@ -143,6 +134,6 @@ pub unsafe fn sift_f2s_commit_lineage_cas(
         });
     }
 }
-pub(crate) fn sift_f2s_lineage_prune(rel: &sift_abi::HostRel) {
-    unsafe { crate::pg_result(rel.as_ptr(), || sift_rs_f2b_lineage_prune(rel)) };
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_lineage_prune(rel: &sift_abi::HostRel) => { { crate::pg_result(rel.as_ptr(), || sift_rs_f2b_lineage_prune(rel)) }; };
 }

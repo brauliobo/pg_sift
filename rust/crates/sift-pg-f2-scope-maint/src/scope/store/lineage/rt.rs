@@ -80,23 +80,8 @@ const _: () = {
     assert!(offset_of!(CManifestEditPartial, release) == 272);
     assert!(offset_of!(CManifestEditPartial, update_scopes) == 304);
 };
-pub(crate) fn sift_f2b_hook_fold_buf_grow(
-    cx: &HostMemCtx,
-    old: Option<&mut CSiftLineageFoldedRow>,
-    bytes: usize,
-    out: &mut *mut CSiftLineageFoldedRow,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let p = match old {
-            None => sift_host_alloc(cx.as_ptr(), ptr::null_mut(), bytes.max(1), 0, false, err),
-            Some(old) => sift_host_realloc(ptr::from_mut(old).cast(), ptr::null_mut(), bytes.max(1), err),
-        };
-        if p.is_null() {
-            return SiftStatus::ErrOom;
-        }
-        *out = p.cast();
-        SiftStatus::Ok
-    })
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_fold_buf_grow(cx: &HostMemCtx, old: Option<&mut CSiftLineageFoldedRow>, bytes: usize, out: &mut *mut CSiftLineageFoldedRow,) -> Result<(), sift_host::SiftError> => { sift_pg_base::guard::call_host(|err| { let p = match old { None => sift_host_alloc(cx.as_ptr(), ptr::null_mut(), bytes.max(1), 0, false, err), Some(old) => sift_host_realloc(ptr::from_mut(old).cast(), ptr::null_mut(), bytes.max(1), err), }; if p.is_null() { return SiftStatus::ErrOom; } *out = p.cast(); SiftStatus::Ok }) };
 }
 pub fn read_lineage(rel: &HostRel, log: &mut CSiftLineageLog<'_>) -> Result<bool, sift_host::SiftError> {
     unsafe {
@@ -127,27 +112,8 @@ pub fn read_lineage(rel: &HostRel, log: &mut CSiftLineageLog<'_>) -> Result<bool
         Ok(parsed)
     }
 }
-pub(crate) fn sift_f2b_hook_lineage_prepare_run(
-    rel: &HostRel,
-    pid: u64,
-    in_bytes: &[u8],
-    st: usize,
-    no: i32,
-    o_s: &[sift_pg_base::abi::sift_types::CSiftPartDesc],
-    pgo: bool,
-    dd: u64,
-    ad: u64,
-    fd: bool,
-    fb: Option<&CSiftLineageFoldBuf>,
-    pr: &mut CLineagePrepared,
-) -> Result<(), sift_host::SiftError> {
-    *pr = sift_pg_base::zero::FromZeros::new_zeroed();
-    if no <= 0 {
-        return Ok(());
-    }
-    sift_pg_transform_prepare_generic(rel, pid, in_bytes, st, no, o_s, pgo, dd, ad, fd, fb, unsafe {
-        &mut *ptr::from_mut(pr).cast()
-    })
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_lineage_prepare_run(rel: &HostRel, pid: u64, in_bytes: &[u8], st: usize, no: i32, o_s: &[sift_pg_base::abi::sift_types::CSiftPartDesc], pgo: bool, dd: u64, ad: u64, fd: bool, fb: Option<&CSiftLineageFoldBuf>, pr: &mut CLineagePrepared,) -> Result<(), sift_host::SiftError> => { *pr = sift_pg_base::zero::FromZeros::new_zeroed(); if no <= 0 { return Ok(()); } sift_pg_transform_prepare_generic(rel, pid, in_bytes, st, no, o_s, pgo, dd, ad, fd, fb, { &mut *ptr::from_mut(pr).cast() }) };
 }
 fn attach_prepared_to_edit(
     pr: &mut CLineagePrepared,

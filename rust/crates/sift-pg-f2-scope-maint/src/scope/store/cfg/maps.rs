@@ -35,10 +35,6 @@ pub(crate) use crate::scope::store::mm_rt::{
 pub(crate) use crate::scope::store::mm_rt::{
     sift_f2b_hook_mm_possible as sift_f2s_maps_possible, sift_f2b_hook_mm_reads as sift_f2s_map_reads,
 };
-pub unsafe fn sift_f2s_kept(
-    store: *const sift_pg_table::types::CSiftF2Store,
-    sp: *const core::ffi::c_void,
-    leaf: i32,
-) -> bool {
-    unsafe { kept(&*store.cast(), sp.cast::<crate::scope::store::cfg::structs::CScopeKeyDecl>().as_ref(), leaf) }
+sift_pg_base::pg_plain_fns! {
+    pub sift_f2s_kept(store: *const sift_pg_table::types::CSiftF2Store, sp: *const core::ffi::c_void, leaf: i32,) -> bool => { kept(&*store.cast(), sp.cast::<crate::scope::store::cfg::structs::CScopeKeyDecl>().as_ref(), leaf) };
 }

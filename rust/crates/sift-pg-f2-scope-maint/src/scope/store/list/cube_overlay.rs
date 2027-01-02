@@ -72,24 +72,9 @@ fn add_fact_from_key_map(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-unsafe fn extract_and_add_rowbuf(
-    p_ptr: &CScopeParts,
-    added: &mut ListCubeBuilder,
-    keys: &[i64],
-    rb_ptr: *const CRowBuf,
-    r: usize,
-    grp: &CSiftScopeListCubeGroup,
-    m: i64,
-    tb: i32,
-    elem_strs: &mut Vec<[Option<&[u8]>; SIFT_SLC_MAX_STR]>,
-    elem_vals: &mut Vec<[Option<f64>; SIFT_SLC_MAX_VAL]>,
-) -> bool {
-    if rb_ptr.is_null() || !unsafe { extract_rowbuf_fact(&*rb_ptr, r, grp, elem_strs, elem_vals) } {
-        return false;
-    }
-    add_fact_owned_keys(p_ptr, added, keys, m, tb, elem_strs, elem_vals);
-    true
+sift_pg_base::pg_plain_fns! {
+    #[allow(clippy::too_many_arguments)]
+    extract_and_add_rowbuf(p_ptr: &CScopeParts, added: &mut ListCubeBuilder, keys: &[i64], rb_ptr: *const CRowBuf, r: usize, grp: &CSiftScopeListCubeGroup, m: i64, tb: i32, elem_strs: &mut Vec<[Option<&[u8]>; SIFT_SLC_MAX_STR]>, elem_vals: &mut Vec<[Option<f64>; SIFT_SLC_MAX_VAL]>,) -> bool => { if rb_ptr.is_null() || !{ extract_rowbuf_fact(&*rb_ptr, r, grp, elem_strs, elem_vals) } { return false; } add_fact_owned_keys(p_ptr, added, keys, m, tb, elem_strs, elem_vals); true };
 }
 
 #[allow(clippy::too_many_arguments)]

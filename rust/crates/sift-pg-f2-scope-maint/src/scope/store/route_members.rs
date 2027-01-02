@@ -396,12 +396,8 @@ pub(super) fn route_members_keys(
     }
     finish_route_members_keys(&mut keys_vec, &keyless_vec, &multi_offs, &multi_cnts, &multi_keys)
 }
-fn fetch_rmask_one(m: &crate::cube::abi::SiftScopeMetaC, key: i64) -> Result<SiftScopeReadMaskC, SiftError> {
-    let mut mask = SiftScopeReadMaskC::default();
-    unsafe {
-        sift_rs_f2a_scope_rmask_members(m, &[key], None, &mut mask)?;
-    }
-    Ok(mask)
+crate::scope::store::pg::pg_safe_fns! {
+    fetch_rmask_one(m: &crate::cube::abi::SiftScopeMetaC, key: i64) -> Result<SiftScopeReadMaskC, SiftError> => { let mut mask = SiftScopeReadMaskC::default(); { sift_rs_f2a_scope_rmask_members(m, &[key], None, &mut mask)?; } Ok(mask) };
 }
 pub(crate) fn sift_rs_f2b_member_mask_multi(
     m: &crate::cube::abi::SiftScopeMetaC,

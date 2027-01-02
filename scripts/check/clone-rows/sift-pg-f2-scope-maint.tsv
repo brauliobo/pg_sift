@@ -89,8 +89,6 @@
 6	fn	clip_span
 11	fn	collect_base_part_cb
 22	fn	cow_decode_block
-7	fn	cow_spans_mut
-6	fn	create_temp_mcxt
 11	fn	cube_has_ext_top2
 10	fn	days_from_civil
 10	fn	decode_c_aos_cells_into
@@ -173,18 +171,15 @@
 13	fn	sift_derived_base_of
 11	fn	sift_derived_bind
 4	fn	sift_derived_predicate_end
-15	fn	sift_f2_scope_fuse_begin
 10	fn	sift_f2_scope_fuse_finish
 4	fn	sift_f2a_handoff_finish
 12	fn	sift_f2a_map_meas_write
 11	fn	sift_f2a_probe_key_at
 7	fn	sift_f2b_hook_dv_delta_copy_in
-10	fn	sift_f2b_hook_dv_entry_rows
 54	fn	sift_f2s_added_rows
 10	fn	sift_f2s_derived_readiness
 11	fn	sift_f2s_lineage_has_consumers
 12	fn	sift_f2s_lists_want
-15	fn	sift_f2s_mem_open
 3	fn	sift_f8_quiet
 3	fn	sift_hdr_rings
 8	fn	sift_list_lookup_source

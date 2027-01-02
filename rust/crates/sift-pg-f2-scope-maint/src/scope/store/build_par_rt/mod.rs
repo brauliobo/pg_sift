@@ -617,19 +617,8 @@ fn open_merge_readers<'a>(
     }
     Ok(sources)
 }
-fn close_merge_readers(readers: &mut MergeReaders) {
-    unsafe {
-        if let Some(mut inputs) = readers.take() {
-            for input in { inputs.as_mut() } {
-                if input.meta.len > 0 {
-                    {
-                        sift_scope_meta_close(&mut input.meta)
-                    };
-                }
-                input.reader.close();
-            }
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    close_merge_readers(readers: &mut MergeReaders) => { if let Some(mut inputs) = readers.take() { for input in { inputs.as_mut() } { if input.meta.len > 0 { { sift_scope_meta_close(&mut input.meta) }; } input.reader.close(); } } };
 }
 extern "C" fn range_done_cb() {
     Phase::RangeDone.visit();

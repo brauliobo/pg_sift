@@ -32,51 +32,9 @@ impl CScopeParts {
 }
 
 /* ---- DV entry / slot_dirty / gone orchestration ---- */
-pub(crate) fn sift_f2b_hook_dv_entry_rows(e_ptr: &CScopeDvDeltaEntry, out_ptr: &mut SiftScopeRowsFullC) {
-    unsafe {
-        let e = &*e_ptr;
-        let mut r = SiftScopeRowsFullC {
-            n: e.nrows,
-            member: e.member,
-            time: e.time,
-            time_null: e.time_null,
-            ..Default::default()
-        };
-        for d in 0..usize::from(e.ndims).min(SIFT_SCOPE_DIMS_CAP) {
-            r.dim[d] = e.dim[d];
-        }
-        for m in 0..usize::from(e.nmeas).min(SIFT_SCOPE_MEAS_CAP) {
-            r.meas[m] = e.meas[m];
-            r.meas_null[m] = e.meas_null[m];
-        }
-        ptr::write(out_ptr, r);
-    }
-}
-pub(crate) fn copy_dims_meas_row(
-    dst_dim: &[*mut i64],
-    dst_meas: &[*mut i64],
-    dst_meas_null: &[*mut u8],
-    k: usize,
-    src_dim: &[*const i64],
-    src_meas: &[*const i64],
-    src_meas_null: &[*const u8],
-    i: usize,
-    nd: usize,
-    nm: usize,
-) {
-    unsafe {
-        for d in 0..nd {
-            if !dst_dim[d].is_null() && !src_dim[d].is_null() {
-                *dst_dim[d].add(k) = *src_dim[d].add(i);
-            }
-        }
-        for m in 0..nm {
-            if !dst_meas[m].is_null() && !src_meas[m].is_null() {
-                *dst_meas[m].add(k) = *src_meas[m].add(i);
-                *dst_meas_null[m].add(k) = *src_meas_null[m].add(i);
-            }
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_dv_entry_rows(e_ptr: &CScopeDvDeltaEntry, out_ptr: &mut SiftScopeRowsFullC) => { let e = &*e_ptr; let mut r = SiftScopeRowsFullC { n: e.nrows, member: e.member, time: e.time, time_null: e.time_null, ..Default::default() }; for d in 0..usize::from(e.ndims).min(SIFT_SCOPE_DIMS_CAP) { r.dim[d] = e.dim[d]; } for m in 0..usize::from(e.nmeas).min(SIFT_SCOPE_MEAS_CAP) { r.meas[m] = e.meas[m]; r.meas_null[m] = e.meas_null[m]; } ptr::write(out_ptr, r); };
+    pub(crate) copy_dims_meas_row(dst_dim: &[*mut i64], dst_meas: &[*mut i64], dst_meas_null: &[*mut u8], k: usize, src_dim: &[*const i64], src_meas: &[*const i64], src_meas_null: &[*const u8], i: usize, nd: usize, nm: usize,) => { for d in 0..nd { if !dst_dim[d].is_null() && !src_dim[d].is_null() { *dst_dim[d].add(k) = *src_dim[d].add(i); } } for m in 0..nm { if !dst_meas[m].is_null() && !src_meas[m].is_null() { *dst_meas[m].add(k) = *src_meas[m].add(i); *dst_meas_null[m].add(k) = *src_meas_null[m].add(i); } } };
 }
 fn copy_dv_row(out: &mut CScopeDvDeltaEntry, rows: &SiftScopeRowsFullC, i: usize) {
     let n = out.nrows as usize;
@@ -302,40 +260,8 @@ pub(crate) fn materialize_gone(
         Ok(())
     }
 }
-fn note_gone(p: &CScopeParts, ok: bool, ngran: u32) {
-    unsafe {
-        if !ok {
-            p.gone_many.set(true);
-        }
-        let gone_rows = if p.gone.get().is_null() { 0u64 } else { u64::from((*p.gone.get()).n) };
-        sift_pg_xs_add_gone(gone_rows, u64::from(ngran));
-        p.gone_loaded.set(p.gone_span.get());
-        p.gone_read.set(true);
-    }
-}
-pub(crate) fn gone_months(
-    meta: &crate::cube::abi::SiftScopeMetaC,
-    key: i64,
-) -> Result<Option<Vec<SiftScopeMonthBucketC>>, sift_host::SiftError> {
-    unsafe {
-        let Some((_, root)) = sift_rs_f2a_scope_l2_find_ord(meta, key)? else { return Ok(None) };
-        let mut n = 0;
-        sift_rs_f2a_scope_monthmap_nmonths(meta, &root, &mut n)?;
-        let mut buckets = vec![SiftScopeMonthBucketC::default(); n as usize];
-        if n > 0 {
-            sift_rs_f2a_scope_monthmap_buckets(meta, &root, &mut buckets, n, &mut 0)?;
-        }
-        Ok(Some(buckets))
-    }
-}
-pub(crate) fn gone_keys(p: &CScopeParts) -> Result<Option<std::borrow::Cow<'_, [i64]>>, sift_host::SiftError> {
-    if !p.keys.is_empty() {
-        return Ok(Some(std::borrow::Cow::Borrowed(&p.keys)));
-    }
-    let Some(meta) = (unsafe { p.meta.as_ref() }) else { return Ok(None) };
-    if meta.hdr.nkeys > 256 {
-        return Ok(None);
-    }
-    let keys = (0..meta.hdr.nkeys).map(|i| root_at(meta, i).map(|r| r.scope_key)).collect::<Result<Vec<_>, _>>()?;
-    Ok(Some(std::borrow::Cow::Owned(keys)))
+crate::scope::store::pg::pg_safe_fns! {
+    note_gone(p: &CScopeParts, ok: bool, ngran: u32) => { if !ok { p.gone_many.set(true); } let gone_rows = if p.gone.get().is_null() { 0u64 } else { u64::from((*p.gone.get()).n) }; sift_pg_xs_add_gone(gone_rows, u64::from(ngran)); p.gone_loaded.set(p.gone_span.get()); p.gone_read.set(true); };
+    pub(crate) gone_months(meta: &crate::cube::abi::SiftScopeMetaC, key: i64,) -> Result<Option<Vec<SiftScopeMonthBucketC>>, sift_host::SiftError> => { let Some((_, root)) = sift_rs_f2a_scope_l2_find_ord(meta, key)? else { return Ok(None) }; let mut n = 0; sift_rs_f2a_scope_monthmap_nmonths(meta, &root, &mut n)?; let mut buckets = vec![SiftScopeMonthBucketC::default(); n as usize]; if n > 0 { sift_rs_f2a_scope_monthmap_buckets(meta, &root, &mut buckets, n, &mut 0)?; } Ok(Some(buckets)) };
+    pub(crate) gone_keys(p: &CScopeParts) -> Result<Option<std::borrow::Cow<'_, [i64]>>, sift_host::SiftError> => { if !p.keys.is_empty() { return Ok(Some(std::borrow::Cow::Borrowed(&p.keys))); } let Some(meta) = ({ p.meta.as_ref() }) else { return Ok(None) }; if meta.hdr.nkeys > 256 { return Ok(None); } let keys = (0..meta.hdr.nkeys).map(|i| root_at(meta, i).map(|r| r.scope_key)).collect::<Result<Vec<_>, _>>()?; Ok(Some(std::borrow::Cow::Owned(keys))) };
 }

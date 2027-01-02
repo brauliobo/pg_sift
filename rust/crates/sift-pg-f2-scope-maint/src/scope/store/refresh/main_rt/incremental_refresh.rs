@@ -5,15 +5,8 @@ use crate::scope::store::pg::fact_table::FactTable;
 use sift_f2_scope_store::refresh::{Mode, RefreshRequest, Refreshed};
 use sift_pg_base::pg::RegisteredSnap;
 use sift_pg_base::zero::FromZeros;
-pub(crate) fn cap_maint_reader_lru(m: &mut SiftScopeMetaC) {
-    if !m.chunk_reader.is_null() {
-        let cr = unsafe { &mut *m.chunk_reader.cast::<CScopeChunkReader>() };
-        cr.nlru = sift_f2_scope_store::refresh_exec::compute_maint_lru_slots(
-            (sift_pg_w6b_mem_raw_maint() / 8) as usize,
-            SIFT_SCOPE_CHUNK_BYTES,
-            SIFT_SCOPE_SUB_LRU_SLOTS as u32,
-        );
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) cap_maint_reader_lru(m: &mut SiftScopeMetaC) => { if !m.chunk_reader.is_null() { let cr = { &mut *m.chunk_reader.cast::<CScopeChunkReader>() }; cr.nlru = sift_f2_scope_store::refresh_exec::compute_maint_lru_slots( (sift_pg_w6b_mem_raw_maint() / 8) as usize, SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_SUB_LRU_SLOTS as u32, ); } };
 }
 impl ScopeBuild<'_> {
     pub(crate) fn refresh_separate(

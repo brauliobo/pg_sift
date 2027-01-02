@@ -73,17 +73,8 @@ pub static sift_f2_scope_proj_em_stats: PgBackendRaw<CScopeProjEmTestStats> =
         em_sparse_drops: 0,
         em_slot_cache_hits: 0,
     });
-pub(crate) fn sift_pg_w6a_md5_hex(data: &[u8], hex_out: &mut [c_char; 33]) -> Result<(), sift_host::SiftError> {
-    let ok = unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            let mut merr: *const c_char = ptr::null();
-            pg_md5_hash(data.as_ptr().cast(), data.len(), hex_out.as_mut_ptr(), &raw mut merr)
-        })
-    }?;
-    if !ok {
-        return Err(crate::err_of(SiftStatus::ErrInvariant, "could not compute the digest of the summary"));
-    }
-    Ok(())
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_w6a_md5_hex(data: &[u8], hex_out: &mut [c_char; 33]) -> Result<(), sift_host::SiftError> => { let ok = { sift_pg_base::pg::pg_try_call(|| { let mut merr: *const c_char = ptr::null(); pg_md5_hash(data.as_ptr().cast(), data.len(), hex_out.as_mut_ptr(), &raw mut merr) }) }?; if !ok { return Err(crate::err_of(SiftStatus::ErrInvariant, "could not compute the digest of the summary")); } Ok(()) };
 }
 pub extern "C" fn sift_rs_f2b_scope_note(mode: Option<&c_char>, built: bool) {
     let mode_p = mode.map_or(ptr::null(), ptr::from_ref);
@@ -148,15 +139,8 @@ sift_pg_base::pg_plain_fns! {
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) return_reset_stats_row<T>(fcinfo: &sift_abi::HostCallInfo, st: &mut T, vals: &[i64]) -> usize => { if arg_bool(fcinfo.as_ptr(), 0) { let st_bytes: *mut u8 = ptr::from_mut(st).cast(); sift_pg_base::guard::opt_slice_mut(st_bytes, core::mem::size_of::<T>()).fill(0); } return_i64_row(fcinfo, vals) };
 }
-#[inline]
-fn open_rel_and_heap(fcinfo: &sift_abi::HostCallInfo, lock: u64) -> (*mut c_void, *mut c_void) {
-    unsafe {
-        let rel = open_column_index(fcinfo, lock);
-        let idx = sift_pg_sys::pg_relation_index(rel.cast());
-        let hoid = if idx.is_null() { 0 } else { sift_pg_sys::pg_pg_index_indrelid(idx) };
-        let fact = open_share(rel.cast(), u64::from(hoid));
-        (rel, fact)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    open_rel_and_heap(fcinfo: &sift_abi::HostCallInfo, lock: u64) -> (*mut c_void, *mut c_void) => { let rel = open_column_index(fcinfo, lock); let idx = sift_pg_sys::pg_relation_index(rel.cast()); let hoid = if idx.is_null() { 0 } else { sift_pg_sys::pg_pg_index_indrelid(idx) }; let fact = open_share(rel.cast(), u64::from(hoid)); (rel, fact) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) return_i64_row(fcinfo: &sift_abi::HostCallInfo, vals: &[i64]) -> usize => { let mut v = [0usize; 24]; let n = [false; 24]; for (dst, &val) in v.iter_mut().zip(vals.iter()) { *dst = val as usize; } composite_result(fcinfo.as_ptr(), v.as_ptr().cast(), n.as_ptr().cast()) };

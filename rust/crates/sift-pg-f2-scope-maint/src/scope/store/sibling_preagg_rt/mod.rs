@@ -397,39 +397,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
         })
     }
 }
-pub(crate) unsafe fn sift_f2s_sibling_preagg_close(sp_ptr: *mut CSiblingPreagg) {
-    unsafe {
-        if sp_ptr.is_null() {
-            return;
-        }
-        let sp = &mut *sp_ptr;
-        let cands_s = sift_pg_base::guard::opt_slice_mut(sp.cands, sp.ncands.max(0) as usize);
-        for i in 0..sp.ncands.max(0) as usize {
-            sift_preagg_stored_close(&mut cands_s[i].stored);
-        }
-        let cx = sp.cx;
-        pg_global::result(|| sift_pg_base::pg::mcxt::host_mcxt_delete(cx));
-    }
-}
-pub(crate) unsafe fn sift_f2s_preagg_measures_to_leaves(
-    cd: &CPreaggCubeFull,
-    grp: *const u8,
-    meas_map: *const i32,
-    shape: *const SiftScopeShapeC,
-    extra_zflags: u8,
-    leaves: *mut SiftScopeLeafAggC,
-) {
-    unsafe {
-        let sh = &*shape;
-        let csz = sift_pg_w4_pag_cell_size(&*cd);
-        pg_global::result(|| {
-            sift_rs_f2b_preagg_measures_to_leaves(
-                opt_slice(grp, csz as usize),
-                opt_slice(meas_map, usize::from(sh.nmeas)),
-                sh.float_meas,
-                extra_zflags,
-                sift_pg_base::guard::opt_slice_mut(leaves, usize::from(sh.nmeas)),
-            )
-        });
-    }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_f2s_sibling_preagg_close(sp_ptr: *mut CSiblingPreagg) -> () => { if sp_ptr.is_null() { return; } let sp = &mut *sp_ptr; let cands_s = sift_pg_base::guard::opt_slice_mut(sp.cands, sp.ncands.max(0) as usize); for i in 0..sp.ncands.max(0) as usize { sift_preagg_stored_close(&mut cands_s[i].stored); } let cx = sp.cx; pg_global::result(|| sift_pg_base::pg::mcxt::host_mcxt_delete(cx)); };
+    pub(crate) sift_f2s_preagg_measures_to_leaves(cd: &CPreaggCubeFull, grp: *const u8, meas_map: *const i32, shape: *const SiftScopeShapeC, extra_zflags: u8, leaves: *mut SiftScopeLeafAggC,) -> () => { let sh = &*shape; let csz = sift_pg_w4_pag_cell_size(&*cd); pg_global::result(|| { sift_rs_f2b_preagg_measures_to_leaves( opt_slice(grp, csz as usize), opt_slice(meas_map, usize::from(sh.nmeas)), sh.float_meas, extra_zflags, sift_pg_base::guard::opt_slice_mut(leaves, usize::from(sh.nmeas)), ) }); };
 }

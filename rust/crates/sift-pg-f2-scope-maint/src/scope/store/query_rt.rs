@@ -28,15 +28,8 @@ crate::scope::store::pg::pg_safe_fns! {
 }
 pub(crate) use crate::scope::store::over::delta_rt::sift_f2s_snap_cacheable as sift_pg_over_snap_cacheable;
 pub(crate) use crate::scope::store::over::rt::sift_f2s_overlay_cap as sift_pg_over_overlay_cap;
-#[inline]
-pub(crate) fn rmask_want(m: &SiftScopeReadMaskC, g: u32) -> bool {
-    if m.want.is_null() {
-        return true;
-    }
-    if g >= m.n {
-        return false;
-    }
-    (unsafe { *m.want.add((g >> 6) as usize) } & (1u64 << (g & 63))) != 0
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) rmask_want(m: &SiftScopeReadMaskC, g: u32) -> bool => { if m.want.is_null() { return true; } if g >= m.n { return false; } ({ *m.want.add((g >> 6) as usize) } & (1u64 << (g & 63))) != 0 };
 }
 #[inline]
 pub(crate) fn rmask_want_span(m: &SiftScopeReadMaskC, first: u32, ng: u32) -> bool {
@@ -52,10 +45,8 @@ pub(crate) fn rmask_want_span(m: &SiftScopeReadMaskC, first: u32, ng: u32) -> bo
     false
 }
 /* ---- Direct f2a_cube_ffi & pure-Rust struct accessors ---- */
-pub(crate) fn sift_f2b_hook_sink_day_invariant(at: i64, nd: u32) -> Result<(), sift_host::SiftError> {
-    let msg = format!("scope overlay: a row of day {at} of {nd}");
-    let cmsg = CString::new(msg).unwrap_or_default();
-    unsafe { sift_pg_invariant_fail(cmsg.as_ptr()) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_sink_day_invariant(at: i64, nd: u32) -> Result<(), sift_host::SiftError> => { let msg = format!("scope overlay: a row of day {at} of {nd}"); let cmsg = CString::new(msg).unwrap_or_default(); { sift_pg_invariant_fail(cmsg.as_ptr()) } };
 }
 pub(crate) fn string_bucket(key: &[u8]) -> usize {
     (hash_bytes(key) % (2 * (SIFT_SCOPE_MEAS_CAP as u32))) as usize
@@ -63,23 +54,8 @@ pub(crate) fn string_bucket(key: &[u8]) -> usize {
 pub(crate) fn sift_f2b_hook_gone_cacheable(p: &crate::scope::store::structs::CScopeParts) -> bool {
     p.pair_gen != 0 && p.changed.is_empty() && sift_pg_over_snap_cacheable(p)
 }
-pub(crate) fn sift_f2b_hook_pend_need_mask(p: &CScopeParts, mr: &super::types::CManifestRead) -> bool {
-    unsafe {
-        let xmin = sift_pg_vis_snap_xmin(p.snap);
-        let mr_n = mr.n;
-        let tails_s = sift_pg_base::guard::opt_slice(p.tails, mr_n.max(0) as usize);
-        for k in 0..(mr_n.max(0) as usize) {
-            if tails_s[k].pd_head != INVALID_BLOCK_NUMBER {
-                return true;
-            }
-        }
-        for s in p.base_slots() {
-            if !(sift_pg_vis_part_inserts_settled(&s.d, xmin)) {
-                return true;
-            }
-        }
-        false
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_pend_need_mask(p: &CScopeParts, mr: &super::types::CManifestRead) -> bool => { let xmin = sift_pg_vis_snap_xmin(p.snap); let mr_n = mr.n; let tails_s = sift_pg_base::guard::opt_slice(p.tails, mr_n.max(0) as usize); for k in 0..(mr_n.max(0) as usize) { if tails_s[k].pd_head != INVALID_BLOCK_NUMBER { return true; } } for s in p.base_slots() { if !(sift_pg_vis_part_inserts_settled(&s.d, xmin)) { return true; } } false };
 }
 fn same_span(a: &CSiftScopeSpan, b: &CSiftScopeSpan) -> bool {
     a.all == b.all && (a.all || (a.lo == b.lo && a.hi_open == b.hi_open && (a.hi_open || a.hi == b.hi)))

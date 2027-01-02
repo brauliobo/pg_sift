@@ -429,22 +429,8 @@ fn build_all_inner(
         Ok(replaced)
     }
 }
-pub(super) fn build_all(
-    heap: &sift_abi::HostRel,
-    rel: &sift_abi::HostRel,
-    action: SummaryAction,
-    flags: u8,
-    run: &CF2ScopeRun,
-    done: u32,
-) -> bool {
-    let mut replaced = false;
-    unsafe {
-        crate::pg_result(rel.as_ptr(), || {
-            replaced = build_all_inner(heap, rel, action, flags, run, done)?;
-            Ok(())
-        });
-    }
-    replaced
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) build_all(heap: &sift_abi::HostRel, rel: &sift_abi::HostRel, action: SummaryAction, flags: u8, run: &CF2ScopeRun, done: u32,) -> bool => { let mut replaced = false; { crate::pg_result(rel.as_ptr(), || { replaced = build_all_inner(heap, rel, action, flags, run, done)?; Ok(()) }); } replaced };
 }
 pub unsafe extern "C" fn sift_f2_scope_build(heap: *mut sift_abi::HostRel, rel: *mut sift_abi::HostRel, done: u32) {
     let run = CF2ScopeRun { workers: sift_pg_w6b_max_par_maint_workers(), ..Default::default() };

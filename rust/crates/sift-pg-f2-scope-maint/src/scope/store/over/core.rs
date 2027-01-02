@@ -200,16 +200,8 @@ pub(crate) fn sift_rs_f2b_sink_add(
         sift_rs_f2a_scube_add_row(&mut *c.cast(), &*ptr::from_ref(r).cast(), i, sink.bin_cut)
     }
 }
-pub fn sift_f2s_sink_take(sink: &mut CSiftF2sSink, d: i32) -> *mut c_void {
-    unsafe {
-        if d < sink.d_lo || i64::from(d) - i64::from(sink.d_lo) >= i64::from(sink.nd) {
-            return ptr::null_mut();
-        }
-        let slot = sink.day.add((d - sink.d_lo) as usize);
-        let c = *slot;
-        *slot = ptr::null_mut();
-        c
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_f2s_sink_take(sink: &mut CSiftF2sSink, d: i32) -> *mut c_void => { if d < sink.d_lo || i64::from(d) - i64::from(sink.d_lo) >= i64::from(sink.nd) { return ptr::null_mut(); } let slot = sink.day.add((d - sink.d_lo) as usize); let c = *slot; *slot = ptr::null_mut(); c };
 }
 pub(crate) fn sift_rs_f2b_rowset_run_sink(
     a: &crate::scope::store::structs::CScopeRowSet,

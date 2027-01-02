@@ -54,45 +54,17 @@ use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_plan_cache_get as sift_pg_w4_plan_cache_get;
 use std::fmt::Write as _;
-#[inline]
-unsafe fn sift_scope_cube_live(
-    m: &SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
-    q: &SiftScopeQueryNeedsC,
-    ent: ScopeEntity<'_>,
-    out: &mut SiftScopeCubeAccC,
-    st: *mut c_void,
-) -> bool {
-    unsafe { crate::f2::cube::api_build::sift_scope_cube_live(m, r, q, ent, out, st.cast()) }
-}
-#[inline]
-unsafe fn sift_scope_ring_excl_mask(m: &SiftScopeMetaC, r: *const SiftScopeL2RootC, ring: u32) -> u64 {
-    unsafe { crate::f2::cube::api_build::sift_scope_ring_excl_mask(m, r.cast(), ring) }
+sift_pg_base::pg_plain_fns! {
+    sift_scope_cube_live(m: &SiftScopeMetaC, r: *const SiftScopeL2RootC, q: &SiftScopeQueryNeedsC, ent: ScopeEntity<'_>, out: &mut SiftScopeCubeAccC, st: *mut c_void,) -> bool => { crate::f2::cube::api_build::sift_scope_cube_live(m, r, q, ent, out, st.cast()) };
+    sift_scope_ring_excl_mask(m: &SiftScopeMetaC, r: *const SiftScopeL2RootC, ring: u32) -> u64 => { crate::f2::cube::api_build::sift_scope_ring_excl_mask(m, r.cast(), ring) };
 }
 use crate::f2::cube::api_io::sift_v3_key_months;
-#[inline]
-unsafe fn sift_scube_write(d: *mut StringInfoDataC, c: &SiftScopeCubeAccC) {
-    unsafe { crate::f2::cube::api_io::sift_scube_write(d.cast(), c) }
+sift_pg_base::pg_plain_fns! {
+    sift_scube_write(d: *mut StringInfoDataC, c: &SiftScopeCubeAccC) -> () => { crate::f2::cube::api_io::sift_scube_write(d.cast(), c) };
 }
-fn si_append(d: &mut StringInfoDataC, bytes: &[u8]) {
-    if !bytes.is_empty() {
-        unsafe {
-            crate::pg_try_fn(core::ptr::null_mut(), || {
-                sift_pg_base::string_info::append(core::ptr::from_mut(d).cast(), bytes)
-            })
-        };
-    }
-}
-fn put_cube(d: &mut StringInfoDataC, m: &SiftScopeMetaC, r: &SiftScopeL2RootC, month: i32) {
-    unsafe {
-        let mut c = SiftScopeCubeAccC::default();
-        if !(sift_scope_key_cube(m, r, month, &mut c)) {
-            return;
-        }
-        si_append(d, &month.to_ne_bytes());
-        sift_scube_write(d, &c);
-        sift_scube_free(&mut c);
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    si_append(d: &mut StringInfoDataC, bytes: &[u8]) => { if !bytes.is_empty() { { crate::pg_try_fn(core::ptr::null_mut(), || { sift_pg_base::string_info::append(core::ptr::from_mut(d).cast(), bytes) }) }; } };
+    put_cube(d: &mut StringInfoDataC, m: &SiftScopeMetaC, r: &SiftScopeL2RootC, month: i32) => { let mut c = SiftScopeCubeAccC::default(); if !(sift_scope_key_cube(m, r, month, &mut c)) { return; } si_append(d, &month.to_ne_bytes()); sift_scube_write(d, &c); sift_scube_free(&mut c); };
 }
 fn put_month_granules(d: &mut StringInfoDataC, m: &SiftScopeMetaC, r: &SiftScopeL2RootC) {
     unsafe {

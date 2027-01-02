@@ -382,23 +382,9 @@ impl<'a> GranScanCtx<'a> {
     }
 }
 
-#[inline]
-fn rowbuf_leaf_tagged(rb: &CRowBuf, leaf: usize, idx: usize) -> bool {
-    unsafe {
-        if rb.tag.is_null() {
-            return false;
-        }
-        let tp = *rb.tag.add(leaf);
-        !tp.is_null() && *tp.add(idx) != 0
-    }
-}
-
-#[inline]
-fn rowbuf_leaf_is_null(rb: &CRowBuf, leaf: usize, idx: usize) -> bool {
-    unsafe {
-        let nl = *rb.isnull.add(leaf);
-        !nl.is_null() && *nl.add(idx)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    rowbuf_leaf_tagged(rb: &CRowBuf, leaf: usize, idx: usize) -> bool => { if rb.tag.is_null() { return false; } let tp = *rb.tag.add(leaf); !tp.is_null() && *tp.add(idx) != 0 };
+    rowbuf_leaf_is_null(rb: &CRowBuf, leaf: usize, idx: usize) -> bool => { let nl = *rb.isnull.add(leaf); !nl.is_null() && *nl.add(idx) };
 }
 
 pub(super) fn extract_rowbuf_fact<'a>(

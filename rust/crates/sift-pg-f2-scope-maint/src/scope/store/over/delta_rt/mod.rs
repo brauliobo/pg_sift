@@ -50,23 +50,8 @@ pub(crate) fn max_fxid(a: u64, b: u64) -> u64 {
         a.max(b)
     }
 }
-pub(crate) fn sift_f2s_snap_cacheable(p: &CScopeParts) -> bool {
-    unsafe {
-        let sc = p.cfg();
-        let why = if p.snap.is_null() || !sift_pg_w5a_snap_is_mvcc(&*p.snap) {
-            Some(c"not_mvcc")
-        } else if sift_pg_w5a_in_xact_xid() {
-            Some(c"in_xact_xid")
-        } else if sift_f2s_mem_transient(sc.mem.cast::<crate::scope::store::mem_replace::CSiftF2Mem>().as_ref()) {
-            Some(c"transient_codes")
-        } else {
-            None
-        };
-        if let Some(why) = why {
-            note_bypass(why);
-        }
-        why.is_none()
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_snap_cacheable(p: &CScopeParts) -> bool => { let sc = p.cfg(); let why = if p.snap.is_null() || !sift_pg_w5a_snap_is_mvcc(&*p.snap) { Some(c"not_mvcc") } else if sift_pg_w5a_in_xact_xid() { Some(c"in_xact_xid") } else if sift_f2s_mem_transient(sc.mem.cast::<crate::scope::store::mem_replace::CSiftF2Mem>().as_ref()) { Some(c"transient_codes") } else { None }; if let Some(why) = why { note_bypass(why); } why.is_none() };
 }
 pub(crate) fn slot_dv_stamp(p_ptr: &CScopeParts, s: &CScopeSlot) -> CChainStamp {
     if !s.dv_stamp_read.get() {
@@ -257,13 +242,8 @@ pub(crate) fn sift_f2s_rows_exact(p: &CScopeParts, rb: &CRowBuf) -> bool {
             && (!(p.need_complete_maps) || { sift_f2s_maps_slab_complete(p, rb, &p.added_span) })
     }
 }
-pub(crate) fn sift_f2s_slab_meas_null(rb: &CRowBuf, leaf: i32, r: i32) -> u8 {
-    unsafe {
-        let (lu, ru) = (leaf as usize, r as usize);
-        let has_tag = !rb.tag.is_null() && !(*rb.tag.add(lu)).is_null();
-        let tag = if has_tag { *(*rb.tag.add(lu)).add(ru) } else { 0 };
-        sift_rs_f2b_slab_meas_null(*(*rb.isnull.add(lu)).add(ru), has_tag, tag)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_slab_meas_null(rb: &CRowBuf, leaf: i32, r: i32) -> u8 => { let (lu, ru) = (leaf as usize, r as usize); let has_tag = !rb.tag.is_null() && !(*rb.tag.add(lu)).is_null(); let tag = if has_tag { *(*rb.tag.add(lu)).add(ru) } else { 0 }; sift_rs_f2b_slab_meas_null(*(*rb.isnull.add(lu)).add(ru), has_tag, tag) };
 }
 pub(crate) fn cache_slab_entry(
     p: &CScopeParts,

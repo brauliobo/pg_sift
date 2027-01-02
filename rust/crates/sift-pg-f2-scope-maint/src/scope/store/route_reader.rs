@@ -32,23 +32,8 @@ impl Drop for RouteReaderRegistry {
 sift_pg_base::pg_backend_local! {
     static ROUTE_READERS: RefCell<RouteReaderRegistry> = RefCell::new(RouteReaderRegistry(HashSet::new()));
 }
-unsafe fn read_sec(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    sec: *const CSiftSecDirEntry,
-    off: u64,
-    dst: &mut [u8],
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_part_read_sec_bytes(
-            rel.cast::<sift_abi::HostRel>().as_ref(),
-            part.cast_mut(),
-            sec,
-            off,
-            dst.len() as u64,
-            dst.as_mut_ptr().cast(),
-        )
-    }
+sift_pg_base::pg_plain_fns! {
+    read_sec(rel: *mut HostRel, part: *const CSiftPart, sec: *const CSiftSecDirEntry, off: u64, dst: &mut [u8],) -> Result<(), sift_host::SiftError> => { sift_pg_part_read_sec_bytes( rel.cast::<sift_abi::HostRel>().as_ref(), part.cast_mut(), sec, off, dst.len() as u64, dst.as_mut_ptr().cast(), ) };
 }
 pub(crate) fn sift_rs_f2b_route_reader_open(
     rel: &HostRel,
@@ -84,14 +69,8 @@ pub(crate) fn sift_rs_f2b_route_reader_bind(handle: Option<&mut RouteReaderHandl
         handle.rel = rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr());
     }
 }
-pub(crate) fn sift_rs_f2b_route_reader_free(handle: Option<&mut RouteReaderHandle>) {
-    if let Some(handle) = handle {
-        let raw = ptr::from_mut(handle);
-        let removed = ROUTE_READERS.try_with(|reg| reg.borrow_mut().0.remove(&(raw as usize))).unwrap_or(false);
-        if removed {
-            unsafe { sift_pg_base::guard::drop_raw_box(raw) };
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_route_reader_free(handle: Option<&mut RouteReaderHandle>) => { if let Some(handle) = handle { let raw = ptr::from_mut(handle); let removed = ROUTE_READERS.try_with(|reg| reg.borrow_mut().0.remove(&(raw as usize))).unwrap_or(false); if removed { { sift_pg_base::guard::drop_raw_box(raw) }; } } };
 }
 impl SectionRead for RouteReaderHandle {
     fn read_at(&mut self, off: u64, dst: &mut [u8]) -> Result<(), sift_host::SiftError> {

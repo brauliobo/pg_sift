@@ -187,22 +187,8 @@ pub(crate) unsafe fn reason_text(why: *const c_char) -> Option<&'static CStr> {
     // SAFETY: by contract.
     (!why.is_null()).then(|| unsafe { CStr::from_ptr(why) })
 }
-pub(crate) fn note_scope_build_ledger(
-    storage: &CScopeStorageFull,
-    spec: &CScopeBuildSpec,
-    ranged: bool,
-    partial: bool,
-) {
-    unsafe {
-        if storage.build.is_null() || ranged || partial {
-            return;
-        }
-        let build = { &mut *storage.build };
-        build.ledger.header.total_linked_rows = spec.nrows;
-        build.ledger.links_base_rows = true;
-        build.ledger.scope_absorbed =
-            !spec.absorbed.is_null() && { (*spec.absorbed).nentries > 0 || (*spec.absorbed).seen != 0 };
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) note_scope_build_ledger(storage: &CScopeStorageFull, spec: &CScopeBuildSpec, ranged: bool, partial: bool,) => { if storage.build.is_null() || ranged || partial { return; } let build = { &mut *storage.build }; build.ledger.header.total_linked_rows = spec.nrows; build.ledger.links_base_rows = true; build.ledger.scope_absorbed = !spec.absorbed.is_null() && { (*spec.absorbed).nentries > 0 || (*spec.absorbed).seen != 0 }; };
 }
 pub(super) fn scope_meta_packed_bytes(old: &SiftScopeMetaC) -> u64 {
     unsafe {
@@ -554,14 +540,8 @@ impl ScopeBuild<'_> {
         }
     }
 }
-pub(crate) fn handoff_cleanup(composed: bool, hplan: &mut CScopeHandoffPlan, handed_off: &mut SiftScopeMetaC) {
-    if !composed {
-        return;
-    }
-    if hplan.has_remapped_meta {
-        unsafe { sift_scope_meta_close(handed_off) };
-    }
-    sift_f2s_lineage_plan_free(hplan);
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) handoff_cleanup(composed: bool, hplan: &mut CScopeHandoffPlan, handed_off: &mut SiftScopeMetaC) => { if !composed { return; } if hplan.has_remapped_meta { { sift_scope_meta_close(handed_off) }; } sift_f2s_lineage_plan_free(hplan); };
 }
 impl RefreshInput<'_> {
     fn restamp(

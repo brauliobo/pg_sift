@@ -147,11 +147,8 @@ pub(crate) fn rewrite_mpost(
         Ok(())
     }
 }
-unsafe fn gen_stays_cb(arg: *mut c_void, gen_id: u64) -> bool {
-    unsafe {
-        let p = { &*arg.cast::<HandoffLayout>() };
-        sift_rs_f2b_handoff_gen_stays(opt_slice(p.gen_swaps, p.ngen_swaps as usize), gen_id)
-    }
+sift_pg_base::pg_plain_fns! {
+    gen_stays_cb(arg: *mut c_void, gen_id: u64) -> bool => { let p = { &*arg.cast::<HandoffLayout>() }; sift_rs_f2b_handoff_gen_stays(opt_slice(p.gen_swaps, p.ngen_swaps as usize), gen_id) };
 }
 pub(crate) fn build_handoff_object(
     old: &SiftScopeMetaC,

@@ -104,20 +104,8 @@ impl CScopeStorageFull {
         }
     }
 }
-pub(crate) fn sift_f2b_hook_cow_extent_open_run(
-    rel: &HostRel,
-    ex: &CScopeChunkExtent,
-) -> Result<ptr::NonNull<sift_pg_col::host::types::CSiftPart>, sift_host::SiftError> {
-    unsafe {
-        let part = sift_pg_part_open(rel, ex.header_blk, ex.chunk_gen)?;
-        let p = part.as_ref();
-        let sec = sift_pg_part_section(p, SEC_SCOPE_CHUNK).as_ref();
-        if sec.is_none_or(|s| s.len != ex.len) || p.hdr().total_extents != ex.extent_count {
-            sift_pg_seg_corrupt(rel.as_ptr(), ex.chunk_gen, c"Invalid scope chunk extent.".as_ptr())?;
-            return Err(sift_host::SiftError::invariant("invalid chunk extent was accepted"));
-        }
-        Ok(part)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_cow_extent_open_run(rel: &HostRel, ex: &CScopeChunkExtent,) -> Result<ptr::NonNull<sift_pg_col::host::types::CSiftPart>, sift_host::SiftError> => { let part = sift_pg_part_open(rel, ex.header_blk, ex.chunk_gen)?; let p = part.as_ref(); let sec = sift_pg_part_section(p, SEC_SCOPE_CHUNK).as_ref(); if sec.is_none_or(|s| s.len != ex.len) || p.hdr().total_extents != ex.extent_count { sift_pg_seg_corrupt(rel.as_ptr(), ex.chunk_gen, c"Invalid scope chunk extent.".as_ptr())?; return Err(sift_host::SiftError::invariant("invalid chunk extent was accepted")); } Ok(part) };
 }
 pub(crate) fn sift_f2b_hook_cow_extent_read_run(
     r: &mut CScopeChunkReader,

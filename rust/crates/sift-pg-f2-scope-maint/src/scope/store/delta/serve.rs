@@ -76,23 +76,8 @@ fn rest_subtracts(sc: &ScopeHandle, q: &CSiftScopeQueryNeeds) -> bool {
     };
     !q.minmax && !q.distinct && !CSiftMeasMask { w: sc.shape().float_meas.w }.and(meas).any()
 }
-pub(crate) fn fold_into(
-    dst: &mut SiftScopeCubeAccC,
-    have: &mut bool,
-    src: &mut SiftScopeCubeAccC,
-) -> Result<(), SiftError> {
-    unsafe {
-        sift_scube_flatten_leaves(src);
-        if !*have {
-            *dst = core::mem::take(src);
-            *have = true;
-            Ok(())
-        } else {
-            let res = sift_rs_f2a_scube_merge(dst, src);
-            sift_scube_free(src);
-            res
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) fold_into(dst: &mut SiftScopeCubeAccC, have: &mut bool, src: &mut SiftScopeCubeAccC,) -> Result<(), SiftError> => { sift_scube_flatten_leaves(src); if !*have { *dst = core::mem::take(src); *have = true; Ok(()) } else { let res = sift_rs_f2a_scube_merge(dst, src); sift_scube_free(src); res } };
 }
 /// Reads the cube of `key`; false when the key has no rows.
 pub fn key_cube(
