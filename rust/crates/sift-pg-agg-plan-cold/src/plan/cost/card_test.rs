@@ -30,8 +30,7 @@ impl From<CardEstTestResult> for SiftRsCardTestOut {
         }
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_test_card_est(
+pub unsafe fn sift_rs_test_card_est(
     nrows: u32,
     c0: *const i64,
     n0: *const bool,

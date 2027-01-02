@@ -465,11 +465,11 @@ extern PGDLLEXPORT void sift_worker_main(Datum main_arg);
 extern bool sift_maint_register_worker_oid(Oid indexoid, SiftWorkerKind kind, const char *subject);
 #define sift_worker_legacy_active ((int (*)(void)) sift_vtbl_runtime_crt[54])
 #ifdef SIFT_TESTING
-#define sift_worker_test_hold ((int (*)(int n)) sift_vtbl_runtime_host_pg_testing[20])
+#define sift_worker_test_hold ((int (*)(int n)) sift_vtbl_runtime_host_pg_testing[19])
 #endif
 #define sift_worker_queue_tier ((void (*)(SiftPacerTier tier)) sift_vtbl_runtime_crt[57])
 #ifdef SIFT_TESTING
-#define sift_worker_queue_leave ((void (*)(void)) sift_vtbl_runtime_host_pg_testing[19])
+#define sift_worker_queue_leave ((void (*)(void)) sift_vtbl_runtime_host_pg_testing[18])
 #endif
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_worker_lease_ms;
@@ -672,7 +672,7 @@ StaticAssertDecl(sizeof(SiftShmTidLease) == PG_CACHE_LINE_SIZE, "a vblock lease 
 StaticAssertDecl(offsetof(SiftShmTidLease, lo) == 16, "lo of a vblock lease sits at byte 16");
 #define sift_shm_manifest_invalidate ((void (*)(const RelFileLocator *locator)) sift_vtbl_runtime_host_pg[73])
 #ifdef SIFT_TESTING
-#define sift_shm_manifest_test_postwal_fault ((void (*)(void)) sift_vtbl_runtime_host_pg_testing[14])
+#define sift_shm_manifest_test_postwal_fault ((void (*)(void)) sift_vtbl_runtime_host_pg_testing[13])
 #endif
 #define SIFT_LEASE_SLOTS			4096
 #define SIFT_LEASE_PAGES			32

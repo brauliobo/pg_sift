@@ -531,7 +531,7 @@ extern void sift_sr_point(SiftStreamReader *sr);
 #define sift_store_verify ((void (*)(Relation index)) sift_vtbl_runtime_crt_host[10])
 #ifdef SIFT_TESTING
 #if !defined(SIFT_RS_SHIM_HOST_PG) || defined(POSTGRES_H)
-#define sift_test_open_index_am ((Relation (*)(Oid relid, LOCKMODE mode, const char *want)) sift_vtbl_runtime_host_pg_testing[18])
+#define sift_test_open_index_am ((Relation (*)(Oid relid, LOCKMODE mode, const char *want)) sift_vtbl_runtime_host_pg_testing[17])
 #endif
 #endif
 typedef struct SiftLive

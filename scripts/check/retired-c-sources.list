@@ -1,4 +1,5 @@
 # C source files retired to Rust during the Rust cutover; provenance comments and historical baselines still cite these paths.
+postgres/test/agg.c
 postgres/test/fixture.c
 postgres/test/phase.c
 postgres/test/resource.c

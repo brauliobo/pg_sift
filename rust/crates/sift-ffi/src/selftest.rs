@@ -25,12 +25,7 @@ fn selftest_roundtrip_safe(x: u64, slot: &mut u64) {
     *slot = x.wrapping_mul(3).wrapping_add(pc);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_selftest_roundtrip(
-    x: u64,
-    out: Option<&mut u64>,
-    err: Option<&mut SiftErrBuf>,
-) -> SiftStatus {
+pub fn sift_rs_selftest_roundtrip(x: u64, out: Option<&mut u64>, err: Option<&mut SiftErrBuf>) -> SiftStatus {
     let err = err.map_or(core::ptr::null_mut(), core::ptr::from_mut);
     // SAFETY: `err` is null or a valid writable `SiftErrBuf`.
     unsafe {
@@ -119,8 +114,7 @@ extern "C" fn count_stop(_arg: *mut c_void) {
 /// in a callback without a guard (8) or below the frame of a PostgreSQL call in a callback that hides panics (9).
 /// Kind 5 raises a PostgreSQL error in a try frame. Kind 100 + N runs a pool job of 64 items whose item N panics; from
 /// 164 on none does.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_selftest_panic(kind: i32, err: Option<&mut SiftErrBuf>) -> SiftStatus {
+pub fn sift_rs_selftest_panic(kind: i32, err: Option<&mut SiftErrBuf>) -> SiftStatus {
     use sift_pg_base::pg::{pg_try_call, pg_try_eb};
     use sift_pg_f2_storage::storage::compact::runner::pg_try::pg_try as compact_try;
     let drops = UNWIND_DROPS.load(Ordering::Relaxed);
@@ -180,12 +174,7 @@ pub extern "C" fn sift_rs_selftest_panic(kind: i32, err: Option<&mut SiftErrBuf>
         })
     }
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_selftest_host_err(
-    rel: Option<&HostRel>,
-    bad_blkno: u32,
-    err: Option<&mut SiftErrBuf>,
-) -> SiftStatus {
+pub fn sift_rs_selftest_host_err(rel: Option<&HostRel>, bad_blkno: u32, err: Option<&mut SiftErrBuf>) -> SiftStatus {
     let err = err.map_or(core::ptr::null_mut(), core::ptr::from_mut);
     let rel = rel.map_or(core::ptr::null_mut(), HostRel::as_ptr);
     unsafe {
@@ -204,22 +193,20 @@ fn selftest_handle_new_safe(tag: u64) -> *mut SelftestHandle {
     Box::into_raw(boxed)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_selftest_handle_new(tag: u64, err: Option<&mut SiftErrBuf>) -> *mut SelftestHandle {
+pub fn sift_rs_selftest_handle_new(tag: u64, err: Option<&mut SiftErrBuf>) -> *mut SelftestHandle {
     let mut ptr = core::ptr::null_mut();
     let err = err.map_or(core::ptr::null_mut(), core::ptr::from_mut);
     // SAFETY: caller upholds `err` pointer contract.
     let st = unsafe { run_ffi(err, || Ok(ptr = selftest_handle_new_safe(tag))) };
     if st.is_ok() { ptr } else { core::ptr::null_mut() }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_selftest_handle_drop(ptr: *mut SelftestHandle) {
+unsafe extern "C" fn sift_rs_selftest_handle_drop(ptr: *mut core::ffi::c_void) {
     if ptr.is_null() {
         return;
     }
     ffi_catch_or!((), {
         // SAFETY: `ptr` was created with `Box::into_raw` in `sift_rs_selftest_handle_new`.
-        unsafe { sift_pg_base::guard::drop_raw_box(ptr) };
+        unsafe { sift_pg_base::guard::drop_raw_box(ptr.cast::<SelftestHandle>()) };
         HANDLE_LIVE.fetch_sub(1, Ordering::Relaxed);
         HANDLE_DROPPED.fetch_add(1, Ordering::Relaxed);
     });
@@ -228,8 +215,7 @@ fn selftest_counts_snapshot() -> (u64, u64, u64) {
     (HANDLE_LIVE.load(Ordering::Relaxed), HANDLE_DROPPED.load(Ordering::Relaxed), UNWIND_DROPS.load(Ordering::Relaxed))
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_selftest_counts(
+pub fn sift_rs_selftest_counts(
     live_out: Option<&mut u64>,
     dropped_out: Option<&mut u64>,
     unwind_drops_out: Option<&mut u64>,
@@ -245,11 +231,74 @@ pub extern "C" fn sift_rs_selftest_counts(
         *out = unwind_drops;
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_sift_ffi_selftest: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
-    sift_rs_selftest_counts as *const (),
-    sift_rs_selftest_handle_new as *const (),
-    sift_rs_selftest_host_err as *const (),
-    sift_rs_selftest_panic as *const (),
-    sift_rs_selftest_roundtrip as *const (),
-]);
+#[cfg(feature = "host-pg")]
+mod sql_entries {
+    use super::*;
+    use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
+    use sift_pg_base::pg::{PgError, SqlCall, guard, pg_entry};
+    use sift_pg_base::sys::pg as pg_sys;
+
+    fn call_status(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), PgError> {
+        let mut eb = SiftErrBuf::default();
+        let st = f(&mut eb);
+        sift_pg_base::pg::error::check_status(st, &eb)?;
+        Ok(())
+    }
+
+    #[pg_entry(sql)]
+    pub fn sift_test_rs_roundtrip(call: SqlCall<'_>) -> Result<i64, PgError> {
+        let x = call.value::<i64>(0) as u64;
+        let mut out = 0u64;
+        call_status(|eb| sift_rs_selftest_roundtrip(x, Some(&mut out), Some(eb)))?;
+        Ok(out as i64)
+    }
+
+    #[pg_entry(sql)]
+    pub fn sift_test_rs_panic(call: SqlCall<'_>) -> Result<(), PgError> {
+        call_status(|eb| sift_rs_selftest_panic(call.value::<i32>(0), Some(eb)))
+    }
+
+    #[pg_entry(sql)]
+    pub fn sift_test_rs_host_err(call: SqlCall<'_>) -> Result<(), PgError> {
+        let relid = call.value::<u32>(0);
+        // SAFETY: `sift_crt_pg_must_exist` validates `relid`; `relation_open` is balanced by `relation_close`.
+        unsafe {
+            let verified = crate::sys::test::must_exist(relid)?;
+            let rel = guard(|| pg_sys::relation_open(verified, ACCESS_SHARE_LOCK))?;
+            let res =
+                call_status(|eb| sift_rs_selftest_host_err(rel.cast::<HostRel>().as_ref(), 0x7FFF_FFFE, Some(eb)));
+            let close = guard(|| sift_pg_base::pg::externs::relation_close(rel.cast(), ACCESS_SHARE_LOCK));
+            res?;
+            close?;
+        }
+        Ok(())
+    }
+
+    #[pg_entry(sql)]
+    pub fn sift_test_rs_handle_abort(call: SqlCall<'_>) -> Result<i64, PgError> {
+        let abort_after = !call.is_null(0) && call.value::<bool>(0);
+        // SAFETY: creates a temporary child of `CurTransactionContext`, attaches a handle, and deletes it.
+        unsafe {
+            let cur_xact = pg_sys::CurTransactionContext.cast::<sift_abi::HostMemCtx>();
+            let tmp_cx = sift_pg_base::pg::mcxt::mcxt_create_small(cur_xact, c"sift rs handle abort test")?;
+            let mut eb = SiftErrBuf::default();
+            let handle = sift_rs_selftest_handle_new(42, Some(&mut eb));
+            if handle.is_null() {
+                sift_pg_base::pg::error::check_status(SiftStatus::from_u32(eb.status), &eb)?;
+            }
+            sift_pg_base::pg::owned::sift_on_reset(&*tmp_cx, Some(sift_rs_selftest_handle_drop), handle.cast());
+            sift_pg_base::pg::mcxt::host_mcxt_delete(tmp_cx)?;
+            let (live, dropped, _) = selftest_counts_snapshot();
+            if abort_after {
+                let mut eb2 = SiftErrBuf::default();
+                let handle2 = sift_rs_selftest_handle_new(99, Some(&mut eb2));
+                if handle2.is_null() {
+                    sift_pg_base::pg::error::check_status(SiftStatus::from_u32(eb2.status), &eb2)?;
+                }
+                sift_pg_base::pg::owned::sift_on_reset(&*cur_xact, Some(sift_rs_selftest_handle_drop), handle2.cast());
+                return Err(sift_host::SiftError::invalid("intentional abort after registering Rust handle").into());
+            }
+            Ok(if live == 0 && dropped > 0 { dropped as i64 } else { -1 })
+        }
+    }
+}

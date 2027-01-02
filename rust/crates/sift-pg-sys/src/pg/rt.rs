@@ -1,9 +1,9 @@
 use super::{
     AclMode, AclResult, ArrayType, AttrNumber, BackendState, BlockNumber, Buffer, BufferUsage, BulkWriteBuffer,
     BulkWriteState, Datum, ExplainState, ForkNumber, HeapTuple, HeapTupleHeader, JsonbContainer, JsonbValue, LOCKMODE,
-    LOCKTAG, LWLockPadded, List, ListCell, LockData, NodeTag, Numeric, Oid, PGPROC, ParallelTableScanDesc,
-    ReadBufferMode, RelFileLocator, Relation, ScanDirection, ScanKeyData, SharedInvalidationMessage, Sharedsort, Size,
-    Snapshot, TableScanDesc, Trigger, WalUsage, dsm_segment,
+    LOCKTAG, LWLockPadded, List, ListCell, LockData, NodeTag, Numeric, Oid, PGPROC, ParallelTableScanDesc, ProcNumber,
+    ReadBufferMode, RelFileLocator, Relation, SMgrRelation, ScanDirection, ScanKeyData, SharedInvalidationMessage,
+    Sharedsort, Size, Snapshot, TableScanDesc, Trigger, WalUsage, dsm_handle, dsm_segment,
 };
 use core::cell::UnsafeCell;
 use core::ffi::{c_char, c_int};
@@ -155,4 +155,12 @@ unsafe extern "C-unwind" {
         flags: u32,
         key: *mut JsonbValue,
     ) -> *mut JsonbValue;
+    pub fn smgropen(rlocator: RelFileLocator, backend: ProcNumber) -> SMgrRelation;
+    pub fn smgrpin(reln: SMgrRelation);
+    pub fn smgrexists(reln: SMgrRelation, forknum: ForkNumber) -> bool;
+    pub fn smgrnblocks(reln: SMgrRelation, forknum: ForkNumber) -> BlockNumber;
+    pub static mut CurTransactionContext: super::MemoryContext;
+    pub fn InvalidateCatalogSnapshot();
+    pub fn ShmemAllocNoError(size: Size) -> *mut core::ffi::c_void;
+    pub fn dsm_attach(h: dsm_handle) -> *mut dsm_segment;
 }

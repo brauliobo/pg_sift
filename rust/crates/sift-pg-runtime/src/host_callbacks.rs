@@ -166,7 +166,7 @@ pub static sift_vtbl_runtime_host_pg: sift_pg_base::FnTable<83> = sift_pg_base::
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_runtime_host_pg_testing: sift_pg_base::FnTable<21> = sift_pg_base::FnTable([
+pub static sift_vtbl_runtime_host_pg_testing: sift_pg_base::FnTable<20> = sift_pg_base::FnTable([
     crate::crt::test::root::sift_crash_point as *const (),
     crate::crt::host::misc::sift_crt_limits_parse as *const (),
     crate::csys::dsmreg_entry::sift_dsm_test_leak_user as *const (),
@@ -179,7 +179,6 @@ pub static sift_vtbl_runtime_host_pg_testing: sift_pg_base::FnTable<21> = sift_p
     crate::maint::pacer::sift_pacer_test_reset as *const (),
     crate::maint::pacer::sift_pacer_test_state as *const (),
     crate::csys::par_pool::sift_par_pool_live as *const (),
-    crate::crt::test::sift_rs_core_test_bool_cb as *const (),
     crate::crt::host::shm_budget::sift_shm_backend_cache_reserved as *const (),
     crate::crt::host::shm::sift_shm_manifest_test_postwal_fault as *const (),
     crate::crt::host::memory_transactions::sift_test_check_disk_full as *const (),

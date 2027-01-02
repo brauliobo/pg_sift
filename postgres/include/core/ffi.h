@@ -387,7 +387,7 @@ sift_xact_is_end(XactEvent event)
 }
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_disk_blocks;
-#define sift_test_check_disk_full ((void (*)(BlockNumber nblocks)) sift_vtbl_runtime_host_pg_testing[15])
+#define sift_test_check_disk_full ((void (*)(BlockNumber nblocks)) sift_vtbl_runtime_host_pg_testing[14])
 #else
 #define sift_test_check_disk_full(nblocks) ((void) 0)
 #endif

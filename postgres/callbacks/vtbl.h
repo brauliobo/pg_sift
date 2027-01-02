@@ -74,7 +74,6 @@ extern void (*const sift_vtbl_runtime_host_pg_testing[])(void);
 extern void (*const sift_vtbl_runtime_maint[])(void);
 extern void (*const sift_vtbl_runtime_root_col[])(void);
 extern void (*const sift_vtbl_runtime_runtime[])(void);
-extern void (*const sift_vtbl_sift_ffi_selftest[])(void);
 extern void (*const sift_vtbl_table_am[])(void);
 extern void (*const sift_vtbl_table_cd[])(void);
 extern void (*const sift_vtbl_table_col_am[])(void);

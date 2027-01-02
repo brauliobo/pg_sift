@@ -127,6 +127,6 @@ extern Buffer lock_meta(Relation index, int mode);
 #define MAINT_LOCK(index, mode)	LockPage(index, SIFT_MAINT_LOCK_BLKNO, mode)
 #define MAINT_UNLOCK(index, mode) UnlockPage(index, SIFT_MAINT_LOCK_BLKNO, mode)
 extern int64 sweep(Relation index);
-#define sift_test_dir_parts_srf ((int (*)(FunctionCallInfo fcinfo, Relation index, SiftSegEntry **segs, SiftDirPart **parts)) sift_vtbl_runtime_host_pg_testing[16])
+#define sift_test_dir_parts_srf ((int (*)(FunctionCallInfo fcinfo, Relation index, SiftSegEntry **segs, SiftDirPart **parts)) sift_vtbl_runtime_host_pg_testing[15])
 #endif							/* SIFT_TESTING */
 #endif /* SIFT_F1_LANE_H */

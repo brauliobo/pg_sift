@@ -13,7 +13,7 @@ typedef enum SiftMemAdmitState
 } SiftMemAdmitState;
 #define sift_shm_mem_pressure ((SiftMemAdmitState (*)(Size extra)) sift_vtbl_runtime_crt_host[52])
 #ifdef SIFT_TESTING
-#define sift_shm_backend_cache_reserved ((Size (*)(void)) sift_vtbl_runtime_host_pg_testing[13])
+#define sift_shm_backend_cache_reserved ((Size (*)(void)) sift_vtbl_runtime_host_pg_testing[12])
 #endif
 #ifdef SIFT_TEST_CHECK_H
 #include "utils/dsa.h"

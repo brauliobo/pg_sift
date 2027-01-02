@@ -38,6 +38,9 @@ pub mod root;
 #[cfg_attr(not(feature = "host-pg"), allow(dead_code))]
 pub mod runtime;
 pub mod shm;
+#[cfg(feature = "host-pg")]
+#[unsafe(no_mangle)]
+pub static sift_agg_par_min_rows: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(80000);
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 pub mod test;
 #[unsafe(no_mangle)]

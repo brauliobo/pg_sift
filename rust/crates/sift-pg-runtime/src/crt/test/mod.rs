@@ -22,10 +22,39 @@ use sift_pg_base::guard::{opt_slice, write_error};
 use sift_pg_base::pg::{McxtOps, McxtRef, check_interrupts, pg_try_call, server};
 use sift_pg_base::pg_leaf;
 pub(crate) type CtResult<T> = Result<T, SiftError>;
-sift_pg_base::pg_leaf!(TestArgument, sift_test_pg_argument, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut c_void, in n1: u32, in n0: u32, out n2: u32, out b0: bool, out u0: u64, out p1: *mut c_void, out i0: i64, in i1: i64, out p2: *mut c_void, out i2: i64);
-sift_pg_base::pg_leaf!(TestRelation, sift_test_pg_relation, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, out n1: u32, out b0: bool, out p1: *mut c_void, out p0: *mut c_void, out i0: i64, out n2: u32, out u0: u64, out p2: *mut c_void, in p3: *mut c_void, in n3: u32, in u1: u64);
-sift_pg_base::pg_leaf!(TestMaintenance, sift_test_pg_maintenance, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, out i0: i64, out i1: i64, out b0: bool, out u0: u64, out u1: u64, out p0: *mut c_void, out n1: u32, out n2: u32, out n3: u32, out p1: *mut c_void, out b1: bool, out i2: i64);
-sift_pg_base::pg_leaf!(TestParallel, sift_test_pg_parallel, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, out p0: *mut c_void, out i0: i64, out u0: u64, out p1: *mut c_void, out p2: *mut c_void, out b0: bool, in n1: u32, out n2: u32, out n3: u32, out b1: bool);
+macro_rules! local_test_leaf {
+    ($name:ident, $runner:path, $($field:ident: $ty:ty),* $(,)?) => {
+        #[derive(Debug, Default, Copy, Clone)]
+        pub struct $name {
+            $(pub $field: $ty,)*
+        }
+        impl $name {
+            #[inline]
+            pub fn try_call(&mut self) -> Result<(), SiftError> {
+                $runner(self)
+            }
+            #[inline]
+            pub fn try_run(mut self) -> Result<Self, SiftError> {
+                $runner(&mut self)?;
+                Ok(self)
+            }
+            #[inline]
+            pub unsafe fn call(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
+                // SAFETY: caller provides a valid `SiftErrBuf` pointer.
+                unsafe { sift_pg_base::guard::run_ffi(err, || $runner(self)) }
+            }
+            #[inline]
+            pub unsafe fn with_status(mut self, err: *mut SiftErrBuf) -> (SiftStatus, Self) {
+                // SAFETY: caller provides a valid `SiftErrBuf` pointer.
+                (unsafe { self.call(err) }, self)
+            }
+        }
+    };
+}
+local_test_leaf!(TestArgument, crate::test::agg::run_test_argument, p0: *mut c_void, n1: u32, n0: u32, n2: u32, b0: bool, u0: u64, p1: *mut c_void, i0: i64, i1: i64, p2: *mut c_void, i2: i64);
+local_test_leaf!(TestRelation, crate::test::agg::run_test_relation, n0: u32, n1: u32, b0: bool, p1: *mut c_void, p0: *mut c_void, i0: i64, n2: u32, u0: u64, p2: *mut c_void, p3: *mut c_void, n3: u32, u1: u64);
+local_test_leaf!(TestMaintenance, crate::test::agg::run_test_maintenance, n0: u32, i0: i64, i1: i64, b0: bool, u0: u64, u1: u64, p0: *mut c_void, n1: u32, n2: u32, n3: u32, p1: *mut c_void, b1: bool, i2: i64);
+local_test_leaf!(TestParallel, crate::test::agg::run_test_parallel, n0: u32, p0: *mut c_void, i0: i64, u0: u64, p1: *mut c_void, p2: *mut c_void, b0: bool, n1: u32, n2: u32, n3: u32, b1: bool);
 sift_pg_base::pg_leaf!(TestMemory, sift_test_pg_memory, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, in n1: u32, in p0: *mut c_void, out p1: *mut c_void, out p2: *mut c_void, out p3: *mut c_void, out b0: bool, out u0: u64, out b1: bool, out p4: *mut c_void, in n2: u32, out u1: u64, out u2: u64, out u3: u64, out i0: i64, in i1: i64, in i2: i64, in n3: u32);
 sift_pg_base::pg_leaf!(TestRoot, sift_test_pg_root, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, out u0: u64, out u1: u64, out u2: u64, out u3: u64, out n1: u32, out b0: bool, out i0: i64, in i1: i64, in p1: *mut c_void, in p0: *mut c_void, out p2: *mut c_void, in i2: i64, in n2: u32, in n3: u32);
 unsafe extern "C" {
@@ -305,13 +334,7 @@ pub unsafe extern "C" fn sift_rs_core_test_cb(id: u32, p0: *mut c_void, p1: *mut
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_core_test_bool_cb(
-    id: u32,
-    p0: *mut c_void,
-    p1: *mut c_void,
-    i0: i64,
-    u0: u64,
-) -> bool {
+pub unsafe fn sift_rs_core_test_bool_cb(id: u32, p0: *mut c_void, p1: *mut c_void, i0: i64, u0: u64) -> bool {
     unsafe {
         match id {
             0 => test::par_shm::par_fill_cb(

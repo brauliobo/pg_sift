@@ -6,7 +6,6 @@ postgres/am/col/jitter.c	pg_usleep(pg_prng_uint64_range	test jitter, SIFT_TESTIN
 postgres/am/table/f1_store.c	sift_worker_nap((int)nap_ms)	bounded exponential backoff while retrying a 20ms AccessExclusiveLock probe on a busy table after DROP INDEX CONCURRENTLY; nothing announces when writers release RowExclusiveLock, and a new drop sets the latch
 postgres/buf/wal/journal.c	pg_usleep(1000);	test wait after releasing SIFT_F2_GATE_L0_SHARD until leader sets test_gathering, SIFT_TESTING only
 postgres/buf/store/access.c	WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH	the pause between the bounded tries of the conditional lock of the tail cut: nothing announces that a reader let go of the relation, and the cut never queues for the lock, so it tries a few times and gives up
-postgres/test/agg.c	pg_usleep((long) (*arg_i0));	test hook, SIFT_TESTING only
 postgres/plan/maint/shmem.c	WaitLatch(MyLatch, i_1 < 0 ? (WL_LATCH_SET | WL_EXIT_ON_PM_DEATH)	claim completion / database drain / launcher & worker nap wait: timeout lets VACUUM or drop reap a claim or worker whose owner exited without signaling the latch
 postgres/plan/maint/shmem.c	sift_worker_nap((long) i_1)	the stay window of the maintenance worker: it looks again every sift.maintenance_naptime/20 until the window ends
 postgres/rt/session.c	WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, (long) i0, (uint32) u0)	sift_wait / sift_nap host leaf: the one latch wait of named wait events

@@ -74,15 +74,12 @@ rs_register_drop_handle
 scope_options
 sift_add_path
 sift_agg_cte_init
-sift_agg_define_test_gucs
 sift_agg_map_preagg_try_granule
 sift_agg_par_dsm_init
 sift_agg_par_dsm_reinit
 sift_agg_pipe_gated
 sift_agg_scan_run_ext
 sift_agg_test_checkpoint
-sift_agg_test_item_gate
-sift_agg_test_wait
 sift_agg_vet_end
 sift_ap_plan_methods
 sift_ap_planner_settings

@@ -120,6 +120,9 @@ pub(crate) fn err_wrong_index(rel: &HostRel, suffix: &str) -> SiftError {
     let rns = rel.name();
     sift_pg_agg_plan::plan::bridge::support::err_sqlstate(b"42809", format!("\"{rns}\" {suffix}"), "", "")
 }
+pub(crate) fn pqsignal_die() {
+    pg_call(|| crate::maint::pg::pqsignal(1));
+}
 pub(crate) fn init_bgw_signals_and_table(sig_die: i64) -> Option<table::Table> {
     pg_call(|| crate::maint::pg::pqsignal(sig_die));
     step_drain_ops::sift_maint_check_worker_build();
