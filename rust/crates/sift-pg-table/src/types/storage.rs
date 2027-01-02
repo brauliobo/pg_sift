@@ -400,11 +400,160 @@ pub struct CSiftF2Store {
     pub host_data: *mut c_void,
 }
 #[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CSiftF2Store);
+#[cfg(feature = "host-pg")]
 impl sift_pg_base::pg::Held for CSiftF2Store {
     const KIND: &'static str = "column store";
 }
 #[cfg(feature = "host-pg")]
-const _: () = assert!(core::mem::size_of::<crate::types::CSiftF2Store>() == 592);
+const _: () = {
+    assert!(core::mem::size_of::<crate::types::CSiftF2Store>() == 592);
+    assert!(core::mem::offset_of!(CSiftF2Store, relid) == 0);
+    assert!(core::mem::offset_of!(CSiftF2Store, locator) == 4);
+    assert!(core::mem::offset_of!(CSiftF2Store, host) == 16);
+    assert!(core::mem::offset_of!(CSiftF2Store, cx) == 24);
+    assert!(core::mem::offset_of!(CSiftF2Store, row_cx) == 32);
+    assert!(core::mem::offset_of!(CSiftF2Store, opts) == 40);
+    assert!(core::mem::offset_of!(CSiftF2Store, schema) == 136);
+    assert!(core::mem::offset_of!(CSiftF2Store, schema_hash) == 176);
+    assert!(core::mem::offset_of!(CSiftF2Store, ncols) == 180);
+    assert!(core::mem::offset_of!(CSiftF2Store, natts) == 184);
+    assert!(core::mem::offset_of!(CSiftF2Store, att_first) == 192);
+    assert!(core::mem::offset_of!(CSiftF2Store, kinds) == 208);
+    assert!(core::mem::offset_of!(CSiftF2Store, has_keys) == 272);
+    assert!(core::mem::offset_of!(CSiftF2Store, key_cols) == 276);
+    assert!(core::mem::offset_of!(CSiftF2Store, nkey) == 292);
+    assert!(core::mem::offset_of!(CSiftF2Store, time_unit) == 296);
+    assert!(core::mem::offset_of!(CSiftF2Store, nscopes) == 320);
+    assert!(core::mem::offset_of!(CSiftF2Store, scopes) == 328);
+    assert!(core::mem::offset_of!(CSiftF2Store, nconns) == 336);
+    assert!(core::mem::offset_of!(CSiftF2Store, conns) == 344);
+    assert!(core::mem::offset_of!(CSiftF2Store, npackers) == 360);
+    assert!(core::mem::offset_of!(CSiftF2Store, spec) == 408);
+    assert!(core::mem::offset_of!(CSiftF2Store, host_data) == 584);
+};
+
+#[cfg(feature = "host-pg")]
+impl CSiftF2Store {
+    #[inline]
+    pub const fn ncols_usize(&self) -> usize {
+        if self.ncols <= 0 { 0 } else { self.ncols as usize }
+    }
+
+    #[inline]
+    pub const fn natts_usize(&self) -> usize {
+        if self.natts <= 0 { 0 } else { self.natts as usize }
+    }
+
+    #[inline]
+    pub const fn nkey_usize(&self) -> usize {
+        if self.nkey <= 0 { 0 } else { self.nkey as usize }
+    }
+
+    #[inline]
+    pub const fn nscopes_usize(&self) -> usize {
+        if self.nscopes <= 0 { 0 } else { self.nscopes as usize }
+    }
+
+    #[inline]
+    pub const fn nconns_usize(&self) -> usize {
+        if self.nconns <= 0 { 0 } else { self.nconns as usize }
+    }
+
+    #[inline]
+    pub const fn npackers_usize(&self) -> usize {
+        if self.npackers <= 0 { 0 } else { self.npackers as usize }
+    }
+
+    #[inline]
+    pub fn key_cols_slice(&self) -> &[u16] {
+        let n = self.nkey_usize().min(self.key_cols.len());
+        &self.key_cols[..n]
+    }
+
+    #[inline]
+    pub fn cx_ref(&self) -> Option<&HostMemCtx> {
+        // SAFETY: `cx` is null or the store's owning PostgreSQL memory context.
+        unsafe { self.cx.as_ref() }
+    }
+
+    #[inline]
+    pub fn row_cx_ref(&self) -> Option<&HostMemCtx> {
+        // SAFETY: `row_cx` is null or the store's per-row PostgreSQL memory context.
+        unsafe { self.row_cx.as_ref() }
+    }
+
+    #[inline]
+    pub fn schema_ref(&self) -> Option<&crate::types::CSiftColSchema> {
+        // SAFETY: `schema` is null or the store's live column schema owned by `cx`.
+        unsafe { self.schema.as_ref() }
+    }
+
+    #[inline]
+    pub fn kinds_slice(&self) -> &[i32] {
+        // SAFETY: `kinds` is null or points to `ncols` elements owned by `cx`.
+        unsafe { sift_pg_base::guard::opt_slice(self.kinds, self.ncols_usize()) }
+    }
+
+    #[inline]
+    pub fn hints_slice(&self) -> &[u8] {
+        // SAFETY: `hints` is null or points to `ncols` elements owned by `cx`.
+        unsafe { sift_pg_base::guard::opt_slice(self.hints, self.ncols_usize()) }
+    }
+
+    #[inline]
+    pub fn scales_slice(&self) -> &[u8] {
+        // SAFETY: `scales` is null or points to `ncols` elements owned by `cx`.
+        unsafe { sift_pg_base::guard::opt_slice(self.scales, self.ncols_usize()) }
+    }
+
+    #[inline]
+    pub fn parent_slice(&self) -> &[i16] {
+        // SAFETY: `parent` is null or points to `ncols` elements owned by `cx`.
+        unsafe { sift_pg_base::guard::opt_slice(self.parent, self.ncols_usize()) }
+    }
+
+    #[inline]
+    pub fn leaf_attno_slice(&self) -> &[i16] {
+        // SAFETY: `leaf_attno` is null or points to `ncols` elements owned by `cx`.
+        unsafe { sift_pg_base::guard::opt_slice(self.leaf_attno, self.ncols_usize()) }
+    }
+
+    #[inline]
+    pub fn key_leaf_slice(&self) -> &[bool] {
+        // SAFETY: `key_leaf` is null or points to `ncols` elements owned by `cx`.
+        unsafe { sift_pg_base::guard::opt_slice(self.key_leaf, self.ncols_usize()) }
+    }
+
+    #[inline]
+    pub fn key_len_slice(&self) -> &[u16] {
+        // SAFETY: `key_len` is null or points to `ncols` elements owned by `cx`.
+        unsafe { sift_pg_base::guard::opt_slice(self.key_len, self.ncols_usize()) }
+    }
+
+    #[inline]
+    pub fn key_attno_slice(&self) -> &[i16] {
+        // SAFETY: `key_attno` is null or points to `ncols` elements owned by `cx`.
+        unsafe { sift_pg_base::guard::opt_slice(self.key_attno, self.ncols_usize()) }
+    }
+
+    #[inline]
+    pub fn opfamily_slice(&self) -> &[u32] {
+        // SAFETY: `opfamily` is null or points to `ncols` elements owned by `cx`.
+        unsafe { sift_pg_base::guard::opt_slice(self.opfamily, self.ncols_usize()) }
+    }
+
+    #[inline]
+    pub fn eq_opno_slice(&self) -> &[u32] {
+        // SAFETY: `eq_opno` is null or points to `ncols` elements owned by `cx`.
+        unsafe { sift_pg_base::guard::opt_slice(self.eq_opno, self.ncols_usize()) }
+    }
+
+    #[inline]
+    pub const fn spec_ref(&self) -> &sift_pg_base::abi::sift_types::CSiftPartSpec {
+        &self.spec
+    }
+}
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftF2StoreOpts` (`src/col/f2/part/ffi.h`, 96 bytes).
 #[repr(C)]
