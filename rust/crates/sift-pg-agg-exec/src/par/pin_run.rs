@@ -446,7 +446,7 @@ pub unsafe extern "C" fn sift_agg_pin_begin(
     }
 }
 /* ---- 5. par_quals_of & par_quals_apply ---- */
-pub fn par_quals_of(
+pub unsafe fn par_quals_of(
     sp: &CSiftAggSpec,
     first: &dyn Fn(usize) -> c_int,
     sh: &mut CParShape,

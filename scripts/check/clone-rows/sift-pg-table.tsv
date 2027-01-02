@@ -57,7 +57,7 @@
 4	fn	cd_anchor_sane
 8	fn	coarse_modes
 8	fn	col_isnull_slice
-4	fn	cov_chunk_take
+3	fn	cov_chunk_take
 3	fn	cpoint_pos
 3	fn	crun_key
 1	fn	def_has_kinds
@@ -94,7 +94,7 @@
 2	fn	seek_upgrade
 12	fn	sift_cddir_chain_entries
 9	fn	sift_cgord_ends
-3	fn	sift_cgord_pos_decode
+2	fn	sift_cgord_pos_decode
 15	fn	sift_cpoint_build_tids
 4	fn	sift_cset_pres_leaf_ok
 3	fn	sift_esc_drop_db
@@ -102,7 +102,7 @@
 10	fn	sift_row_version_at
 1	fn	sift_rs_cc_oldest
 10	fn	sift_rs_cdf_flush_cb
-15	fn	sift_rs_cgord_build
+14	fn	sift_rs_cgord_build
 5	fn	sift_rs_col_route_ambuildempty
 13	fn	sift_rs_col_route_amvacuumcleanup
 2	fn	sift_rs_dml_tid_exit

@@ -3,7 +3,7 @@ sift-ffi	0	4
 sift-pg-agg-exec	7	159
 sift-pg-agg-plan	14	105
 sift-pg-agg-plan-cold	0	2
-sift-pg-base	3	2
+sift-pg-base	1	2
 sift-pg-bm25	0	88
 sift-pg-col	0	19
 sift-pg-core	8	38

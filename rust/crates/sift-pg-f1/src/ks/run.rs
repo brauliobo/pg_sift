@@ -162,21 +162,19 @@ pub fn sift_rs_ks_string(ks: &mut SiftKeyStore, code: u32) -> Result<&[u8], sift
     get_string(store(ks), code)
 }
 pub fn sift_rs_ks_find_code(ks: &mut SiftKeyStore, key: &[u8]) -> Result<i64, sift_host::SiftError> {
-    unsafe {
-        let ks = store(ks);
-        if !ks.has_runs {
-            refresh_view(ks)?;
-        }
-        for i in (0..ks.runs.len()).rev() {
-            let e = ks.runs[i];
-            load_run(ks, &e)?;
-            let code = sift_cdict_find_ordered(ks.current_run(), key);
-            if code >= 0 {
-                return Ok((e.sum_dl + code as u64) as i64);
-            }
-        }
-        Ok(-1)
+    let ks = store(ks);
+    if !ks.has_runs {
+        refresh_view(ks)?;
     }
+    for i in (0..ks.runs.len()).rev() {
+        let e = ks.runs[i];
+        load_run(ks, &e)?;
+        let code = sift_cdict_find_ordered(ks.current_run(), key);
+        if code >= 0 {
+            return Ok((e.sum_dl + code as u64) as i64);
+        }
+    }
+    Ok(-1)
 }
 #[derive(Debug)]
 pub struct SiftRsKsWordCodesArgs<'a> {

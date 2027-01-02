@@ -62,7 +62,7 @@ pub fn par_add_leaf(sh: &mut CParShape, leaf: c_int, codes: bool) -> c_int {
         })
     }
 }
-fn shape_of(
+unsafe fn shape_of(
     sp: &CSiftAggSpec,
     first: &dyn Fn(usize) -> c_int,
     sh: &mut CParShape,
@@ -111,8 +111,8 @@ pub fn sift_agg_par_wanted(sp: &CSiftAggSpec) -> bool {
     let mut base: CParShape = sift_pg_base::zero::FromZeros::new_zeroed();
     base.table = sp.is_table;
     let mut sh: CParShape = sift_pg_base::zero::FromZeros::new_zeroed();
-    shape_of(sp, &|_| 0, &mut sh, &base, ptr::null_mut())
-        && fit_threads(&sh, sp.groups_est, 0, sift_par_pool_threads()).is_some()
+    let ok = unsafe { shape_of(sp, &|_| 0, &mut sh, &base, ptr::null_mut()) };
+    ok && fit_threads(&sh, sp.groups_est, 0, sift_par_pool_threads()).is_some()
 }
 /* ---- SiftParOps callbacks for SiftAggParScan ---- */
 fn op_partial(p: &CSiftAggParScan) -> bool {
