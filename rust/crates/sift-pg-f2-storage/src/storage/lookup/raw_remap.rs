@@ -211,7 +211,7 @@ fn lookup_raw_remap_inner(
             if has_eidx {
                 let mut fks = Vec::with_capacity(raw_ncells as usize);
                 for ci in 0..(raw_ncells as usize) {
-                    let in_cell = raw_bytes.as_ptr().add(ci * rsize).cast::<SiftPreaggGroupHdr>().read_unaligned();
+                    let in_cell = raw_bytes[ci * rsize..].as_ptr().cast::<SiftPreaggGroupHdr>().read_unaligned();
                     let fk_null = (in_cell.dim_null_mask & (1u16 << m.fk_dim)) != 0;
                     let bypass = m.bypass_dim >= 0
                         && (in_cell.dim_null_mask & (1u16 << m.bypass_dim)) == 0
@@ -254,12 +254,11 @@ fn lookup_raw_remap_inner(
                             ok = false;
                             break;
                         }
-                        {
-                            let o0 = *doff.add(code as usize);
-                            let o1 = *doff.add((code + 1) as usize);
-                            raw_p[i] = dbytes.add(o0 as usize);
-                            raw_len[i] = o1 - o0;
-                        }
+                        let doff_sl = crate::guard::opt_slice(doff, dn as usize + 1);
+                        let (o0, o1) = (doff_sl[code as usize], doff_sl[code as usize + 1]);
+                        raw_p[i] =
+                            crate::guard::opt_slice(dbytes.cast::<u8>(), o1 as usize)[o0 as usize..].as_ptr().cast();
+                        raw_len[i] = o1 - o0;
                     }
                 }
                 if !ok {
@@ -348,7 +347,7 @@ fn lookup_raw_remap_inner(
                     out_flags[k] |= SIFT_PCUBE_NULL_GROUPS;
                 }
                 if let Some(&existing_idx) = ht.get(&gkey) {
-                    let dst = { cells.as_mut_ptr().add((existing_idx as usize) * csize).cast::<SiftPreaggGroupHdr>() };
+                    let dst = cells[(existing_idx as usize) * csize..].as_mut_ptr().cast::<SiftPreaggGroupHdr>();
                     if (out_cd.flags & SIFT_PCUBE_PER_FACT) != 0
                         || !{
                             (crate::host::bindings().preagg.sift_preagg_cell_merge)(
@@ -364,7 +363,7 @@ fn lookup_raw_remap_inner(
                 } else {
                     let pos = (nc as usize) * csize;
                     cells[pos..(pos + csize)].copy_from_slice(&in_slice[..csize]);
-                    let dst_ptr = cells.as_mut_ptr().add(pos).cast::<SiftPreaggGroupHdr>();
+                    let dst_ptr = cells[pos..].as_mut_ptr().cast::<SiftPreaggGroupHdr>();
                     let mut dst = dst_ptr.read_unaligned();
                     dst.dim_null_mask = gkey.null_mask;
                     dst.keys = gkey.keys;

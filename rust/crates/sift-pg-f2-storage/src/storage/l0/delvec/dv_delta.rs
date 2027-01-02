@@ -253,32 +253,33 @@ pub(super) fn dvd_read_tail_impl(
             let out_cap = (dv.ndirty as usize + blist.len()).max(1);
             let out =
                 scope_alloc(out_cap * core::mem::size_of::<CDvGran>(), false)?.leak().as_mut_ptr().cast::<CDvGran>();
-            let (mut a, mut k) = (0usize, 0usize);
             let dnd = dv.ndirty as usize;
+            let (out_sl, gran_sl) = (raw_slice_mut(out, out_cap), raw_slice_mut(dv.gran, dnd));
+            let (mut a, mut k) = (0usize, 0usize);
             for b in &blist {
                 for j in a..dnd {
-                    if (*dv.gran.add(j)).granule_id >= b.gid {
+                    if gran_sl[j].granule_id >= b.gid {
                         break;
                     }
-                    *out.add(k) = *dv.gran.add(j);
+                    out_sl[k] = gran_sl[j];
                     a = j + 1;
                     k += 1;
                 }
-                if a < dnd && (*dv.gran.add(a)).granule_id == b.gid {
+                if a < dnd && gran_sl[a].granule_id == b.gid {
                     let t = gran_new(b)?;
-                    dvd_gran_union_impl(&mut *dv.gran.add(a), &t)?;
+                    dvd_gran_union_impl(&mut gran_sl[a], &t)?;
                     scope_free(t.rows.cast());
                     scope_free(t.xmax.cast());
-                    *out.add(k) = *dv.gran.add(a);
+                    out_sl[k] = gran_sl[a];
                     a += 1;
                     k += 1;
                 } else {
-                    *out.add(k) = gran_new(b)?;
+                    out_sl[k] = gran_new(b)?;
                     k += 1;
                 }
             }
-            for j in a..dnd {
-                *out.add(k) = *dv.gran.add(j);
+            for &g in &gran_sl[a..dnd] {
+                out_sl[k] = g;
                 k += 1;
             }
             scope_free(dv.gran.cast());

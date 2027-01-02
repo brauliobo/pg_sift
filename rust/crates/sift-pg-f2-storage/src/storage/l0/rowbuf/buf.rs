@@ -167,25 +167,21 @@ impl CRowBuf {
 
     /// Makes the arrays of column `c`, which hold `kept` values, hold `room`.
     fn grow_column(&mut self, c: usize, kept: usize, room: usize) -> Result<(), SiftError> {
-        let (cx, nc, arrays) = (self.0.cx, self.columns(), &self.0);
-        let (int, float) = (self.is_int(c), self.is_float(c));
-        // SAFETY: the tables have an entry per column, and their arrays hold `kept` values in the context of the buffer.
-        unsafe {
-            RowArray { slot: &mut opt_slice_mut(arrays.isnull, nc)[c], cx: cx.as_ref(), room }.grow(kept, false)?;
-            RowArray { slot: &mut opt_slice_mut(arrays.tag, nc)[c], cx: cx.as_ref(), room }.grow(kept, false)?;
-            if int {
-                RowArray { slot: &mut opt_slice_mut(arrays.i, nc)[c], cx: cx.as_ref(), room }.grow(kept, false)?;
-            } else if float {
-                RowArray { slot: &mut opt_slice_mut(arrays.f, nc)[c], cx: cx.as_ref(), room }.grow(kept, false)?;
-            } else {
-                RowArray { slot: &mut opt_slice_mut(arrays.s, nc)[c], cx: cx.as_ref(), room }.grow(kept, false)?;
-                RowArray { slot: &mut opt_slice_mut(arrays.slen, nc)[c], cx: cx.as_ref(), room }.grow(kept, false)?;
-            }
-            let payloads = &mut opt_slice_mut(arrays.xpay, nc)[c];
-            if !payloads.is_null() {
-                RowArray { slot: payloads, cx: cx.as_ref(), room }.grow(kept, true)?;
-                RowArray { slot: &mut opt_slice_mut(arrays.xplen, nc)[c], cx: cx.as_ref(), room }.grow(kept, true)?;
-            }
+        let (cx, int, float) = (self.0.cx, self.is_int(c), self.is_float(c));
+        let cx_ref = unsafe { cx.as_ref() };
+        RowArray { slot: &mut self.table_mut(self.0.isnull)[c], cx: cx_ref, room }.grow(kept, false)?;
+        RowArray { slot: &mut self.table_mut(self.0.tag)[c], cx: cx_ref, room }.grow(kept, false)?;
+        if int {
+            RowArray { slot: &mut self.table_mut(self.0.i)[c], cx: cx_ref, room }.grow(kept, false)?;
+        } else if float {
+            RowArray { slot: &mut self.table_mut(self.0.f)[c], cx: cx_ref, room }.grow(kept, false)?;
+        } else {
+            RowArray { slot: &mut self.table_mut(self.0.s)[c], cx: cx_ref, room }.grow(kept, false)?;
+            RowArray { slot: &mut self.table_mut(self.0.slen)[c], cx: cx_ref, room }.grow(kept, false)?;
+        }
+        if !self.table_mut(self.0.xpay)[c].is_null() {
+            RowArray { slot: &mut self.table_mut(self.0.xpay)[c], cx: cx_ref, room }.grow(kept, true)?;
+            RowArray { slot: &mut self.table_mut(self.0.xplen)[c], cx: cx_ref, room }.grow(kept, true)?;
         }
         Ok(())
     }
@@ -214,12 +210,8 @@ impl CRowBuf {
             }
             self.grow_column(c, kept, room)?;
             if self.is_group(c) {
-                RowArray {
-                    slot: unsafe { &mut opt_slice_mut(self.0.estart, self.columns())[c] },
-                    cx: cx_ref,
-                    room: room + 1,
-                }
-                .grow(kept + 1, false)?;
+                RowArray { slot: &mut self.table_mut(self.0.estart)[c], cx: cx_ref, room: room + 1 }
+                    .grow(kept + 1, false)?;
             }
         }
         self.0.mem_bytes += (room - kept) as u64 * u64::from(self.0.row_slot_bytes);
@@ -255,68 +247,52 @@ impl CRowBuf {
         if at >= room {
             return Err(cap_exceeded());
         }
-        // SAFETY: the arrays of a column have room for as many values, and the caller promises the rest.
-        unsafe {
-            let isnull_p = self.entry_at(NonNull::new(self.0.isnull), c).unwrap_or(ptr::null_mut());
-            let tag_p = self.entry_at(NonNull::new(self.0.tag), c).unwrap_or(ptr::null_mut());
-            if isnull_p.is_null() || tag_p.is_null() {
-                return Err(cap_exceeded());
-            }
-            isnull_p.add(at).write(cell.isnull);
-            tag_p.add(at).write(cell.tag);
-            let kind = self.kind(c);
-            if kind == SIFT_CELL_INT as c_int {
-                let p = self.entry_at(NonNull::new(self.0.i), c).unwrap_or(ptr::null_mut());
-                if p.is_null() {
-                    return Err(cap_exceeded());
-                }
-                p.add(at).write(if cell.isnull { 0 } else { cell.i });
-            } else if kind == SIFT_CELL_F8 as c_int {
-                let p = self.entry_at(NonNull::new(self.0.f), c).unwrap_or(ptr::null_mut());
-                if p.is_null() {
-                    return Err(cap_exceeded());
-                }
-                p.add(at).write(if cell.isnull { 0.0 } else { cell.f });
-            } else {
-                let sp = self.entry_at(NonNull::new(self.0.s), c).unwrap_or(ptr::null_mut());
-                let lp = self.entry_at(NonNull::new(self.0.slen), c).unwrap_or(ptr::null_mut());
-                if sp.is_null() || lp.is_null() {
-                    return Err(cap_exceeded());
-                }
-                let (mut text, mut len) = (ptr::null(), 0);
-                if !cell.isnull {
-                    text = sift_str_arena_copy(
+        *self.col_room_mut(self.0.isnull, c).get_mut(at).ok_or_else(cap_exceeded)? = cell.isnull;
+        *self.col_room_mut(self.0.tag, c).get_mut(at).ok_or_else(cap_exceeded)? = cell.tag;
+        let kind = self.kind(c);
+        if kind == SIFT_CELL_INT as c_int {
+            *self.col_room_mut(self.0.i, c).get_mut(at).ok_or_else(cap_exceeded)? =
+                if cell.isnull { 0 } else { cell.i };
+        } else if kind == SIFT_CELL_F8 as c_int {
+            *self.col_room_mut(self.0.f, c).get_mut(at).ok_or_else(cap_exceeded)? =
+                if cell.isnull { 0.0 } else { cell.f };
+        } else {
+            let (mut text, mut len) = (ptr::null(), 0);
+            if !cell.isnull {
+                text = unsafe {
+                    sift_str_arena_copy(
                         &mut *self.0.strs.as_mut_ptr().cast(),
                         sift_pg_base::guard::opt_slice(cell.s.cast(), cell.slen as usize),
                     )
-                    .as_ptr()
-                    .cast();
-                    len = cell.slen;
-                    self.0.mem_bytes += u64::from(len) + 1;
                 }
-                sp.add(at).write(text);
-                lp.add(at).write(len);
+                .as_ptr()
+                .cast();
+                len = cell.slen;
+                self.0.mem_bytes += u64::from(len) + 1;
             }
-            let has_xpay = self.entry_at(NonNull::new(self.0.xpay), c).is_some_and(|p| !p.is_null());
-            if cell.xplen > 0 || has_xpay {
-                let cx = self.0.cx;
-                let payloads = &mut *self.0.xpay.add(c);
-                let lens = &mut *self.0.xplen.add(c);
-                let mut copy = ptr::null_mut::<u8>();
-                if cell.xplen > 0 {
+            *self.col_room_mut(self.0.s, c).get_mut(at).ok_or_else(cap_exceeded)? = text;
+            *self.col_room_mut(self.0.slen, c).get_mut(at).ok_or_else(cap_exceeded)? = len;
+        }
+        let has_xpay = !self.col_room(self.0.xpay, c).is_empty();
+        if cell.xplen > 0 || has_xpay {
+            let cx = self.0.cx;
+            let mut copy = ptr::null_mut::<u8>();
+            if cell.xplen > 0 {
+                unsafe {
                     copy = sift_f2d_alloc_huge(cx.as_ref(), cell.xplen as usize, false)?.into_raw().cast();
                     copy_opt(cell.xp.cast(), copy, cell.xplen as usize);
-                    if payloads.is_null() {
-                        RowArray { slot: lens, cx: cx.as_ref(), room }.grow(0, true)?;
-                        RowArray { slot: payloads, cx: cx.as_ref(), room }.grow(0, true)?;
-                    }
                 }
-                if !payloads.is_null() {
-                    put(NonNull::new(*payloads), room, at, copy.cast::<c_char>().cast_const())?;
-                    put(NonNull::new(*lens), room, at, cell.xplen)?;
+                if !has_xpay {
+                    let cx_ref = unsafe { cx.as_ref() };
+                    RowArray { slot: &mut self.table_mut(self.0.xplen)[c], cx: cx_ref, room }.grow(0, true)?;
+                    RowArray { slot: &mut self.table_mut(self.0.xpay)[c], cx: cx_ref, room }.grow(0, true)?;
                 }
-                self.0.mem_bytes += u64::from(cell.xplen);
             }
+            if !self.col_room(self.0.xpay, c).is_empty() {
+                self.col_room_mut(self.0.xpay, c)[at] = copy.cast::<c_char>().cast_const();
+                self.col_room_mut(self.0.xplen, c)[at] = cell.xplen;
+            }
+            self.0.mem_bytes += u64::from(cell.xplen);
         }
         Ok(())
     }
@@ -425,43 +401,33 @@ impl CRowBuf {
         let row = self.begin_row(RowHead { tid: from.tids()[r], xmin, cmin, subxid }, &from.keys()[r])?;
         let nc = self.columns();
         let has_groups = !self.groups().is_empty();
-        // SAFETY: `row < self.0.max`, `r < from.rows()`, and both buffers share the same column layout.
-        unsafe {
-            let from_rows = from.rows();
-            assert!(r < from_rows, "sift: row {r} out of range for row buffer");
-            for c in 0..nc {
-                if has_groups && self.group_of(c).is_some() {
-                    continue;
-                }
-                let from_xpay = from.entry_at(NonNull::new(from.0.xpay), c).is_some_and(|p| !p.is_null());
-                let self_xpay = self.entry_at(NonNull::new(self.0.xpay), c).is_some_and(|p| !p.is_null());
-                if from_xpay || self_xpay {
-                    self.set_host_cell(c, row, &from.written_cell(c, r))?;
-                    continue;
-                }
-                let src_null_p = from.entry_at(NonNull::new(from.0.isnull), c).unwrap_or(ptr::null_mut());
-                let dst_null_p = self.entry_at(NonNull::new(self.0.isnull), c).unwrap_or(ptr::null_mut());
-                let dst_tag_p = self.entry_at(NonNull::new(self.0.tag), c).unwrap_or(ptr::null_mut());
-                if src_null_p.is_null() || dst_null_p.is_null() || dst_tag_p.is_null() {
-                    self.set_host_cell(c, row, &from.written_cell(c, r))?;
-                    continue;
-                }
-                let isnull = *src_null_p.add(r);
-                dst_null_p.add(row).write(isnull);
-                let src_tag_p = from.entry_at(NonNull::new(from.0.tag), c).unwrap_or(ptr::null_mut());
-                dst_tag_p.add(row).write(if src_tag_p.is_null() { 0 } else { *src_tag_p.add(r) });
-                let kind = self.kind(c);
-                if kind == SIFT_CELL_INT as c_int {
-                    let src_p = from.entry_at(NonNull::new(from.0.i), c).unwrap_or(ptr::null_mut());
-                    let dst_p = self.entry_at(NonNull::new(self.0.i), c).unwrap_or(ptr::null_mut());
-                    dst_p.add(row).write(if isnull { 0 } else { *src_p.add(r) });
-                } else if kind == SIFT_CELL_F8 as c_int {
-                    let src_p = from.entry_at(NonNull::new(from.0.f), c).unwrap_or(ptr::null_mut());
-                    let dst_p = self.entry_at(NonNull::new(self.0.f), c).unwrap_or(ptr::null_mut());
-                    dst_p.add(row).write(if isnull { 0.0 } else { *src_p.add(r) });
-                } else {
-                    self.set_host_cell(c, row, &from.written_cell(c, r))?;
-                }
+        assert!(r < from.rows(), "sift: row {r} out of range for row buffer");
+        for c in 0..nc {
+            if has_groups && self.group_of(c).is_some() {
+                continue;
+            }
+            let src_null = from.col_room(from.0.isnull, c);
+            if !from.col_room(from.0.xpay, c).is_empty()
+                || !self.col_room(self.0.xpay, c).is_empty()
+                || src_null.is_empty()
+                || self.col_room(self.0.isnull, c).is_empty()
+                || self.col_room(self.0.tag, c).is_empty()
+            {
+                self.set_host_cell(c, row, &from.written_cell(c, r))?;
+                continue;
+            }
+            let kind = self.kind(c);
+            if kind != SIFT_CELL_INT as c_int && kind != SIFT_CELL_F8 as c_int {
+                self.set_host_cell(c, row, &from.written_cell(c, r))?;
+                continue;
+            }
+            let isnull = src_null[r];
+            self.col_room_mut(self.0.isnull, c)[row] = isnull;
+            self.col_room_mut(self.0.tag, c)[row] = from.col_room(from.0.tag, c).get(r).copied().unwrap_or(0);
+            if kind == SIFT_CELL_INT as c_int {
+                self.col_room_mut(self.0.i, c)[row] = if isnull { 0 } else { from.col_room(from.0.i, c)[r] };
+            } else {
+                self.col_room_mut(self.0.f, c)[row] = if isnull { 0.0 } else { from.col_room(from.0.f, c)[r] };
             }
         }
         for at in 0..self.groups().len() {
@@ -474,69 +440,60 @@ impl CRowBuf {
                 if count == 0 {
                     continue;
                 }
-                // SAFETY: `first + count <= self.room_of(c)` from `begin_elems`, and `begin..end` is in `from`.
-                unsafe {
-                    let from_xpay = from.entry_at(NonNull::new(from.0.xpay), c).is_some_and(|p| !p.is_null());
-                    let self_xpay = self.entry_at(NonNull::new(self.0.xpay), c).is_some_and(|p| !p.is_null());
+                let src_null = from.col_room(from.0.isnull, c);
+                if from.col_room(from.0.xpay, c).is_empty()
+                    && self.col_room(self.0.xpay, c).is_empty()
+                    && !src_null.is_empty()
+                    && !self.col_room(self.0.isnull, c).is_empty()
+                    && !self.col_room(self.0.tag, c).is_empty()
+                {
+                    let dst_r = first..first + count;
+                    let src_r = begin..end;
+                    self.col_room_mut(self.0.isnull, c)[dst_r.clone()].copy_from_slice(&src_null[src_r.clone()]);
+                    let src_tag = from.col_room(from.0.tag, c);
+                    let dst_tag = &mut self.col_room_mut(self.0.tag, c)[dst_r.clone()];
+                    if src_tag.is_empty() {
+                        dst_tag.fill(0);
+                    } else {
+                        dst_tag.copy_from_slice(&src_tag[src_r.clone()]);
+                    }
                     let kind = self.kind(c);
-                    let is_num = kind == SIFT_CELL_INT as c_int || kind == SIFT_CELL_F8 as c_int;
-                    let src_null_p = from.entry_at(NonNull::new(from.0.isnull), c).unwrap_or(ptr::null_mut());
-                    let dst_null_p = self.entry_at(NonNull::new(self.0.isnull), c).unwrap_or(ptr::null_mut());
-                    let dst_tag_p = self.entry_at(NonNull::new(self.0.tag), c).unwrap_or(ptr::null_mut());
-                    if !from_xpay
-                        && !self_xpay
-                        && !src_null_p.is_null()
-                        && !dst_null_p.is_null()
-                        && !dst_tag_p.is_null()
-                    {
-                        let src_tag_p = from.entry_at(NonNull::new(from.0.tag), c).unwrap_or(ptr::null_mut());
-                        for elem in 0..count {
-                            dst_null_p.add(first + elem).write(*src_null_p.add(begin + elem));
-                            dst_tag_p.add(first + elem).write(if src_tag_p.is_null() {
-                                0
-                            } else {
-                                *src_tag_p.add(begin + elem)
-                            });
+                    if kind == SIFT_CELL_INT as c_int {
+                        let src_i = &from.col_room(from.0.i, c)[src_r.clone()];
+                        let dst_i = &mut self.col_room_mut(self.0.i, c)[dst_r];
+                        for (d, (&null, &v)) in dst_i.iter_mut().zip(src_null[src_r].iter().zip(src_i)) {
+                            *d = if null { 0 } else { v };
                         }
-                        if is_num {
-                            let is_int = kind == SIFT_CELL_INT as c_int;
-                            let src_i = from.entry_at(NonNull::new(from.0.i), c).unwrap_or(ptr::null_mut());
-                            let dst_i = self.entry_at(NonNull::new(self.0.i), c).unwrap_or(ptr::null_mut());
-                            let src_f = from.entry_at(NonNull::new(from.0.f), c).unwrap_or(ptr::null_mut());
-                            let dst_f = self.entry_at(NonNull::new(self.0.f), c).unwrap_or(ptr::null_mut());
-                            for elem in 0..count {
-                                let isnull = *src_null_p.add(begin + elem);
-                                if is_int {
-                                    dst_i.add(first + elem).write(if isnull { 0 } else { *src_i.add(begin + elem) });
-                                } else {
-                                    dst_f.add(first + elem).write(if isnull { 0.0 } else { *src_f.add(begin + elem) });
-                                }
-                            }
-                        } else {
-                            let src_s = from.entry_at(NonNull::new(from.0.s), c).unwrap_or(ptr::null_mut());
-                            let src_len = from.entry_at(NonNull::new(from.0.slen), c).unwrap_or(ptr::null_mut());
-                            let dst_s = self.entry_at(NonNull::new(self.0.s), c).unwrap_or(ptr::null_mut());
-                            let dst_len = self.entry_at(NonNull::new(self.0.slen), c).unwrap_or(ptr::null_mut());
-                            let arena = &mut *self.0.strs.as_mut_ptr().cast();
-                            let mut added = 0u64;
-                            for elem in 0..count {
-                                if *src_null_p.add(begin + elem) {
-                                    dst_s.add(first + elem).write(ptr::null());
-                                    dst_len.add(first + elem).write(0);
-                                } else {
-                                    let len = *src_len.add(begin + elem);
-                                    let bytes = opt_slice((*src_s.add(begin + elem)).cast(), len as usize);
-                                    dst_s.add(first + elem).write(sift_str_arena_copy(arena, bytes).as_ptr().cast());
-                                    dst_len.add(first + elem).write(len);
-                                    added += u64::from(len) + 1;
-                                }
-                            }
-                            self.0.mem_bytes += added;
+                    } else if kind == SIFT_CELL_F8 as c_int {
+                        let src_f = &from.col_room(from.0.f, c)[src_r.clone()];
+                        let dst_f = &mut self.col_room_mut(self.0.f, c)[dst_r];
+                        for (d, (&null, &v)) in dst_f.iter_mut().zip(src_null[src_r].iter().zip(src_f)) {
+                            *d = if null { 0.0 } else { v };
                         }
                     } else {
-                        for elem in 0..count {
-                            self.set_host_cell(c, first + elem, &from.cell(c, begin + elem))?;
+                        let src_s = &from.col_room(from.0.s, c)[src_r.clone()];
+                        let src_len = &from.col_room(from.0.slen, c)[src_r.clone()];
+                        let mut added = 0u64;
+                        for (elem, &null) in src_null[src_r].iter().enumerate() {
+                            if null {
+                                self.col_room_mut(self.0.s, c)[first + elem] = ptr::null();
+                                self.col_room_mut(self.0.slen, c)[first + elem] = 0;
+                            } else {
+                                let len = src_len[elem];
+                                let copied = unsafe {
+                                    let bytes = opt_slice(src_s[elem].cast(), len as usize);
+                                    sift_str_arena_copy(&mut *self.0.strs.as_mut_ptr().cast(), bytes).as_ptr().cast()
+                                };
+                                self.col_room_mut(self.0.s, c)[first + elem] = copied;
+                                self.col_room_mut(self.0.slen, c)[first + elem] = len;
+                                added += u64::from(len) + 1;
+                            }
                         }
+                        self.0.mem_bytes += added;
+                    }
+                } else {
+                    for elem in 0..count {
+                        self.set_host_cell(c, first + elem, &from.cell(c, begin + elem))?;
                     }
                 }
             }
@@ -565,7 +522,7 @@ pub(crate) fn pack_row_key(spec: &CSiftPartSpec, cells: &[CSiftCell], tid: Optio
         let mut bound: SiftBound = FromZeros::new_zeroed();
         sift_bound_clear(&mut bound);
         let ncomp = (spec_int_keys(spec) as usize).min(SIFT_BOUND_COMPS);
-        let cols = opt_slice(spec.sort_cols, ncomp);
+        let cols = &crate::storage::l0::spec_sort_cols(spec)[..ncomp];
         let mut pushed = cols.iter().zip(spec.sort_flags).all(|(&col, flags)| {
             let cell = &cells[usize::from(col)];
             if cell.isnull {

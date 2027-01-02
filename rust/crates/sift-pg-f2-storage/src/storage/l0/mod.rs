@@ -23,7 +23,7 @@ pub(super) fn current_mcxt<'a>() -> sift_pg_base::pg::McxtRef<'a> {
 
 crate::pg_safe_fns! {
     #[inline]
-    pub(super) spec_sort_cols(spec: &sift_pg_base::abi::CSiftPartSpec) -> &[u16] => sift_pg_base::guard::opt_slice(spec.sort_cols, spec.nsort.max(0) as usize);
+    pub(crate) spec_sort_cols(spec: &sift_pg_base::abi::CSiftPartSpec) -> &[u16] => sift_pg_base::guard::opt_slice(spec.sort_cols, spec.nsort.max(0) as usize);
     #[inline]
     pub(super) spec_hints(spec: &sift_pg_base::abi::CSiftPartSpec) -> &[u8] => sift_pg_base::guard::opt_slice(spec.hints, spec.ncols.max(0) as usize);
     #[inline]

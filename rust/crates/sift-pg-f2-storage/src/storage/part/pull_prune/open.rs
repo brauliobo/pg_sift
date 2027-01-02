@@ -89,7 +89,7 @@ pub fn sift_rs_f2_pull_prune_open(
             }
             let f = sift_f2_rel(index.as_ptr());
             let spec = &(&*f).spec;
-            for &key in sift_pg_base::guard::opt_slice(spec.sort_cols, spec.nsort.max(0) as usize) {
+            for &key in crate::storage::l0::spec_sort_cols(spec) {
                 let kcol = usize::from(key);
                 if kcol < pruned_leaf.len() {
                     pruned_leaf[kcol] = true;

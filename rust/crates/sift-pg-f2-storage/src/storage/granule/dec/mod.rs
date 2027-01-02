@@ -139,15 +139,10 @@ pub(crate) fn chunk_open_str_view_impl(c: &CChunk) -> Result<(&[[u8; 16]], &[u8]
     for k in 0..c.nnonnull as u32 {
         let _ = view_str(c, k)?;
     }
-    Ok(unsafe {
-        (
-            sift_pg_base::guard::opt_slice(c.body.cast::<[u8; 16]>(), c.nnonnull as usize),
-            sift_pg_base::guard::opt_slice(
-                c.body.cast::<u8>().add(table as usize),
-                c.body_len as usize - table as usize,
-            ),
-        )
-    })
+    Ok((
+        unsafe { sift_pg_base::guard::opt_slice(c.body.cast::<[u8; 16]>(), c.nnonnull as usize) },
+        &crate::f2::storage::granule::chunk_body_bytes(c)[table as usize..],
+    ))
 }
 fn check_validity_ref(rf: &CChunkRef, nrows: c_int) -> Result<(), SiftError> {
     if rf.nnonnull > nrows as u32 || ((rf.enc & SIFT_ENC_NULL_SPARSE) != 0 && (rf.enc & SIFT_ENC_NONNULL_SPARSE) != 0) {

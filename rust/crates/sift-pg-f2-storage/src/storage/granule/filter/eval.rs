@@ -97,7 +97,7 @@ pub(super) fn numeric_dense(
                 let p0 = (crate::host::bindings().f1.sift_ctest_key)(&cp.ct, 0);
                 let p1 = (crate::host::bindings().f1.sift_ctest_key)(&cp.ct, 1);
                 let r = sift_cf_bool(
-                    sift_pg_base::guard::opt_slice(c.body.cast(), (nn as usize).div_ceil(8)),
+                    &crate::f2::storage::granule::chunk_body_bytes(c)[..(nn as usize).div_ceil(8)],
                     nn,
                     p0,
                     p1,
@@ -129,13 +129,13 @@ pub(super) fn numeric_dense(
                     }
                     return Ok(if ok { dense_result_live(dense, live, nn, live_nn) } else { SIFT_CFILT_UNSUPPORTED });
                 }
-                cc_blob_open_stack(opt_slice(c.body.cast(), c.body_len as usize), nn)?
+                cc_blob_open_stack(crate::f2::storage::granule::chunk_body_bytes(c), nn)?
             }
             SIFT_CENC_NUM64 => {
                 if store != SIFT_COLS_INT as i32 || c.body_len < 8 {
                     return Ok(SIFT_CFILT_UNSUPPORTED);
                 }
-                cc_blob_open_stack(&opt_slice(c.body.cast(), c.body_len as usize)[8..], nn)?
+                cc_blob_open_stack(&crate::f2::storage::granule::chunk_body_bytes(c)[8..], nn)?
             }
             SIFT_CENC_ALP_RD | SIFT_CENC_FLOAT_RAW | FLOAT_BYTE_STREAM_SPLIT => {
                 return float_dense(c, &cp.ct, live, live_nn, dense);
@@ -144,7 +144,7 @@ pub(super) fn numeric_dense(
                 if store == (SIFT_COLS_INT as i32) {
                     return Ok(SIFT_CFILT_UNSUPPORTED);
                 }
-                let chunk = cc_blob_open_stack(opt_slice(c.body.cast(), c.body_len as usize), nn)?;
+                let chunk = cc_blob_open_stack(crate::f2::storage::granule::chunk_body_bytes(c), nn)?;
                 if chunk.min() < col_f8_key(f64::NEG_INFINITY) || chunk.max() > col_f8_key(f64::INFINITY) {
                     return Ok(SIFT_CFILT_UNSUPPORTED);
                 }

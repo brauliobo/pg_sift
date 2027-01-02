@@ -116,7 +116,8 @@ pub fn chunk_strs_own_impl(
             }
             SIFT_CENC_UUID16 | SIFT_CENC_NUM128 | SIFT_CENC_INTERVAL16 => {
                 body_holds(c, (k1 as u64) * 16)?;
-                fill_str_range(k0, k1, out, |k| Ok(opt_slice(c.body.add(k as usize * 16).cast(), 16)))
+                let body = crate::f2::storage::granule::chunk_body_bytes(c);
+                fill_str_range(k0, k1, out, |k| Ok(&body[k as usize * 16..][..16]))
             }
             SIFT_CENC_FIXED16 => {
                 let m = (k1 - k0).max(1) as usize;

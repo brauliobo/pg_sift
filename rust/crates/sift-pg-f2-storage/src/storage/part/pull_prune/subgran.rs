@@ -408,16 +408,12 @@ pub(super) fn eval_two_range_cfilt(
                         }
                         return Ok(Some(true));
                     }
-                    let chunk =
-                        cc_blob_open_stack(sift_pg_base::guard::opt_slice(c.body.cast(), c.body_len as usize), nrows)?;
+                    let chunk = cc_blob_open_stack(crate::f2::storage::granule::chunk_body_bytes(&c), nrows)?;
                     chunk.filter_live_two(lo1, hi1, lo2, hi2, Some(live_s), out_s)?;
                     Ok(Some(true))
                 }
                 SIFT_CENC_NUM64 if c.body_len >= 8 => {
-                    let chunk = cc_blob_open_stack(
-                        &sift_pg_base::guard::opt_slice(c.body.cast(), c.body_len as usize)[8..],
-                        nrows,
-                    )?;
+                    let chunk = cc_blob_open_stack(&crate::f2::storage::granule::chunk_body_bytes(&c)[8..], nrows)?;
                     chunk.filter_live_two(lo1, hi1, lo2, hi2, Some(live_s), out_s)?;
                     Ok(Some(true))
                 }

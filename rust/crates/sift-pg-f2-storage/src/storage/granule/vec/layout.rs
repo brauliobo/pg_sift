@@ -190,7 +190,7 @@ pub fn granule_array_layout_valid_impl(
             sift_pg_base::guard::copy_opt(c.body.cast::<u8>().add(4), hdr_nelems.as_mut_ptr(), 4);
             let stored_nelems = u32::from_ne_bytes(hdr_nelems);
             let (stored_blocks, got_blocks) = (
-                sift_pg_base::guard::opt_slice(c.body.cast::<u8>().add(8), nb * 4),
+                &crate::f2::storage::granule::chunk_body_bytes(&c)[8..8 + nb * 4],
                 sift_pg_base::guard::opt_slice(blocks.cast::<u8>(), nb * 4),
             );
             if stored_nelems != acc || stored_blocks != got_blocks {

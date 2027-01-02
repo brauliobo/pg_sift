@@ -127,7 +127,7 @@ pub(crate) fn sift_rs_granule_chunk_put(
         if c == SIFT_COL_TID_IDX {
             sift_pg_base::host_result!(sift_f2d_gran_chunk_put_tids_try(body, ir.tid, ir.nrows, ref_, &opt))?;
         } else {
-            let col = &*ir.cols.add((c - 1) as usize);
+            let col = &crate::f2::storage::granule::granule_cols(ir)[(c - 1) as usize];
             let n = chunk_rows(ir, col)?;
             sift_f2d_gran_chunk_put_try(body, col, n, ref_, &opt)?;
             chunk_mark_elems(ref_, col);
@@ -145,7 +145,7 @@ pub fn sift_rs_granule_chunk_put_buf(
         granule_rows_check(ir)?;
         sift_f2d_gran_part_buf_reset(Some(&mut *body));
         if c != SIFT_COL_TID_IDX {
-            let col = &*ir.cols.add((c - 1) as usize);
+            let col = &crate::f2::storage::granule::granule_cols(ir)[(c - 1) as usize];
             let n = chunk_rows(ir, col)?;
             if sift_chunk_payload(col, n) >= SIFT_CHUNK_WIDE_STR_MIN {
                 let opt = chunk_opts(ir, c);
@@ -189,14 +189,16 @@ pub fn sift_rs_granule_assemble_buf(
             sift_pg_base::host_result!(sift_f2d_gran_part_buf_pad8(out))?;
             let ref_off =
                 (start as usize) + core::mem::size_of::<CGranuleHeader>() + c * core::mem::size_of::<CChunkRef>();
-            ptr::write_unaligned(out.data.add(ref_off).cast::<CChunkRef>(), r);
+            let out_sl = sift_pg_base::guard::opt_slice_mut(out.data, out.len as usize);
+            ptr::write_unaligned(out_sl[ref_off..].as_mut_ptr().cast::<CChunkRef>(), r);
         }
         let h =
             CGranuleHeader { magic: SIFT_GRANULE_MAGIC, nrows: ir.nrows as u16, nchunks: nchunks as u16, _pad: [0; 2] };
         let crc = {
-            let hp = out.data.add(start as usize);
-            ptr::write_unaligned(hp.cast::<CGranuleHeader>(), h);
-            crc32c(sift_pg_base::guard::opt_slice(hp, hdrlen as usize))
+            let hdr_sl = &mut sift_pg_base::guard::opt_slice_mut(out.data, out.len as usize)[start as usize..]
+                [..hdrlen as usize];
+            ptr::write_unaligned(hdr_sl.as_mut_ptr().cast::<CGranuleHeader>(), h);
+            crc32c(hdr_sl)
         };
         let (mut total_len, end_len) = (0u32, out.len);
         sift_rs_granule_chunk_off(end_len - start, 0, &mut total_len)?;
@@ -258,7 +260,8 @@ pub fn sift_rs_granule_encode(
                 ))?;
                 sift_pg_base::host_result!(sift_f2d_gran_sb_pad8(out))?;
                 let ref_off = start + core::mem::size_of::<CGranuleHeader>() + c * core::mem::size_of::<CChunkRef>();
-                ptr::write_unaligned(out.data.byte_add(ref_off).cast::<CChunkRef>(), r);
+                let out_sl = sift_pg_base::guard::opt_slice_mut(out.data.cast::<u8>(), out.len as usize);
+                ptr::write_unaligned(out_sl[ref_off..].as_mut_ptr().cast::<CChunkRef>(), r);
             }
             let h = CGranuleHeader {
                 magic: SIFT_GRANULE_MAGIC,
@@ -267,9 +270,10 @@ pub fn sift_rs_granule_encode(
                 _pad: [0; 2],
             };
             let crc = {
-                let hp = out.data.cast::<u8>().add(start);
-                ptr::write_unaligned(hp.cast::<CGranuleHeader>(), h);
-                crc32c(sift_pg_base::guard::opt_slice(hp, hdrlen))
+                let hdr_sl =
+                    &mut sift_pg_base::guard::opt_slice_mut(out.data.cast::<u8>(), out.len as usize)[start..][..hdrlen];
+                ptr::write_unaligned(hdr_sl.as_mut_ptr().cast::<CGranuleHeader>(), h);
+                crc32c(hdr_sl)
             };
             let end_len = out.len as usize;
             Ok(fill_desc(ir, start as u64, (end_len - start) as u32, crc, nulls))
@@ -298,19 +302,30 @@ fn zone_of_range(z: &mut CRangeZone, col: &CColIn, nrows: usize) -> bool {
     unsafe {
         z.min = [i64::MAX, i64::MAX];
         z.max = [i64::MIN, i64::MIN];
+        let nulls = sift_pg_base::guard::opt_slice(col.isnull, nrows);
+        let tags = sift_pg_base::guard::opt_slice(col.tag, nrows);
+        let dcodes = sift_pg_base::guard::opt_slice(col.dcode, nrows);
+        let s_sl = sift_pg_base::guard::opt_slice(col.s, nrows);
+        let slen_sl = sift_pg_base::guard::opt_slice(col.slen, nrows);
+        let (pd_p, pd_len) = match col.pdict.as_ref() {
+            Some(pd) => (
+                sift_pg_base::guard::opt_slice(pd.p, pd.n as usize),
+                sift_pg_base::guard::opt_slice(pd.len, pd.n as usize),
+            ),
+            None => (&[][..], &[][..]),
+        };
         for r in 0..nrows {
-            if !col.isnull.is_null() && *col.isnull.add(r) {
-                if !col.tag.is_null() && *col.tag.add(r) != 0 {
+            if nulls.get(r).copied().unwrap_or(false) {
+                if tags.get(r).copied().unwrap_or(0) != 0 {
                     return false;
                 }
                 continue;
             }
             let (val, len) = if !col.pdict.is_null() {
-                let code = (*col.dcode.add(r)) as usize;
-                let pd = &*col.pdict;
-                (*pd.p.add(code), *pd.len.add(code) as usize)
+                let code = dcodes[r] as usize;
+                (pd_p[code], pd_len[code] as usize)
             } else {
-                (*col.s.add(r), *col.slen.add(r) as usize)
+                (s_sl[r], slen_sl[r] as usize)
             };
             if len > 32 {
                 return false;

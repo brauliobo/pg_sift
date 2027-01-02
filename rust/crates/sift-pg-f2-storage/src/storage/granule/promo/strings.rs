@@ -26,12 +26,15 @@ pub(crate) fn sift_rs_chunk_put_promo(
         let mut xoff: Vec<u32> = Vec::new();
         let mut xbytes: Vec<u8> = Vec::new();
         let mut rank = 0u16;
-        for i in 0..(n.max(0) as usize) {
-            if !cr.isnull.is_null() && *cr.isnull.add(i) {
+        let nu = n.max(0) as usize;
+        let nulls = sift_pg_base::guard::opt_slice(cr.isnull, nu);
+        let tags = sift_pg_base::guard::opt_slice(cr.tag, nu);
+        for i in 0..nu {
+            if nulls.get(i).copied().unwrap_or(false) {
                 continue;
             }
             let sb = col_str_bytes(cr, i);
-            let tag = if cr.tag.is_null() { 0 } else { *cr.tag.add(i) };
+            let tag = tags.get(i).copied().unwrap_or(0);
             let value = if nn <= 0 {
                 None
             } else if prefixed {
@@ -121,62 +124,51 @@ pub fn decode_promoted_strings(
     out: StringSlots<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if (cr.body_len as usize) < 16 {
+        let body = crate::f2::storage::granule::chunk_body_bytes(cr);
+        if body.len() < 16 {
             return Err(corrupt_data("sift: a promoted chunk is shorter than its header"));
         }
-        let body = cr.body.cast::<u8>();
-        let (end, pm, nx, enc_u32) = (
-            body.add(cr.body_len as usize),
-            ptr::read_unaligned(body.cast::<CPromoSpec>()),
-            ptr::read_unaligned(body.add(8).cast::<u32>()),
-            ptr::read_unaligned(body.add(12).cast::<u32>()),
-        );
+        let pm = ptr::read_unaligned(body.as_ptr().cast::<CPromoSpec>());
+        let nx = u32::from_ne_bytes(body[8..12].try_into().unwrap());
+        let enc_u32 = u32::from_ne_bytes(body[12..16].try_into().unwrap());
         if !promo_valid(pm) {
             return Err(corrupt_data(format!("sift: a promoted chunk has type {} ({})", pm.kind, pm.param)));
         }
         if nx > cr.nnonnull as u32 {
             return Err(corrupt_data(format!("sift: a promoted chunk holds {nx} texts for {} rows", cr.nnonnull)));
         }
-        let mut b = body.add(16);
+        let mut rest = &body[16..];
         let mut px = CPromoPrefix { plen: 0, min_digits: 0, prefix: [0; 32] };
         if pm.kind == SIFT_PROMO_PREFIX_INT {
             let mut consumed = 0usize;
             sift_pg_base::host_result!(sift_f2d_gran_prefix_get_head_try(
-                b.cast::<c_char>(),
-                end.cast::<c_char>(),
+                rest.as_ptr().cast::<c_char>(),
+                rest.as_ptr_range().end.cast::<c_char>(),
                 &mut px,
                 &mut consumed
             ))?;
-            b = b.add(consumed);
+            rest = &rest[consumed..];
         }
         let nxu = nx as usize;
         let xrank_off = maxalign64((nxu as u64) * 2) as usize;
         let xoff_off = maxalign64(((nxu + 1) as u64) * 4) as usize;
-        let rem_before = (end as usize).saturating_sub(b as usize);
-        if xrank_off + xoff_off > rem_before {
+        if xrank_off + xoff_off > rest.len() {
             return Err(corrupt_data("sift: the texts of a promoted chunk do not fit it"));
         }
-        let xrank_ptr = b.cast::<u16>();
-        b = b.add(xrank_off);
-        let xoff_ptr = b.cast::<u32>();
-        b = b.add(xoff_off);
-        let rem_bytes = (end as usize) - (b as usize);
-        let (xrank, xoff) =
-            (sift_pg_base::guard::opt_slice(xrank_ptr, nxu), sift_pg_base::guard::opt_slice(xoff_ptr, nxu + 1));
+        let (xrank_bytes, rest) = rest.split_at(xrank_off);
+        let (xoff_bytes, rest) = rest.split_at(xoff_off);
+        let xrank = sift_pg_base::guard::opt_slice(xrank_bytes.as_ptr().cast::<u16>(), nxu);
+        let xoff = sift_pg_base::guard::opt_slice(xoff_bytes.as_ptr().cast::<u32>(), nxu + 1);
         for i in 0..nxu {
             if c_int::from(xrank[i]) >= cr.nnonnull || (i > 0 && xrank[i] <= xrank[i - 1]) || xoff[i] > xoff[i + 1] {
                 return Err(corrupt_data("sift: the texts of a promoted chunk are out of order"));
             }
         }
-        if (xoff[nxu] as usize) > rem_bytes {
-            return Err(corrupt_data("sift: the texts of a promoted chunk do not fit it"));
-        }
-        let xbytes = b;
         let xbytes_aligned = maxalign64(u64::from(xoff[nxu])) as usize;
-        if xbytes_aligned > rem_bytes {
+        if (xoff[nxu] as usize) > rest.len() || xbytes_aligned > rest.len() {
             return Err(corrupt_data("sift: the texts of a promoted chunk do not fit it"));
         }
-        b = b.add(xbytes_aligned);
+        let (xbytes, inner_body) = rest.split_at(xbytes_aligned);
         let nt = cr.nnonnull - (nx as i32);
         let iref = CChunkRef { off: 0, len: 0, enc: enc_u32 as u16, flags: SIFT_CHUNK_ALL_VALID, nnonnull: nt as u32 };
         let ic = CChunk {
@@ -191,8 +183,8 @@ pub fn decode_promoted_strings(
             exc: ptr::null(),
             _f48: ptr::null_mut(),
             _f56: ptr::null_mut(),
-            body: b.cast::<c_char>(),
-            body_len: ((end as usize) - (b as usize)) as u32,
+            body: inner_body.as_ptr().cast::<c_char>(),
+            body_len: inner_body.len() as u32,
             nrows: nt,
             nnonnull: nt,
             _pad1: 0,
@@ -201,35 +193,27 @@ pub fn decode_promoted_strings(
         let x1 = x0 + xrank[x0..].partition_point(|&r| c_int::from(r) < k1);
         let span = (k1 - k0).max(0) as usize;
         let mut tv = vec![0i64; span.max(1)];
-        let arena = crate::f2::storage::common::scope_alloc(span.max(1) * SIFT_PROMO_ARENA_ROW, false)?
-            .leak()
-            .as_mut_ptr()
-            .cast::<u8>();
+        let arena = crate::storage::granule::ScopeSlice::<u8>::zeroed(span.max(1) * SIFT_PROMO_ARENA_ROW)?.leak();
         sift_f2d_gran_chunk_ints_try(&ic, k0 - (x0 as i32), k1 - (x1 as i32), &mut tv)?;
         let (mut xi, mut ti) = (x0, 0usize);
         for r in k0..k1 {
             let dst = (r - k0) as usize;
             if xi < x1 && c_int::from(xrank[xi]) == r {
-                out.pointers[dst].write(xbytes.add(xoff[xi] as usize).cast::<c_char>());
+                out.pointers[dst].write(xbytes[xoff[xi] as usize..].as_ptr().cast::<c_char>());
                 out.lengths[dst].write(xoff[xi + 1] - xoff[xi]);
                 xi += 1;
             } else {
                 let v = tv[ti];
                 ti += 1;
-                let slot_ptr = arena.add(dst * SIFT_PROMO_ARENA_ROW);
+                let slot = &mut arena[dst * SIFT_PROMO_ARENA_ROW..(dst + 1) * SIFT_PROMO_ARENA_ROW];
                 let flen = if pm.kind == SIFT_PROMO_PREFIX_INT {
-                    sift_prefix_format(
-                        &*(&raw const px).cast(),
-                        v,
-                        sift_pg_base::guard::opt_slice_mut(slot_ptr, SIFT_PROMO_ARENA_ROW),
-                    ) as u32
+                    sift_prefix_format(&*(&raw const px).cast(), v, slot) as u32
                 } else {
-                    let slot = sift_pg_base::guard::opt_slice_mut(slot_ptr, SIFT_PROMO_ARENA_ROW);
                     format_value(pm, v, slot)
                         .ok_or_else(|| sift_host::SiftError::corrupt_data("promoted value out of range"))?
                         as u32
                 };
-                out.pointers[dst].write(slot_ptr.cast::<c_char>());
+                out.pointers[dst].write(slot.as_ptr().cast::<c_char>());
                 out.lengths[dst].write(flen);
             }
         }

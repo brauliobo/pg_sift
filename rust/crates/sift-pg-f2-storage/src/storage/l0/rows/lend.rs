@@ -166,35 +166,35 @@ pub fn lend<R: Borrow<Rows>>(owner: R, spec: &CSiftPartSpec) -> Result<LentRows<
 /// # Safety
 /// `to` must be a live buffer that nobody appends to or changes from now on, and `spec` must outlive it.
 pub fn show_rows(to: &mut CRowBuf, rows: Rows, spec: &CSiftPartSpec) -> Result<(), SiftError> {
-    // SAFETY: the arrays of the buffer have a place per column, and those of the rows live in the context of the buffer.
-    unsafe {
-        let lent = lend(rows, spec)?;
+    let lent = lend(rows, spec)?;
+    let from = unsafe {
         let (lent, _) = pg_own_box(to.cx, lent)?;
-        let (to, from) = (to.arrays_mut(), &*lent);
-        let rows = &from._from;
-        for (col, view) in (0..from.cols.len()).map(|col| (col, from.view(col))) {
-            *to.i.add(col) = view.i.cast_mut();
-            *to.f.add(col) = view.f.cast_mut();
-            *to.s.add(col) = view.s.cast_mut();
-            *to.slen.add(col) = view.slen.cast_mut();
-            *to.isnull.add(col) = view.isnull.cast_mut();
-            *to.tag.add(col) = view.tag.cast_mut();
-            *to.xpay.add(col) = view.xpay.cast_mut();
-            *to.xplen.add(col) = view.xplen.cast_mut();
-        }
-        for (at, group) in rows.layout().groups().iter().enumerate() {
-            let elems = rows.elem_count(at) as u32;
-            *to.estart.add(group.col) = rows.starts(at).as_ptr().cast_mut();
-            *to.nelem.add(group.col) = elems;
-            if !to.ecap.is_null() {
-                for &member in &group.members {
-                    *to.ecap.add(member) = elems;
-                }
+        &*lent
+    };
+    let rows = &from._from;
+    for (col, view) in (0..from.cols.len()).map(|col| (col, from.view(col))) {
+        to.table_mut(to.i)[col] = view.i.cast_mut();
+        to.table_mut(to.f)[col] = view.f.cast_mut();
+        to.table_mut(to.s)[col] = view.s.cast_mut();
+        to.table_mut(to.slen)[col] = view.slen.cast_mut();
+        to.table_mut(to.isnull)[col] = view.isnull.cast_mut();
+        to.table_mut(to.tag)[col] = view.tag.cast_mut();
+        to.table_mut(to.xpay)[col] = view.xpay.cast_mut();
+        to.table_mut(to.xplen)[col] = view.xplen.cast_mut();
+    }
+    for (at, group) in rows.layout().groups().iter().enumerate() {
+        let elems = rows.elem_count(at) as u32;
+        to.table_mut(to.estart)[group.col] = rows.starts(at).as_ptr().cast_mut();
+        to.table_mut(to.nelem)[group.col] = elems;
+        if !to.ecap.is_null() {
+            for &member in &group.members {
+                to.table_mut(to.ecap)[member] = elems;
             }
         }
-        (to.n, to.max, to.mem_bytes) = (from.nrows, from.nrows, rows.mem_bytes() as u64);
-        (to.tid, to.xmin, to.cmin) = (from.tid.cast_mut(), from.xmin.cast_mut(), from.cmin.cast_mut());
-        (to.subxid, to.keys) = (rows.subxids().as_ptr().cast_mut(), rows.keys().as_ptr().cast_mut());
-        Ok(())
     }
+    let to = to.arrays_mut();
+    (to.n, to.max, to.mem_bytes) = (from.nrows, from.nrows, rows.mem_bytes() as u64);
+    (to.tid, to.xmin, to.cmin) = (from.tid.cast_mut(), from.xmin.cast_mut(), from.cmin.cast_mut());
+    (to.subxid, to.keys) = (rows.subxids().as_ptr().cast_mut(), rows.keys().as_ptr().cast_mut());
+    Ok(())
 }

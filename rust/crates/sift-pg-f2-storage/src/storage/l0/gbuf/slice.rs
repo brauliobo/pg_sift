@@ -42,19 +42,21 @@ fn read_slice_batch(
         let copy = uncached(part);
         let reader = sift_pg_col::host::types::OpenPart::borrow(&copy).map(crate::storage::abi::PartViewRef::from)?;
         let (prefix_len, gran_base) = (gb.prefix_len.get(), gb.gran_base.get());
-        let rec = gb.rec.get().cast::<u8>();
-        let (slices, maint) = (gb.chunk_slices.get(), gb.maint_io.get());
+        let rec_sl = sift_pg_base::guard::opt_slice(gb.rec.get().cast::<u8>(), prefix_len as usize);
+        let slices = sift_pg_base::guard::opt_slice_mut(gb.chunk_slices.get(), gb.nchunks.get() as usize);
+        let maint = gb.maint_io.get();
         if reqs.len() == 1 {
             let r = reqs[0];
             let buf = sift_f2d_alloc_huge(Some(cx), (r.len as usize).max(1), false)?.into_raw().cast::<u8>();
+            let buf_sl = sift_pg_base::guard::opt_slice_mut(buf, r.len as usize);
             let have = if r.off < prefix_len { r.len.min(prefix_len - r.off) } else { 0 };
             if have > 0 {
-                sift_pg_base::guard::copy_opt(rec.add(r.off as usize), buf, have as usize);
+                buf_sl[..have as usize].copy_from_slice(&rec_sl[r.off as usize..(r.off + have) as usize]);
             }
             let mut total_read = 0u64;
             if have < r.len {
                 let rem = r.len - have;
-                let dst = sift_pg_base::guard::opt_slice_mut(buf.add(have as usize), rem as usize);
+                let dst = &mut buf_sl[have as usize..];
                 let off = gran_base + u64::from(r.off) + u64::from(have);
                 if maint {
                     reader.read_ranges(rel, &[CByteRange { off, len: rem, dst_off: 0 }], dst, SIFT_IOS_MAINT_SEQ)?;
@@ -63,7 +65,7 @@ fn read_slice_batch(
                 }
                 total_read += rem as u64;
             }
-            *slices.add(r.chunk) = buf.cast::<c_char>();
+            slices[r.chunk] = buf.cast::<c_char>();
             return Ok(total_read);
         }
         let n = reqs.len();
@@ -86,28 +88,28 @@ fn read_slice_batch(
                 read_bytes += rem as u64;
             }
         }
-        let mut stage = ptr::null_mut();
+        let mut stage_sl: &mut [u8] = &mut [];
         let mut total_read = 0u64;
         if !ranges.is_empty() {
-            stage = sift_f2d_alloc_huge(Some(cx), (stage_len as usize).max(1), false)?.into_raw().cast::<u8>();
+            let stage = sift_f2d_alloc_huge(Some(cx), (stage_len as usize).max(1), false)?.into_raw().cast::<u8>();
+            stage_sl = sift_pg_base::guard::opt_slice_mut(stage, stage_len as usize);
             let mode = if maint { SIFT_IOS_MAINT_SEQ } else { SIFT_IOS_SELECTIVE };
-            reader.read_ranges(rel, &ranges, sift_pg_base::guard::opt_slice_mut(stage, stage_len as usize), mode)?;
+            reader.read_ranges(rel, &ranges, stage_sl, mode)?;
             total_read = read_bytes;
         }
         for (i, r) in reqs.iter().enumerate() {
+            let so = dst_off[i] as usize;
             if have[i] == 0 {
-                *slices.add(r.chunk) = stage.add(dst_off[i] as usize).cast::<c_char>();
+                slices[r.chunk] = stage_sl[so..].as_mut_ptr().cast::<c_char>();
             } else {
                 let buf = sift_f2d_alloc_huge(Some(cx), (r.len as usize).max(1), false)?.into_raw().cast::<u8>();
-                sift_pg_base::guard::copy_opt(rec.add(r.off as usize), buf, have[i] as usize);
+                let buf_sl = sift_pg_base::guard::opt_slice_mut(buf, r.len as usize);
+                let hv = have[i] as usize;
+                buf_sl[..hv].copy_from_slice(&rec_sl[r.off as usize..r.off as usize + hv]);
                 if have[i] < r.len {
-                    sift_pg_base::guard::copy_opt(
-                        stage.add(dst_off[i] as usize),
-                        buf.add(have[i] as usize),
-                        (r.len - have[i]) as usize,
-                    );
+                    buf_sl[hv..].copy_from_slice(&stage_sl[so..so + (r.len - have[i]) as usize]);
                 }
-                *slices.add(r.chunk) = buf.cast::<c_char>();
+                slices[r.chunk] = buf.cast::<c_char>();
             }
         }
         Ok(total_read)
@@ -145,21 +147,22 @@ pub(crate) fn ensure_chunks(rel: &HostRel, gb: &CSiftF2GranuleBuf, chunks: &[c_i
             }
             return sift_r3_lazy_granule_load(rel, &mut *lazy.cast::<CLazyGranule>(), chunks);
         }
-        let hdr = gb.view.hdr;
-        let chunks_arr = hdr.add(1).cast::<CChunkRef>();
         let (total_chunks, prefix_len, rec) = (gb.nchunks.get(), gb.prefix_len.get(), gb.rec.get());
+        let slices = sift_pg_base::guard::opt_slice_mut(slices, total_chunks as usize);
+        let chunks_sl = sift_pg_base::guard::opt_slice(gb.view.hdr.add(1).cast::<CChunkRef>(), total_chunks as usize);
+        let rec_sl = sift_pg_base::guard::opt_slice(rec.cast::<u8>(), prefix_len as usize);
         let mut reqs: Vec<SliceReq> = Vec::with_capacity(chunks.len());
         for &c in chunks {
-            if c < 0 || (c as u32) >= total_chunks || !(*slices.add(c as usize)).is_null() {
+            if c < 0 || (c as u32) >= total_chunks || !slices[c as usize].is_null() {
                 continue;
             }
-            let r = &*chunks_arr.add(c as usize);
+            let r = &chunks_sl[c as usize];
             if r.len == 0 {
-                *slices.add(c as usize) = rec;
+                slices[c as usize] = rec;
                 continue;
             }
             if (r.off as u64) + (r.len as u64) <= prefix_len as u64 {
-                *slices.add(c as usize) = rec.add(r.off as usize);
+                slices[c as usize] = rec_sl[r.off as usize..].as_ptr().cast_mut().cast();
                 continue;
             }
             if !reqs.iter().any(|x| x.chunk == c as usize) {
