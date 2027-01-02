@@ -287,12 +287,12 @@ sift_pg_base::pg_try_res_fns! {
             (1, copy, l as u64)
         } else { (0, ptr::null_mut(), 0) }
     };
-    pub(crate) cbatch_create(cx: &sift_abi::HostMemCtx, schema: *const sift_abi::handles::SiftColSchema) -> *mut sift_abi::handles::SiftColBatch => crate::core::batch::sift_cbatch_create(cx.as_ptr(), schema.cast()).cast();
+    pub(crate) safe cbatch_create(cx: &sift_abi::HostMemCtx, schema: &sift_abi::handles::SiftColSchema) -> *mut sift_abi::handles::SiftColBatch => crate::core::batch::sift_cbatch_create(cx.as_ptr(), ptr::from_ref(schema).cast()).cast();
     pub(crate) safe cbatch_reset(ptr: &mut sift_abi::handles::SiftColBatch, sb: u64) -> () => crate::core::batch::sift_cbatch_reset(ptr::from_mut(ptr).cast(), sb as u32);
-    pub(crate) cbatch_mark_dead(ptr: *mut sift_abi::handles::SiftColBatch, keys: *const u64, num: i64) -> () => crate::core::batch_dead::sift_cbatch_mark_dead(ptr.cast::<sift_pg_col::host::types::SiftColBatchC>().as_mut(), keys.as_ref(), num as c_int);
-    pub(crate) check_pending_slots(_idx: *mut core::ffi::c_void, _records: *const core::ffi::c_void, _length: u64) -> () => ();
-    pub(crate) count_page_rows(heap: &HostRel, blkno: u64, strat: *mut sift_pg_sys::pg::BufferAccessStrategyData) -> u64 => {
-        let buf = sift_pg_sys::pg::ReadBufferExtended(heap.as_ptr().cast(), sift_pg_sys::pg::ForkNumber::MAIN_FORKNUM, blkno as u32, sift_pg_sys::pg::ReadBufferMode::RBM_NORMAL, strat);
+    pub(crate) safe cbatch_mark_dead(ptr: &mut sift_abi::handles::SiftColBatch, keys: &[u64]) -> () => crate::core::batch_dead::sift_cbatch_mark_dead(ptr::from_mut(ptr).cast::<sift_pg_col::host::types::SiftColBatchC>().as_mut(), keys.first(), keys.len() as c_int);
+    pub(crate) safe check_pending_slots() -> () => ();
+    pub(crate) safe count_page_rows(heap: &HostRel, blkno: u64, strat: Option<&mut sift_pg_sys::pg::BufferAccessStrategyData>) -> u64 => {
+        let buf = sift_pg_sys::pg::ReadBufferExtended(heap.as_ptr().cast(), sift_pg_sys::pg::ForkNumber::MAIN_FORKNUM, blkno as u32, sift_pg_sys::pg::ReadBufferMode::RBM_NORMAL, strat.map_or(ptr::null_mut(), ptr::from_mut));
         sift_pg_sys::pg::LockBuffer(buf, sift_pg_sys::pg::BufferLockMode::BUFFER_LOCK_SHARE);
         let page = sift_pg_sys::pg::BufferGetPage(buf);
         let hdr = page.cast::<sift_pg_sys::pg::PageHeaderData>();
@@ -307,8 +307,8 @@ sift_pg_base::pg_try_res_fns! {
         sift_pg_sys::pg::UnlockReleaseBuffer(buf);
         rows
     };
-    pub(crate) batch(fill: *mut sift_abi::handles::SiftColFill, ptr: *mut sift_abi::handles::SiftColBatch) -> () => {
-        if let Some(f) = (*fill.cast::<sift_pg_col::host::types::SiftColFillC>()).batch { f(fill.cast(), ptr.cast()); }
+    pub(crate) safe batch(fill: &mut sift_abi::handles::SiftColFill, ptr: &mut sift_abi::handles::SiftColBatch) -> () => {
+        if let Some(f) = (*ptr::from_mut(fill).cast::<sift_pg_col::host::types::SiftColFillC>()).batch { f(ptr::from_mut(fill).cast(), ptr::from_mut(ptr).cast()); }
     };
     pub(crate) stamp(ptr: *mut core::ffi::c_void, fill: *const sift_abi::handles::SiftColFill, idx: i64) -> *mut sift_abi::ffi::CSiftConnStamp => {
         if let Some(f) = (*fill.cast::<sift_pg_col::host::types::SiftColFillC>()).stamp {
@@ -409,6 +409,17 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) ord_sort_perform(sort: *mut sift_pg_sys::pg::Tuplesortstate) -> () => sift_pg_sys::pg::tuplesort_performsort(sort);
     pub(crate) ord_sort_end(sort: *mut sift_pg_sys::pg::Tuplesortstate) -> () => sift_pg_sys::pg::tuplesort_end(sort);
     pub(crate) safe pop_snapshot() -> () => sift_pg_sys::pg::PopActiveSnapshot();
+    pub(crate) safe unregister_snapshot(src: &HostSnap) -> () => pg_externs::UnregisterSnapshot(src.as_ptr());
+    pub(crate) safe commit_transaction_command() -> () => sift_pg_sys::pg::CommitTransactionCommand();
+    pub(crate) safe conditional_lock_relation_oid(heapoid: u64, num: i64) -> u64 => u64::from(sift_pg_sys::pg::ConditionalLockRelationOid(heapoid as u32, num as c_int));
+    pub(crate) safe set_current_statement_start_timestamp() -> () => {
+        sift_pg_sys::pg::SetCurrentStatementStartTimestamp();
+        sift_pg_sys::pg::StartTransactionCommand();
+    };
+    pub(crate) safe active_snapshot_set(flag: bool) -> u64 => {
+        if flag && sift_pg_sys::pg::ActiveSnapshotSet() { 0 } else { sift_pg_sys::pg::PushActiveSnapshot(sift_pg_sys::pg::GetTransactionSnapshot()); 1 }
+    };
+    pub(crate) safe maint_segment_cx() -> *mut sift_abi::HostMemCtx => sift_pg_col::pg_prim::sift_mem_allocset_create(pg_externs::CurrentMemoryContext, c"sift_col maintenance segment".as_ptr());
 }
 
 pub(crate) mod raw {
@@ -417,15 +428,6 @@ pub(crate) mod raw {
         pub(crate) report(elevel: i64, num: i64, msg: *const core::ffi::c_char, ptr: *const core::ffi::c_char, ptr2: *const core::ffi::c_char, err: *mut SiftErrBuf) -> (SiftStatus, ()) => (sift_pg_col::pg_prim::sift_entry_pg_report(elevel as i32, num as i32, msg.cast_mut().cast(), ptr2.cast_mut().cast(), ptr.cast_mut().cast(), err), ());
     }
     sift_pg_base::pg_try_eb_pair_fns! {
-        pub(crate) conditional_lock_relation_oid(heapoid: u64, num: i64) -> (u64, 0) => u64::from(sift_pg_sys::pg::ConditionalLockRelationOid(heapoid as u32, num as c_int));
-        pub(crate) set_current_statement_start_timestamp() -> ((), ()) => {
-            sift_pg_sys::pg::SetCurrentStatementStartTimestamp();
-            sift_pg_sys::pg::StartTransactionCommand();
-        };
-        pub(crate) active_snapshot_set(flag: bool) -> (u64, 0) => {
-            if flag && sift_pg_sys::pg::ActiveSnapshotSet() { 0 } else { sift_pg_sys::pg::PushActiveSnapshot(sift_pg_sys::pg::GetTransactionSnapshot()); 1 }
-        };
-        pub(crate) maint_segment_cx() -> (*mut sift_abi::HostMemCtx, ptr::null_mut()) => sift_pg_col::pg_prim::sift_mem_allocset_create(pg_externs::CurrentMemoryContext, c"sift_col maintenance segment".as_ptr());
         pub(crate) buffer_get_block_number(num: i64, value: u64, value2: u64, ptr: *mut HostRel) -> ((u64, i64), (0, 0)) => {
             let (mut buf, blk, off) = (num as c_int, value as u32, value2 as u16);
             if buf == 0 || sift_pg_sys::pg::BufferGetBlockNumber(buf) != blk {
@@ -494,13 +496,13 @@ sift_pg_base::pg_try_res_fns! {
 }
 
 sift_pg_base::pg_plain_fns! {
-    pub(crate) cbatch_add(ptr: *mut sift_abi::handles::SiftColBatch, row: *const sift_abi::handles::SiftColRow) -> Result<(), SiftError> => sift_pg_base::guard::call_host(|eb| crate::core::batch_copy::sift_rs_cbatch_add_ver(ptr.cast(), row.cast(), 0, 0, eb));
-    pub(crate) cbatch_add_from(dst: *mut sift_abi::handles::SiftColBatch, src: *const sift_abi::handles::SiftColBatch, value: u64) -> Result<(), SiftError> => {
-        let rref = crate::core::batch::SiftColRowRefC { b: src.cast(), row: value as u32 };
-        sift_pg_base::guard::call_host(|eb| crate::core::batch_copy::sift_rs_cbatch_add_scoped_rows(dst.cast(), &rref, size_of::<crate::core::batch::SiftColRowRefC>(), 1, -1, 0, ptr::null(), eb))
+    pub(crate) safe cbatch_add(ptr: &mut sift_abi::handles::SiftColBatch, row: &sift_abi::handles::SiftColRow) -> Result<(), SiftError> => sift_pg_base::guard::call_host(|eb| crate::core::batch_copy::sift_rs_cbatch_add_ver(ptr::from_mut(ptr).cast(), ptr::from_ref(row).cast(), 0, 0, eb));
+    pub(crate) safe cbatch_add_from(dst: &mut sift_abi::handles::SiftColBatch, src: &sift_abi::handles::SiftColBatch, value: u64) -> Result<(), SiftError> => {
+        let rref = crate::core::batch::SiftColRowRefC { b: ptr::from_ref(src).cast(), row: value as u32 };
+        sift_pg_base::guard::call_host(|eb| crate::core::batch_copy::sift_rs_cbatch_add_scoped_rows(ptr::from_mut(dst).cast(), &rref, size_of::<crate::core::batch::SiftColRowRefC>(), 1, -1, 0, ptr::null(), eb))
     };
     pub(crate) safe agg_in_vec(ptr: &mut sift_abi::handles::SiftF1Src, num: i64, value: u64) -> () => (*ptr::from_mut(ptr).cast::<crate::abi::src::SiftF1SrcC<'_>>()).set_agg_in_vec(num as usize, value as u16);
-    pub(crate) str_val(path: *const sift_abi::PgList) -> *mut core::ffi::c_char => PgListRef::<sift_pg_sys::pg::String>::from_raw(path.cast_mut().cast()).iter().last().flatten().map_or(ptr::null_mut(), |l| (*l.as_ptr()).sval);
+    pub(crate) safe str_val(path: Option<&sift_abi::PgList>) -> *mut core::ffi::c_char => PgListRef::<sift_pg_sys::pg::String>::from_raw(path.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()).cast()).iter().last().flatten().map_or(ptr::null_mut(), |l| (*l.as_ptr()).sval);
     pub(crate) safe reader_col_rel(ptr: &HostRel, attno: i64) -> u64 => i64::from(*(*sift_pg_col::am::index_api::sift_col_rel(ptr.as_ptr()).cast::<sift_pg_col::am::index_options::CSiftColRel>()).first.offset(attno as isize)) as u64;
     pub(crate) safe ecxt_estate(ptr: &mut sift_abi::handles::SiftStoreQuals, ec: &sift_abi::PgExprContext) -> () => (*ptr::from_mut(ptr).cast::<crate::engine::pg::gorder::SiftStoreQualsC>()).estate = core::ptr::NonNull::new((*ptr::from_ref(ec).cast::<sift_pg_sys::pg::ExprContext>()).ecxt_estate.cast());
     pub(crate) safe estate(ptr2: &sift_abi::handles::SiftStoreQuals) -> (u64, *mut sift_abi::PgList, *mut sift_abi::PgExecutorState) => {
@@ -518,10 +520,10 @@ sift_pg_base::pg_plain_fns! {
     pub safe col_stamps_sql(call: &sift_pg_base::pg::SqlCall<'_>) -> Result<(), SiftError> => sift_pg_base::guard::call_host(|eb| crate::leaf::maintenance_callbacks::sift_rs_col_stamps_sql(call.host_call(), &mut *eb));
     pub safe col_track_convert_sql() -> Result<i32, SiftError> => crate::track::orphan_worker::drop_convert_impl();
     pub(crate) safe index_ready(ptr: &HostRel) -> u64 => u64::from((*(*ptr.as_ptr().cast::<sift_pg_sys::pg::RelationData>()).rd_index).indisready);
-    pub(crate) dvecs(log: *mut HostF1Log, ch: *mut core::ffi::c_void) -> (u64, *mut sift_abi::handles::SiftTombChan, u64, u64, u64, bool) => {
-        let l = &*log.cast::<crate::tomb::abi::CSiftTombLog>();
-        ptr::write(ch.cast(), l.chan);
-        (l.dvecs, ch.cast(), l.generation, l.foldable, l.foldable_dv, l.fold_due)
+    pub(crate) safe dvecs(log: &HostF1Log, ch: &mut crate::track::SiftTombChanC) -> (u64, *mut sift_abi::handles::SiftTombChan, u64, u64, u64, bool) => {
+        let l = &*log.as_ptr().cast::<crate::tomb::abi::CSiftTombLog>();
+        ptr::write(ptr::from_mut(ch).cast(), l.chan);
+        (l.dvecs, ptr::from_mut(ch).cast(), l.generation, l.foldable, l.foldable_dv, l.fold_due)
     };
     pub(crate) safe fold_due(log_p: &mut HostF1Log, value: u64, value2: u64, due: bool) -> () => {
         let l = &mut *log_p.as_ptr().cast::<crate::tomb::abi::CSiftTombLog>();
@@ -579,7 +581,7 @@ pub(crate) fn scope_journals(fill: &crate::abi::bm::SiftColFillC, scope: i64) ->
     }
 }
 sift_pg_base::pg_try_res_fns! {
-    pub(crate) datum_get_numeric(value: u64) -> u64 => {
+    pub(crate) safe datum_get_numeric(value: u64) -> u64 => {
         let n = sift_pg_sys::pg::pg_detoast_datum(sift_pg_sys::pg::DatumGetPointer(value as usize)).cast();
         if sift_pg_sys::pg::numeric_is_nan(n) {
             1
@@ -596,12 +598,12 @@ sift_pg_base::pg_try_res_fns! {
         sift_pg_sys::pg::lappend(list.cast(), datum).cast()
     };
     pub(crate) safe get_collation_isdeterministic(collid: u64) -> u64 => u64::from(sift_pg_sys::pg::get_collation_isdeterministic(collid as u32));
-    pub(crate) datum_get_text_pp(value: u64) -> (*mut core::ffi::c_char, u64) => {
+    pub(crate) safe datum_get_text_pp(value: u64) -> (*mut core::ffi::c_char, u64) => {
         let t = sift_pg_sys::pg::pg_detoast_datum_packed(sift_pg_sys::pg::DatumGetPointer(value as usize)).cast::<u8>();
         let (hdr, total) = if (*t & 1) != 0 { (1usize, usize::from(*t >> 1)) } else { (4usize, (t.cast::<u32>().read() >> 2) as usize) };
         (t.add(hdr).cast(), total.saturating_sub(hdr) as u64)
     };
-    pub(crate) text_datum_get_cstring(value: u64) -> *mut core::ffi::c_char =>
+    pub(crate) safe text_datum_get_cstring(value: u64) -> *mut core::ffi::c_char =>
         sift_pg_sys::pg::text_to_cstring(sift_pg_sys::pg::DatumGetPointer(value as usize));
     pub(crate) safe expr_type_info(ptr: &sift_abi::PgNode) -> (u64, i64) => (
         u64::from(sift_pg_sys::pg::getBaseType(sift_pg_sys::pg::exprType(ptr::from_ref(ptr).cast()))),
@@ -633,16 +635,4 @@ pub(crate) fn reader_check_for_interrupts() -> Result<(), SiftError> {
 #[inline]
 pub(crate) fn scan_check_for_interrupts() -> Result<(), SiftError> {
     pg_externs::check_interrupts()
-}
-#[inline]
-pub(crate) unsafe fn unregister_snapshot(src: *mut HostSnap, err: *mut SiftErrBuf) -> (SiftStatus, ()) {
-    (unsafe { sift_pg_base::pg::pg_try_eb(err, || pg_externs::UnregisterSnapshot(src)) }, ())
-}
-#[inline]
-pub(crate) unsafe fn commit_transaction_command(err: *mut SiftErrBuf) -> (SiftStatus, ()) {
-    (unsafe { sift_pg_base::pg::pg_try_eb(err, || sift_pg_sys::pg::CommitTransactionCommand()) }, ())
-}
-#[inline]
-pub(crate) unsafe fn pop_active_snapshot(err: *mut SiftErrBuf) -> (SiftStatus, ()) {
-    (unsafe { sift_pg_base::pg::pg_try_eb(err, || sift_pg_sys::pg::PopActiveSnapshot()) }, ())
 }

@@ -275,10 +275,11 @@ pub(crate) fn keyed_page_offsets_inner<'u>(view: &'u UnitView<'u>, p: u32) -> Re
         if r1 < r0 || r1 > vr.nrows {
             return Err(keyed_corrupt_err());
         }
-        let cnt = (r1 - r0) as usize;
+        let (r0_u, r1_u) = (r0 as usize, r1 as usize);
         let kdone = opt_slice_mut(vr.kdone, np);
+        let koffs = opt_slice_mut(vr.koff, vr.nrows as usize);
         if kdone[p as usize] {
-            return Ok(opt_slice(vr.koff.add(r0 as usize), cnt));
+            return Ok(&koffs[r0_u..r1_u]);
         }
         let first = r0 & !7u32;
         let bits = (vr.kwidths >> 16) & 0xFF;
@@ -286,16 +287,15 @@ pub(crate) fn keyed_page_offsets_inner<'u>(view: &'u UnitView<'u>, p: u32) -> Re
         if r1 - r0 > MAX_HEAP_TUPLES_PER_PAGE || (byte_off as u64) > vr.koff_left {
             return Err(keyed_corrupt_err());
         }
-        let slice_bits = opt_slice(vr.koff_bits.add(byte_off), (vr.koff_left as usize) - byte_off);
+        let kbits = opt_slice(vr.koff_bits, vr.koff_left as usize);
         let mut off = [0u32; (MAX_HEAP_TUPLES_PER_PAGE as usize) + 8];
-        if !get_packed(slice_bits, r1 - first, bits, &mut off) {
+        if !get_packed(&kbits[byte_off..], r1 - first, bits, &mut off) {
             return Err(keyed_corrupt_err());
         }
-        let koff = opt_slice_mut(vr.koff.add(r0 as usize), cnt);
         let start = (r0 - first) as usize;
-        fill_page_koff(&off[start..start + cnt], koff)?;
+        fill_page_koff(&off[start..start + (r1_u - r0_u)], &mut koffs[r0_u..r1_u])?;
         kdone[p as usize] = true;
-        Ok(opt_slice(vr.koff.add(r0 as usize), cnt))
+        Ok(&koffs[r0_u..r1_u])
     }
 }
 #[cfg(feature = "host-pg")]
@@ -314,6 +314,7 @@ pub(crate) fn page_offsets_all_inner(view: &UnitView<'_>) -> Result<(), SiftErro
         }
         let kdone = opt_slice_mut(vr.kdone, npages);
         let rs = opt_slice(vr.rowstart, npages + 1);
+        let koffs = opt_slice_mut(vr.koff, nrows);
 
         for p in 0..npages {
             if kdone[p] {
@@ -324,7 +325,7 @@ pub(crate) fn page_offsets_all_inner(view: &UnitView<'_>) -> Result<(), SiftErro
             if r1 < r0 || r1 > nrows {
                 return Err(keyed_corrupt_err());
             }
-            fill_page_koff(&off[r0..r1], opt_slice_mut(vr.koff.add(r0), r1 - r0))?;
+            fill_page_koff(&off[r0..r1], &mut koffs[r0..r1])?;
             kdone[p] = true;
         }
         Ok(())
@@ -379,9 +380,11 @@ pub(crate) fn keyed_walk_begin(view: &mut UnitView<'_>) -> Result<SiftCKeyedWalk
         if at + dbytes + cbytes + obytes > u64::from(vr.len) {
             return Err(keyed_corrupt_err());
         }
-        let dp = vr.rec.add(at as usize);
-        let cp = dp.add(dbytes as usize);
-        let op = cp.add(cbytes as usize);
+        let rec = opt_slice(vr.rec, vr.len as usize);
+        let (at_u, db_u, cb_u) = (at as usize, dbytes as usize, cbytes as usize);
+        let dp = rec[at_u..].as_ptr();
+        let cp = rec[at_u + db_u..].as_ptr();
+        let op = rec[at_u + db_u + cb_u..].as_ptr();
         let dleft = u64::from(vr.len) - at;
         let cleft = dleft - dbytes;
         let oleft = cleft - cbytes;

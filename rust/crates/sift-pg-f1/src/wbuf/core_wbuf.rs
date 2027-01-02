@@ -61,40 +61,38 @@ const fn value_jnull(v: &SiftColValueC) -> bool {
     v.isnull && !v.overflow && v.tag == SIFT_COLTAG_JNULL
 }
 pub(crate) fn encode_row_vec(out: &mut Vec<u8>, schema: &SiftColSchema, row: &SiftColRowC) -> (u32, u32) {
-    unsafe {
-        let (mut ovf, mut jnull) = (0u32, 0u32);
-        let cols = schema.cols();
-        for (id, def) in cols.iter().enumerate() {
-            if def.parent < 0 {
-                let val = &*row.val.add(id);
-                put_value(out, def, val);
-                if val.overflow {
-                    ovf |= col_ovf_bit(id as i32);
-                }
-                if value_jnull(val) {
-                    jnull |= col_ovf_bit(id as i32);
-                }
+    let (mut ovf, mut jnull) = (0u32, 0u32);
+    let cols = schema.cols();
+    let (vals, elems) = unsafe { (opt_slice(row.val, cols.len()), opt_slice(row.elem, cols.len())) };
+    for (id, (def, val)) in cols.iter().zip(vals).enumerate() {
+        if def.parent < 0 {
+            put_value(out, def, val);
+            if val.overflow {
+                ovf |= col_ovf_bit(id as i32);
+            }
+            if value_jnull(val) {
+                jnull |= col_ovf_bit(id as i32);
             }
         }
-        for (id, def) in cols.iter().enumerate() {
-            if def.parent >= 0 {
-                let pv = &*row.val.add(def.parent as usize);
-                let n = if pv.isnull { 0usize } else { pv.v };
-                if n > 0 {
-                    for ev in opt_slice(*row.elem.add(id), n) {
-                        put_value(out, def, ev);
-                        if ev.overflow {
-                            ovf |= col_ovf_bit(id as i32);
-                        }
-                        if value_jnull(ev) {
-                            jnull |= col_ovf_bit(id as i32);
-                        }
+    }
+    for (id, def) in cols.iter().enumerate() {
+        if def.parent >= 0 {
+            let pv = &vals[def.parent as usize];
+            let n = if pv.isnull { 0usize } else { pv.v };
+            if n > 0 {
+                for ev in unsafe { opt_slice(elems[id], n) } {
+                    put_value(out, def, ev);
+                    if ev.overflow {
+                        ovf |= col_ovf_bit(id as i32);
+                    }
+                    if value_jnull(ev) {
+                        jnull |= col_ovf_bit(id as i32);
                     }
                 }
             }
         }
-        (ovf, jnull)
     }
+    (ovf, jnull)
 }
 pub fn sift_rs_wbuf_encode_row(
     buf: &mut StringInfoDataC,

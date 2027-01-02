@@ -120,64 +120,61 @@ pub fn sift_rs_col_cost_combine(
     *startup_out = startup;
     *total_out = total;
 }
-fn param_zones_kept(z: &SiftColZonesC, leaf: usize) -> f64 {
-    unsafe {
-        let n = z.n as usize;
-        let (lo_arr, hi_arr) = (*z.lo.add(leaf), *z.hi.add(leaf));
-        let mut lo = i64::MAX;
-        let mut hi = i64::MIN;
-        let mut width = 0.0f64;
-        for k in 0..n {
-            let (zlo, zhi) = (*lo_arr.add(k), *hi_arr.add(k));
-            if zlo > zhi {
-                continue;
-            }
-            lo = lo.min(zlo);
-            hi = hi.max(zhi);
-            width += zhi as f64 - zlo as f64 + 1.0;
+fn param_zones_kept(lo_sl: &[i64], hi_sl: &[i64]) -> f64 {
+    let n = lo_sl.len();
+    let (mut lo, mut hi, mut width) = (i64::MAX, i64::MIN, 0.0f64);
+    for (&zlo, &zhi) in lo_sl.iter().zip(hi_sl) {
+        if zlo > zhi {
+            continue;
         }
-        if lo > hi { 1.0 } else { (width / (hi as f64 - lo as f64 + 1.0) / (n as f64)).min(1.0) }
+        lo = lo.min(zlo);
+        hi = hi.max(zhi);
+        width += zhi as f64 - zlo as f64 + 1.0;
     }
+    if lo > hi { 1.0 } else { (width / (hi as f64 - lo as f64 + 1.0) / (n as f64)).min(1.0) }
 }
 fn compute_zones_kept(z: Option<&SiftColZonesC>, quals: &[CostQual<'_>]) -> f64 {
-    unsafe {
-        let Some(z) = z else { return 1.0 };
-        let zn = z.n as usize;
-        if zn == 0 {
-            return 1.0;
+    let Some(z) = z else { return 1.0 };
+    let zn = z.n as usize;
+    if zn == 0 {
+        return 1.0;
+    }
+    let (los, his) = unsafe {
+        (
+            sift_pg_base::guard::opt_slice(z.lo, z.ncols.max(0) as usize),
+            sift_pg_base::guard::opt_slice(z.hi, z.ncols.max(0) as usize),
+        )
+    };
+    let mut alive = vec![true; zn];
+    let (mut tested, mut mean) = (false, 1.0f64);
+    for q in quals {
+        if q.leaf < 0 || q.leaf >= z.ncols {
+            continue;
         }
-        let mut alive = vec![true; zn];
-        let (mut tested, mut mean) = (false, 1.0f64);
-        for q in quals {
-            if q.leaf < 0 || q.leaf >= z.ncols {
-                continue;
+        let leaf = q.leaf as usize;
+        if los[leaf].is_null() {
+            continue;
+        }
+        let (lo_sl, hi_sl) =
+            unsafe { (sift_pg_base::guard::opt_slice(los[leaf], zn), sift_pg_base::guard::opt_slice(his[leaf], zn)) };
+        if !q.has_range {
+            if q.is_param_eq {
+                mean *= param_zones_kept(lo_sl, hi_sl);
             }
-            let leaf = q.leaf as usize;
-            let lo_arr = *z.lo.add(leaf);
-            if lo_arr.is_null() {
-                continue;
-            }
-            if !q.has_range {
-                if q.is_param_eq {
-                    mean *= param_zones_kept(z, leaf);
-                }
-                continue;
-            }
-            tested = true;
-            let hi_arr = *z.hi.add(leaf);
-            for (k, al) in alive.iter_mut().enumerate() {
-                if *al {
-                    let (zlo, zhi) = (*lo_arr.add(k), *hi_arr.add(k));
-                    *al = sift_f1_col::scan_cost::range_meets_i64(q.lo, q.hi, q.set, zlo, zhi);
-                }
+            continue;
+        }
+        tested = true;
+        for ((al, &zlo), &zhi) in alive.iter_mut().zip(lo_sl).zip(hi_sl) {
+            if *al {
+                *al = sift_f1_col::scan_cost::range_meets_i64(q.lo, q.hi, q.set, zlo, zhi);
             }
         }
-        if !tested {
-            mean
-        } else {
-            let left = alive.iter().filter(|&&a| a).count();
-            (left as f64) / (zn as f64) * mean
-        }
+    }
+    if !tested {
+        mean
+    } else {
+        let left = alive.iter().filter(|&&a| a).count();
+        (left as f64) / (zn as f64) * mean
     }
 }
 fn compute_sets_kept(ls: &[SiftColLeafStatsC], quals: &[CostQual<'_>]) -> f64 {

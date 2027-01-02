@@ -131,7 +131,7 @@ impl<'a> DvWalkState<'a> {
             guard(|| LockPage(index.as_ptr().cast(), SIFT_TOMB_LOCK_BLKNO, EXCLUSIVE_LOCK))?;
             let Some(log) = crate::root::tomblog::col_log_impl(index, true)? else { return Ok(()) };
             let mut ch = crate::track::SiftTombChanC::default();
-            if pg::dvecs(log.as_ptr(), (&raw mut ch).cast()).0 == 0 {
+            if pg::dvecs(log, &mut ch).0 == 0 {
                 return Ok(());
             }
             log
@@ -268,8 +268,8 @@ pub(crate) fn run_worker_body_rs(
     unsafe {
         let name = name_slot.as_ptr().cast::<*const c_char>();
         let open_rx = || -> Result<Option<OpenRel>, SiftError> {
-            pg::run(|eb| pg::raw::set_current_statement_start_timestamp(eb))?;
-            let rel = pg::run(|eb| pg::raw::try_open_index(u64::from(indexoid), i64::from(ROW_EXCLUSIVE_LOCK), eb))?;
+            pg::set_current_statement_start_timestamp()?;
+            let rel = pg::try_open_index(u64::from(indexoid), i64::from(ROW_EXCLUSIVE_LOCK))?;
             Ok(OpenRel::from_raw(rel.cast(), LockMode::ROW_EXCLUSIVE))
         };
         let save_name = |src| -> Result<(), SiftError> {
@@ -307,11 +307,11 @@ pub(crate) fn run_worker_body_rs(
                                 rem as i64,
                                 -1
                             ))?;
-                            pg::run(|eb| pg::raw::worker_ok(idx.as_ptr(), 3, fs, eb))?;
+                            pg::worker_ok(&idx, 3, fs)?;
                         }
                     }
                 }
-                pg::run(|eb| pg::raw::commit_transaction_command(eb))?;
+                pg::commit_transaction_command()?;
             }
             return Ok(());
         }
@@ -329,7 +329,7 @@ pub(crate) fn run_worker_body_rs(
                     None
                 };
                 if let Some(job) = job {
-                    pg::run(|eb| pg::raw::worker_ok(idx.as_ptr(), job.into(), began, eb))?;
+                    pg::worker_ok(&idx, job.into(), began)?;
                     ws.res = 1;
                 } else {
                     let mut got = false;
@@ -345,6 +345,6 @@ pub(crate) fn run_worker_body_rs(
                 }
             }
         }
-        pg::run(|eb| pg::raw::commit_transaction_command(eb))
+        pg::commit_transaction_command()
     }
 }

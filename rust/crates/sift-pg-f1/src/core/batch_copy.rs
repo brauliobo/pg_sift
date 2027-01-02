@@ -99,17 +99,19 @@ pub unsafe extern "C" fn sift_rs_cbatch_add_ver(
         })
     }
 }
-pub unsafe extern "C" fn sift_cbatch_value(b: *const SiftColBatchC, col: c_int, slot: u32, v: *mut SiftColValueC) {
+pub extern "C" fn sift_cbatch_value(b: Option<&SiftColBatchC>, col: c_int, slot: u32, v: Option<&mut SiftColValueC>) {
+    let (Some(br), Some(vr)) = (b, v) else {
+        return;
+    };
+    if col < 0 {
+        return;
+    }
     unsafe {
-        if b.is_null() || v.is_null() || col < 0 {
-            return;
-        }
-        sift_pg_base::zero::zero_slice(v, 1);
-        let br = &*b;
+        sift_pg_base::zero::zero_slice(ptr::from_mut(vr), 1);
         let ci = col as usize;
         let si = slot as usize;
         let vals = &opt_slice(br.col, ci + 1)[ci];
-        let (key, vr) = (opt_slice(vals.key, si + 1)[si], &mut *v);
+        let key = opt_slice(vals.key, si + 1)[si];
         vr.isnull = vals.nulls.get(slot);
         vr.overflow = vals.ovf.get(slot);
         vr.tag = if !vals.otag.is_null() { opt_slice(vals.otag, si + 1)[si] } else { SIFT_COLTAG_UNKNOWN };
@@ -159,7 +161,7 @@ fn copy_slot_inner(dst: &mut SiftColBatchC, src: &SiftColBatchC, id: usize, slot
                 xplen: 0,
                 tag: 0,
             };
-            sift_cbatch_value(src, id as i32, slot, &mut val);
+            sift_cbatch_value(Some(src), id as i32, slot, Some(&mut val));
             put_value_inner(dst, id, &val)
         }
     }

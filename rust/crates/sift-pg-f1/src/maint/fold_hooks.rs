@@ -85,7 +85,7 @@ fn oldest_visible_xid() -> Result<u32, SiftError> {
 pub(super) fn dv_marks(log: &sift_abi::HostF1Log) -> Result<Option<LogMarks<TombEach<'_>>>, SiftError> {
     let mut ch = crate::track::SiftTombChanC::default();
     unsafe {
-        if pg::dvecs(log.as_ptr(), (&raw mut ch).cast()).0 == 0 || pg::recovery_in_progress() != 0 {
+        if pg::dvecs(log, &mut ch).0 == 0 || pg::recovery_in_progress() != 0 {
             return Ok(None);
         }
         // SAFETY: the fold changes the log only after it has read the marks.
@@ -223,7 +223,7 @@ impl<'a> Fold<'a> {
         let index = self.index.as_ptr();
         unsafe {
             let mut ch = crate::track::SiftTombChanC::default();
-            if !cleared && pg::dvecs(self.log.as_ptr(), (&raw mut ch).cast()).0 > 0 {
+            if !cleared && pg::dvecs(&*self.log.as_ptr(), &mut ch).0 > 0 {
                 let dir = Directory::read(&*index)?;
                 self.clear_tombs(dir.columns(), None)?;
             }
@@ -316,7 +316,7 @@ pub(super) fn fold_due_probe(relation: &HostRel) -> Result<FoldDue, SiftError> {
             return Ok(FoldDue::No);
         };
         let mut ch = crate::track::SiftTombChanC::default();
-        let q = pg::dvecs(log.as_ptr(), (&raw mut ch).cast());
+        let q = pg::dvecs(log, &mut ch);
         if q.5 {
             return Ok(FoldDue::Yes);
         }

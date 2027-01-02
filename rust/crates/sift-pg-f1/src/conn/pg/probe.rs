@@ -54,12 +54,12 @@ pub(crate) fn conn_slot_code_rs(
 ) -> Result<Option<i64>, SiftError> {
     let Some((typid, datum)) = row_value(row, att)? else { return Ok(None) };
     let Some(km) = km else { return conn_int_code(typid, datum) };
-    let (known, code) = unsafe { pg::run(|eb| pg::raw::keymap_code(km.as_ptr(), datum, eb))? };
+    let (known, code) = pg::keymap_code(unsafe { &*km.as_ptr() }, datum)?;
     Ok((known != 0).then_some(code))
 }
 pub(crate) fn conn_slot_word_rs(row: TableRow<'_>, att: i16) -> Result<Option<i64>, SiftError> {
     let Some((typid, datum)) = row_value(row, att)? else { return Ok(None) };
-    let (hashed, word) = unsafe { pg::run(|eb| pg::raw::keymap_type(u64::from(typid), datum, eb))? };
+    let (hashed, word) = pg::keymap_type(u64::from(typid), datum)?;
     if hashed != 0 { Ok(Some(word)) } else { conn_int_code(typid, datum) }
 }
 #[allow(clippy::too_many_arguments)]
@@ -200,7 +200,7 @@ pub(crate) fn conn_probe_open_rs(pr: &SiftConnProbeC) -> Result<SiftConnProbeSca
 }
 fn probe_key_datum(p: &SiftConnProbeC, k: i64) -> Result<Option<(u64, u32)>, SiftError> {
     if let Some(km) = p.km {
-        let kc = unsafe { pg::run(|eb| pg::raw::keymap_datum(km.as_ptr(), k, eb))? };
+        let kc = pg::keymap_datum(unsafe { &*km.as_ptr() }, k)?;
         return Ok(Some((kc, if p.keytype == UUIDOID { 2956 } else { 67 })));
     }
     if p.keytype == INT2OID {

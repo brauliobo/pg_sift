@@ -451,7 +451,7 @@ pub fn sift_rs_colw_add(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), S
         let Some(fill) = w.fill else { return colw_add_inner(w, b) };
         let Some(mut found) = w.found.take() else { return colw_add_inner(w, b) };
         let res = found.with_view(b, |view| {
-            crate::leaf::pg::batch(fill.as_ptr().cast(), ptr::from_mut(view).cast())?;
+            crate::leaf::pg::batch(&mut *fill.as_ptr().cast(), &mut *ptr::from_mut(view).cast())?;
             colw_add_inner(w, view)
         });
         w.found = Some(found);

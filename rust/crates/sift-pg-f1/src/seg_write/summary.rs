@@ -450,18 +450,15 @@ pub(crate) fn segw_write_zones(w: &mut ColSegWriter, sec: &mut SiftSectionRefC) 
         for (c, def) in scols.iter().enumerate() {
             let sz = zone_block_size(def, w.nsb);
             let mut blk = vec![0u64; sz.div_ceil(8)];
-            let blk_ptr = blk.as_mut_ptr();
-            let mn_ptr = blk_ptr;
-            let mx_ptr = mn_ptr.add(nsb);
-            let sum_ptr = mx_ptr.add(nsb);
-            let nnull_ptr = sum_ptr.add(nsb).cast::<u32>();
-            let nvals_ptr = nnull_ptr.add(nsb);
-            let flags_ptr = nvals_ptr.add(nsb);
-            let set_byte_off = align8(nsb * (3 * size_of::<u64>() + 3 * size_of::<u32>()));
-            let set_ptr = blk_ptr.cast::<u8>().add(set_byte_off).cast::<u64>();
-            let (mn, mx, sum) = (opt_slice_mut(mn_ptr, nsb), opt_slice_mut(mx_ptr, nsb), opt_slice_mut(sum_ptr, nsb));
-            let (nnull, nvals, flags) =
-                (opt_slice_mut(nnull_ptr, nsb), opt_slice_mut(nvals_ptr, nsb), opt_slice_mut(flags_ptr, nsb));
+            let (mn, rest) = blk.split_at_mut(nsb);
+            let (mx, rest) = rest.split_at_mut(nsb);
+            let (sum, rest) = rest.split_at_mut(nsb);
+            let u32_ptr: *mut u32 = rest.as_mut_ptr().cast();
+            let u32s = opt_slice_mut(u32_ptr, nsb * 3);
+            let (nnull, rest32) = u32s.split_at_mut(nsb);
+            let (nvals, flags) = rest32.split_at_mut(nsb);
+            let set_u64_off = align8(nsb * (3 * size_of::<u64>() + 3 * size_of::<u32>())) / 8;
+            let sets = &mut rest[set_u64_off - 3 * nsb..];
             for u in 0..nsb {
                 let z = &w.zones[u * ncols + c];
                 mn[u] = z.min as u64;
@@ -475,7 +472,7 @@ pub(crate) fn segw_write_zones(w: &mut ColSegWriter, sec: &mut SiftSectionRefC) 
                 nvals[u] = z.nvals;
                 flags[u] = if w.format >= SIFT_COL_FORMAT_KINDS as u8 { z.flags } else { z.flags & !SIFT_COLZ_JNULL };
                 if def.store == SIFT_COLS_STR {
-                    sift_pg_base::guard::copy_opt(z.set.as_ptr(), set_ptr.add(u * 4), 4);
+                    sets[u * 4..u * 4 + 4].copy_from_slice(&z.set);
                 }
             }
             if !w.lst.is_empty() {
@@ -511,7 +508,7 @@ pub(crate) fn segw_write_zones(w: &mut ColSegWriter, sec: &mut SiftSectionRefC) 
                     (*rec).sample_off = (lo.cast::<u8>()).offset_from(lst) as u64;
                 }
             }
-            let blk_bytes = opt_slice(blk_ptr.cast::<u8>(), sz);
+            let blk_bytes = opt_slice(blk.as_ptr().cast::<u8>(), sz);
             segw_write_mirrored(w, MirrorPrio::ZoneArr, blk_bytes)?;
         }
         segw_sw_pad8(&mut *w.sw.as_ptr())?;

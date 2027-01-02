@@ -55,7 +55,7 @@ fn sampled_density(heap: &HostRel, nblocks: u32) -> Result<f64, SiftError> {
         let (mut rows, mut pages) = (0.0f64, 0u32);
         let res = (|| -> Result<(), SiftError> {
             for blkno in (0..nblocks).step_by(step).take(32) {
-                rows += pg::count_page_rows(heap, u64::from(blkno), strat)? as f64;
+                rows += pg::count_page_rows(heap, u64::from(blkno), strat.as_mut())? as f64;
                 pages += 1;
             }
             Ok(())

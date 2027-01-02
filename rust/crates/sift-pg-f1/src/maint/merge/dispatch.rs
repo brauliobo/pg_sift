@@ -79,7 +79,7 @@ pub(crate) fn rewrite_stats(index: &HostRel, snapshot: &mut Directory) -> Result
 pub(crate) fn segment_context() -> Result<PgMemCtx<'static>, SiftError> {
     // SAFETY: the context is new, only this owner has it, and its parent is current for the whole use.
     unsafe {
-        let cx = pg::run(|eb| pg::raw::maint_segment_cx(eb))?;
+        let cx = pg::maint_segment_cx()?;
         PgMemCtx::from_owned(cx.cast()).ok_or_else(|| SiftError::invariant("missing segment context"))
     }
 }

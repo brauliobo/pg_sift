@@ -124,7 +124,7 @@ pub(crate) fn conn_fill_begin_rs<'a>(
     rows: u64,
 ) -> Result<Option<&'a mut SiftColFillC>, SiftError> {
     unsafe {
-        let c = pg::run(|err| pg::raw::col_is_index(index.as_ptr().cast(), mcxt.as_ptr(), err))?;
+        let c = pg::col_is_index(index, mcxt)?;
         let nconn = c.0 as c_int;
         if nconn == 0 {
             return Ok(None);
@@ -137,8 +137,7 @@ pub(crate) fn conn_fill_begin_rs<'a>(
             }))?;
         let connections = &mut entries[..nconn as usize];
         for (i, fc) in connections.iter_mut().enumerate() {
-            let rc =
-                pg::run(|err| pg::raw::conn_index_column(heap.as_ptr(), index.as_ptr(), rel_p, specs, i as i64, err))?;
+            let rc = pg::conn_index_column(&heap, index, &*rel_p, &*specs, i as i64)?;
             let parent = OpenRel::from_open(rc.1.cast());
             fc.found = rc.2 as usize;
             fc.fk_leaf = rc.3 as usize;
@@ -177,16 +176,14 @@ impl StaleParents {
     /// The parents of `index`, or none when it has no connection.
     pub(crate) fn open(index: &HostRel, mcxt: &HostMemCtx) -> Result<Option<Self>, SiftError> {
         unsafe {
-            let c = pg::run(|err| pg::raw::col_is_index(index.as_ptr(), mcxt.as_ptr(), err))?;
+            let c = pg::col_is_index(index, mcxt)?;
             if c.0 as c_int == 0 {
                 return Ok(None);
             }
             let (heap, snap) = open_child(c.3 as u32)?;
             let parents = (0..c.0 as c_int)
                 .map(|i| {
-                    let rc = pg::run(|e| {
-                        pg::raw::conn_route_serving(index.as_ptr(), heap.as_ptr(), c.2, i64::from(i), snap.as_ptr(), e)
-                    })?;
+                    let rc = pg::conn_route_serving(index, &heap, &*c.2, i64::from(i), &snap)?;
                     let heap = OpenRel::from_open(rc.1.cast())
                         .ok_or_else(|| SiftError::invariant("missing parent relation"))?;
                     let index = OpenRel::from_open(rc.2.cast());

@@ -157,7 +157,7 @@ pub(super) fn open_member<'a>(
         cx.alloc(SiftF1MemberC {
             slot,
             path: col.path.as_ref().ok_or_else(|| SiftError::invariant("missing member path"))?,
-            key: sift_pg_base::cstr::cstr_bytes(pg::str_val(col.path)),
+            key: sift_pg_base::cstr::cstr_bytes(pg::str_val(col.path.as_ref())),
             typid,
             numeric_match: col
                 .numeric_match
@@ -205,25 +205,29 @@ fn row_element(m: &SiftF1MemberC<'_>, read: &[SiftSrcVecC], o: u32) -> MemberVal
             return MemberValue::Unheld;
         }
         let row = o as usize;
-        if !group.isnull.is_null() && *group.isnull.add(row) != 0 {
+        if !group.isnull.is_null() && opt_slice(group.isnull, row + 1)[row] != 0 {
             return MemberValue::Absent;
         }
         if group.eoff.is_null() {
             return MemberValue::Unheld;
         }
         let offsets = opt_slice(group.eoff, row + 2);
-        for e in offsets[row]..offsets[row + 1] {
-            let i = e as usize;
-            if (!key.isnull.is_null() && *key.isnull.add(i) != 0) || key.overflow_at(e) {
+        let (lo, hi) = (offsets[row] as usize, offsets[row + 1] as usize);
+        let k_null = if key.isnull.is_null() { &[][..] } else { opt_slice(key.isnull, hi) };
+        let v_null = if val.isnull.is_null() { &[][..] } else { opt_slice(val.isnull, hi) };
+        let k_bytes = opt_slice(key.data.cast::<u8>(), hi * 4);
+        for i in lo..hi {
+            let e = i as u32;
+            if k_null.get(i).is_some_and(|&b| b != 0) || key.overflow_at(e) {
                 return MemberValue::Unheld;
             }
-            if m.code.is_none_or(|code| ptr::read_unaligned(key.data.cast::<u32>().add(i)) != code) {
+            if m.code.is_none_or(|code| sift_abi::bytes::u32_at(k_bytes, i * 4) != code) {
                 continue;
             }
             if val.overflow_at(e) {
                 return MemberValue::Unheld;
             }
-            if !val.isnull.is_null() && *val.isnull.add(i) != 0 {
+            if v_null.get(i).is_some_and(|&b| b != 0) {
                 return MemberValue::Null;
             }
             return MemberValue::Value(i);

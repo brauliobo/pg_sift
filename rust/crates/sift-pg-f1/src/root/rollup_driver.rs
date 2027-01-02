@@ -43,7 +43,7 @@ pub extern "C" fn sift_rs_rollup_tx_body(
                 }
             }
             let ok = seg_gen != 0;
-            crate::leaf::pg::run(|eb| crate::leaf::pg::raw::commit_transaction_command(eb))?;
+            crate::leaf::pg::commit_transaction_command()?;
             *gen_out = seg_gen;
             *ok_out = ok;
             Ok(())

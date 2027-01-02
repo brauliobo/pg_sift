@@ -283,7 +283,7 @@ impl UnitPrune<'_, '_> {
                         let wi = (u as usize) / 64;
                         let bit = 1u64 << (u % 64);
                         // SAFETY: `t` and `uz` are valid.
-                        if unsafe { sift_ctest_zone(t, &uz) } {
+                        if sift_ctest_zone(Some(t), Some(&uz)) {
                             keep[wi] |= save[((u - lo) as usize) / 64] & bit;
                         } else {
                             keep[wi] &= !bit;

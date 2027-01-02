@@ -227,23 +227,19 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
             if pg::test_mutant() {
                 return SiftStatus::Ok;
             }
-            let (status, cxc) = pg::raw::maint_segment_cx(eb);
-            if status != SiftStatus::Ok {
-                return status;
-            }
-            let scx = cxc.cast::<sift_abi::HostMemCtx>();
-            let s = crate::guard::run_ffi(eb, || {
-                with_segment(&*index, &*e, &*scx, |seg| {
+            crate::guard::run_ffi(eb, || {
+                let scx = pg::maint_segment_cx()?;
+                let r = with_segment(&*index, &*e, &*scx, |seg| {
                     crate::seg::maint_exports::bulkdelete(
                         seg,
                         |key| crate::leaf::pg::key_to_tid(key, (cb as *mut u8).cast(), st).map(|v| v != 0),
                         &mut *res.cast(),
                     )?;
                     Ok(())
-                })
-            });
-            pg_mcxt_delete(scx);
-            s
+                });
+                pg_mcxt_delete(scx);
+                r
+            })
         });
     }
 }

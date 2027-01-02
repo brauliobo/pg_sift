@@ -207,7 +207,7 @@ pub extern "C" fn sift_col_key_range(
             let mut found = false;
             for p in preds.iter().filter(|p| p.col == leaf) {
                 let mut t = SiftCTestC::default();
-                sift_ctest_make(def, ptr::null_mut(), p, &mut t);
+                sift_ctest_make(Some(def), None, Some(p), Some(&mut t));
                 if t.kind == COL_TEST_RANGE || t.kind == COL_TEST_SET {
                     lo = lo.max(t.lo);
                     hi = hi.min(t.hi);

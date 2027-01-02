@@ -120,7 +120,7 @@ pub(super) fn trk_log_set_chan(index: &HostRel, log: &HostF1Log, chan: &SiftTomb
 }
 pub(super) fn trk_log_read_chan(log: &HostF1Log) -> SiftTombChanC {
     let mut chan = SiftTombChanC::default();
-    unsafe { pg::dvecs(log.as_ptr(), (&raw mut chan).cast()) };
+    pg::dvecs(log, &mut chan);
     chan
 }
 pub(super) fn trk_hear_channel(heap: &HostRel, index: &HostRel) -> Result<[HearC; 2], SiftError> {

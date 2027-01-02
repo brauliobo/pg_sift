@@ -213,34 +213,31 @@ pub(super) fn drop_list_orphans(funcoid: u32, heapoid_filter: u32) -> Result<Vec
 }
 
 fn drop_cond_lock_rel(relid: u32) -> Result<bool, SiftError> {
-    let lc = unsafe {
-        pg::run(|eb| pg::raw::conditional_lock_relation_oid(u64::from(relid), i64::from(ACCESS_EXCLUSIVE_LOCK), eb))?
-    };
+    let lc = pg::conditional_lock_relation_oid(u64::from(relid), i64::from(ACCESS_EXCLUSIVE_LOCK))?;
     Ok(lc != 0)
-}
-
-struct ActiveSnapGuard(bool);
-impl Drop for ActiveSnapGuard {
-    fn drop(&mut self) {
-        if self.0 {
-            sift_pg_base::kept::keep_err(unsafe { pg::run(|eb| pg::raw::pop_active_snapshot(eb)) });
-        }
-    }
 }
 
 pub(super) fn drop_clean_heap_orphans(heapoid: u32, funcoid: u32, oids: &[u32]) -> Result<bool, SiftError> {
     if !unsafe { crate::keycols::sift_catalog_write_ok() } || !drop_cond_lock_rel(heapoid)? {
         return Ok(false);
     }
-    let pushed = unsafe { pg::run(|eb| pg::raw::active_snapshot_set(true, eb))? } != 0;
-    let _snap = ActiveSnapGuard(pushed);
-    for &trig in oids {
-        if still_orphan_rs(trig, funcoid)? {
-            drop_delete_trigger(trig)?;
+    let pushed = pg::active_snapshot_set(true)? != 0;
+    let res = (|| -> Result<bool, SiftError> {
+        for &trig in oids {
+            if still_orphan_rs(trig, funcoid)? {
+                drop_delete_trigger(trig)?;
+            }
         }
+        drop_cci()?;
+        Ok(true)
+    })();
+    if pushed {
+        let pop = pg::pop_snapshot();
+        res?;
+        pop?;
+        return Ok(true);
     }
-    drop_cci()?;
-    Ok(true)
+    res
 }
 
 pub(super) fn drop_cond_lock_delete(relid: u32, trig_oid: u32, funcoid: u32) -> Result<bool, SiftError> {
@@ -294,7 +291,7 @@ pub(super) fn drop_worker_enter(xid: u32) -> Result<Option<(u32, Option<OrphanSl
         let env = pg::worker_env();
         let (mydb, mypid, myprocno) = (env.0 as u32, env.1 as i32, env.2 as i32);
         let shm = OrphanTable::attach();
-        pg::run(|eb| pg::raw::set_current_statement_start_timestamp(eb))?;
+        pg::set_current_statement_start_timestamp()?;
         let lc = pg::set_locktag_advisory(!xid_is_valid(xid))?;
         if lc == 0 {
             let wait_claim = if let Some(s_shm) = shm {
@@ -303,7 +300,7 @@ pub(super) fn drop_worker_enter(xid: u32) -> Result<Option<(u32, Option<OrphanSl
                 false
             };
             if !wait_claim {
-                pg::run(|eb| pg::raw::commit_transaction_command(eb))?;
+                pg::commit_transaction_command()?;
                 return Ok(None);
             }
             pg::set_locktag_advisory(false)?;
@@ -325,7 +322,7 @@ pub(super) fn drop_worker_enter(xid: u32) -> Result<Option<(u32, Option<OrphanSl
             None
         };
         let funcoid = drop_track_func(true)?;
-        pg::run(|eb| pg::raw::commit_transaction_command(eb))?;
+        pg::commit_transaction_command()?;
         core::mem::forget(sift_pg_base::pg::PgMcxtGuard::switch(cur_cx));
         if !oid_is_valid(funcoid) {
             pg::worker_cleanup();

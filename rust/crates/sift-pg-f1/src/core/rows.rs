@@ -229,7 +229,7 @@ impl RowBatch {
         assert!(slot < self.values()[leaf].n, "a batch has no such value");
         let mut value = NULL_VALUE;
         // SAFETY: the leaf has this value.
-        unsafe { sift_cbatch_value(&raw const self.0, leaf as i32, slot, &raw mut value) };
+        sift_cbatch_value(Some(&self.0), leaf as i32, slot, Some(&mut value));
         value
     }
 

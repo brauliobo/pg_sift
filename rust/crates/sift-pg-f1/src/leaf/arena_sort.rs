@@ -77,7 +77,7 @@ pub(crate) fn cbatch_create_try<'a>(
     schema: &SiftColSchema,
 ) -> Result<&'a mut SiftColBatchC, SiftError> {
     unsafe {
-        let raw = pg::cbatch_create(cx, ptr::from_ref(schema).cast())?;
+        let raw = pg::cbatch_create(cx, &*ptr::from_ref(schema).cast())?;
         raw.cast::<SiftColBatchC>().as_mut().ok_or_else(|| SiftError::invariant("no memory for the rows of a batch"))
     }
 }
@@ -85,10 +85,10 @@ pub(crate) fn cbatch_reset_try(b: &mut SiftColBatchC, sb: u32) -> Result<(), Sif
     pg::cbatch_reset(unsafe { &mut *ptr::from_mut(b).cast() }, u64::from(sb))
 }
 pub(crate) fn cbatch_add_try(b: &mut SiftColBatchC, row: &SiftColRowC) -> Result<(), SiftError> {
-    unsafe { pg::cbatch_add(ptr::from_mut(b).cast(), ptr::from_ref(row).cast()) }
+    pg::cbatch_add(unsafe { &mut *ptr::from_mut(b).cast() }, unsafe { &*ptr::from_ref(row).cast() })
 }
 pub(crate) fn cbatch_mark_dead_try(b: &mut SiftColBatchC, keys: &[u64]) -> Result<(), SiftError> {
-    unsafe { pg::cbatch_mark_dead(ptr::from_mut(b).cast(), keys.as_ptr(), keys.len() as i64) }
+    pg::cbatch_mark_dead(unsafe { &mut *ptr::from_mut(b).cast() }, keys)
 }
 pub(crate) fn cache_create_context_try(name: &'static CStr) -> Result<McxtRef<'static>, SiftError> {
     // SAFETY: a cache context lives until the cache drops it.
@@ -174,8 +174,8 @@ pub(crate) fn relid_by_filenumber_try(spc: u32, relnum: u32) -> Result<u32, sift
 pub(crate) fn reloid_exists_try(oid: u32) -> Result<bool, sift_host::SiftError> {
     Ok(pg::search_sys_cache_exists1(u64::from(oid))? != 0)
 }
-pub(crate) fn pend_check_slots_try(index: &HostRel, rows: &[u8]) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::check_pending_slots(index.as_ptr().cast(), rows.as_ptr().cast(), rows.len() as u64) }
+pub(crate) fn pend_check_slots_try(_index: &HostRel, _rows: &[u8]) -> Result<(), sift_host::SiftError> {
+    pg::check_pending_slots()
 }
 pub(crate) fn seal_limit_try(index: &HostRel, limit_pages: u32) -> Result<u32, SiftError> {
     let dir = Directory::read(index)?;

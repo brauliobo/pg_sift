@@ -334,7 +334,7 @@ pub fn sift_rs_col_open<'cx>(
         src.dirbuf = if flags & COLO_TABLE == 0 { crate::store::directory_exports::dir_pin_rs(index)? } else { 0 };
         let dir_ref = &*src.dir.cast::<CSiftDirSnapshot>();
         let meta_flags = u32::from_ne_bytes([dir_ref.meta[20], dir_ref.meta[21], dir_ref.meta[22], dir_ref.meta[23]]);
-        pg::run(|eb| pg::raw::quarantine_net(index, u64::from(meta_flags), eb))?;
+        pg::quarantine_net(index, u64::from(meta_flags))?;
         hf_open_pg_try(src)?;
         #[cfg(feature = "testing")]
         pg::open_gate()?;
@@ -376,9 +376,9 @@ pub(crate) fn close_pg_try(src: &mut SiftColSourceC, err: &mut SiftErrBuf) -> Si
             }
             if (src.flags & COLO_TABLE) == 0 {
                 pg::maint_release_buffer(i64::from(src.dirbuf))?;
-                pg::run(|eb| pg::raw::vis_end(&raw mut src.vis, eb))?;
+                pg::vis_end(&mut src.vis)?;
                 if (src.flags & SIFT_COLO_SNAP_HELD) == 0 {
-                    pg::run(|eb| pg::raw::unregister_snapshot(src.snap, eb))?;
+                    pg::unregister_snapshot(&*src.snap)?;
                 }
             }
             Ok(())

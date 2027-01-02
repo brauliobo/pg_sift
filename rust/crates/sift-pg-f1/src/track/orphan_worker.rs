@@ -19,13 +19,13 @@ use sift_pg_base::pg::server::table_open;
 
 pub(super) fn drop_worker_wait_xids(xids: &[u32]) -> Result<(), SiftError> {
     unsafe {
-        pg::run(|eb| pg::raw::set_current_statement_start_timestamp(eb))?;
+        pg::set_current_statement_start_timestamp()?;
         for &x in xids {
             if xid_is_normal(x) {
                 pg::xact_lock_table_wait(u64::from(x))?;
             }
         }
-        let res = pg::run(|eb| pg::raw::commit_transaction_command(eb));
+        let res = pg::commit_transaction_command();
         let wcx = pg::worker_cleanup().cast::<HostMemCtx>();
         core::mem::forget(sift_pg_base::pg::PgMcxtGuard::switch(wcx));
         res
@@ -34,10 +34,10 @@ pub(super) fn drop_worker_wait_xids(xids: &[u32]) -> Result<(), SiftError> {
 
 pub(super) fn drop_worker_list_orphans_tx(funcoid: u32) -> Result<Vec<TrackTriggerC>, SiftError> {
     unsafe {
-        pg::run(|eb| pg::raw::set_current_statement_start_timestamp(eb))?;
+        pg::set_current_statement_start_timestamp()?;
         let wcx = pg::worker_cleanup().cast::<HostMemCtx>();
         let out = scan_triggers(funcoid, 0, true, wcx.as_ref())?;
-        let res = pg::run(|eb| pg::raw::commit_transaction_command(eb));
+        let res = pg::commit_transaction_command();
         core::mem::forget(sift_pg_base::pg::PgMcxtGuard::switch(wcx));
         res?;
         Ok(out)

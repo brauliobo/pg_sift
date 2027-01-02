@@ -58,7 +58,7 @@ pub(crate) fn try_store_update(
         }
         let mut fl_guard = LockedBuf::new(plan.flbuf);
         let mut update = PendingUpdate::start(index)?;
-        let mp = try_xlog_register(&mut update.wal, mb, 0)?.as_mut_ptr();
+        let mut mp_nn = core::ptr::NonNull::from(try_xlog_register(&mut update.wal, mb, 0)?);
         let directory =
             publish.then(|| try_xlog_register(&mut update.wal, db, 0).map(core::ptr::NonNull::from)).transpose()?;
         let mut fp = if plan.flbuf != INVALID_BUFFER {
@@ -72,17 +72,14 @@ pub(crate) fn try_store_update(
             ptr::null_mut()
         };
         let mb_used = buf_page_info(mb).used as usize;
+        let mp = mp_nn.as_mut();
         if mb_used < SIFT_META_SIZE {
-            sift_pg_base::zero::zero_slice(
-                mp.add(SIFT_PAGE_DATA_OFFSET).add(SIFT_META_BASE_SIZE),
-                SIFT_META_SIZE - SIFT_META_BASE_SIZE,
-            );
+            mp[SIFT_PAGE_DATA_OFFSET + SIFT_META_BASE_SIZE..SIFT_PAGE_DATA_OFFSET + SIFT_META_SIZE].fill(0);
         }
         if let Some(mut directory) = directory {
             let dp = directory.as_mut();
-            let meta = mp.add(SIFT_PAGE_DATA_OFFSET).cast::<CSiftF1MetaPage>();
+            let meta = mp[SIFT_PAGE_DATA_OFFSET..].as_mut_ptr().cast::<CSiftF1MetaPage>();
             let before = *meta;
-            let dpage = dp.as_mut_ptr().add(SIFT_PAGE_DATA_OFFSET);
             let data = &dp[SIFT_PAGE_DATA_OFFSET..];
             let d_ver = sift_abi::bytes::u32_at(data, 0);
             let chain = if dir_is_chained(data) {
@@ -102,11 +99,11 @@ pub(crate) fn try_store_update(
             let mut scratch = memory.zeroed_slice::<u64>(dir_used(cap).div_ceil(size_of::<u64>()))?;
             let header = scratch.as_mut_ptr().cast::<CSiftF1DirHeader>();
             header.write(CSiftF1DirHeader { version: d_ver, nsegs: old.len() as u16, reserved: 0 });
-            let entries = header.add(1).cast::<CSiftSegEntry>();
+            let entries = scratch[1..].as_mut_ptr().cast::<CSiftSegEntry>();
             opt_slice_mut(entries, cap)[..old.len()].copy_from_slice(old);
             if chg.fn_cb.is_some() {
                 pg_leaf!(StoreCallback; n0: 11, p0: ptr::from_mut(&mut parts.0), p1: ptr::from_ref(chg).cast_mut(),
-                    p2: mp.add(SIFT_PAGE_DATA_OFFSET), p3: header, p4: xp)
+                    p2: mp[SIFT_PAGE_DATA_OFFSET..].as_mut_ptr(), p3: header, p4: xp)
                 .try_call()?;
             }
             let room = opt_slice_mut(entries, cap);
@@ -134,8 +131,9 @@ pub(crate) fn try_store_update(
             check_dir_result(index, &before, &*meta, segs, SIFT_DIR_WIDE_MAX as usize, max_fmt)?;
             let mut release = chg.released().to_vec();
             if chain.is_none() && dparts.is_empty() && count <= sift_dir_flat_max() as usize {
-                ptr::write_unaligned(dpage.add(4).cast::<u16>(), count as u16);
-                sift_pg_base::guard::write_slice(dpage.add(8).cast::<CSiftSegEntry>(), segs);
+                let dpage = &mut dp[SIFT_PAGE_DATA_OFFSET..];
+                dpage[4..6].copy_from_slice(&(count as u16).to_ne_bytes());
+                sift_pg_base::guard::write_slice(dpage[8..].as_mut_ptr().cast::<CSiftSegEntry>(), segs);
                 page_set_used(dp, dir_used(count));
             } else {
                 let below = if chg.chain_below != 0 { chg.chain_below } else { INVALID_BLOCK_NUMBER };
@@ -164,13 +162,14 @@ pub(crate) fn try_store_update(
                 }
                 #[cfg(feature = "testing")]
                 pg_leaf!(StoreGate; n0: 6, b0: false).try_call()?;
-                ptr::write_unaligned(dpage.add(4).cast::<u16>(), 0u16);
-                ptr::write_unaligned(dpage.add(6).cast::<u16>(), SIFT_DIR_CHAINED);
-                ptr::write_unaligned(dpage.add(8).cast::<u32>(), root);
+                let dpage = &mut dp[SIFT_PAGE_DATA_OFFSET..];
+                dpage[4..6].copy_from_slice(&0u16.to_ne_bytes());
+                dpage[6..8].copy_from_slice(&SIFT_DIR_CHAINED.to_ne_bytes());
+                dpage[8..12].copy_from_slice(&root.to_ne_bytes());
                 page_set_used(dp, SIFT_DIR_CHAINED_USED as usize);
                 (*meta).format_minor = (*meta).format_minor.max(SIFT_FORMAT_MINOR_DIRCHAIN);
             }
-            ptr::write_unaligned(dpage.cast::<u32>(), ver as u32);
+            dp[SIFT_PAGE_DATA_OFFSET..SIFT_PAGE_DATA_OFFSET + 4].copy_from_slice(&(ver as u32).to_ne_bytes());
             if !release.is_empty() {
                 sift_rs_f1_prepare_free(index, mb, &release, safexid, &mut plan)?;
             }
@@ -179,9 +178,11 @@ pub(crate) fn try_store_update(
             if plan.flbuf != INVALID_BUFFER {
                 fp = try_xlog_register(&mut update.wal, plan.flbuf, 0)?.as_mut_ptr();
             }
-            let m_now = &*(mp.add(SIFT_PAGE_DATA_OFFSET).cast::<[u8; SIFT_META_SIZE]>());
-            if meta_extended(m_now) {
-                page_set_used(&mut *mp.cast::<sift_abi::bytes::PageBytes>(), SIFT_META_SIZE);
+            let mp = mp_nn.as_mut();
+            if let Ok(m_now) = mp[SIFT_PAGE_DATA_OFFSET..][..SIFT_META_SIZE].try_into()
+                && meta_extended(m_now)
+            {
+                page_set_used(mp, SIFT_META_SIZE);
             }
             let is_bm25 = rel_info(index).is_bm25_am;
             for seg in segs {
@@ -201,7 +202,7 @@ pub(crate) fn try_store_update(
             }
         }
         let fp_page = if fp.is_null() { None } else { Some(&mut *fp.cast()) };
-        apply_free(&mut *mp.cast(), fp_page, &plan);
+        apply_free(mp_nn.as_mut(), fp_page, &plan);
         let hold_inval = publish && sp_excl && chg.nrelease > 0;
         if hold_inval {
             let mut ha = pg_leaf!(InspectRuntime; n0: 0);

@@ -82,7 +82,7 @@ impl RollupShared {
             return Ok(shared);
         }
         // SAFETY: the segment has the size of the state.
-        let joined = unsafe { pg::run(|eb| pg::raw::dsm_join(size_of::<RollupSharedC>() as u64, eb))? };
+        let joined = pg::dsm_join(size_of::<RollupSharedC>() as u64)?;
         NonNull::new(joined as *mut RollupSharedC).map(Self).ok_or_else(|| SiftError::invariant("no rollup state"))
     }
     /// Runs `f` while the lock keeps other backends out.
@@ -170,7 +170,7 @@ pub extern "C" fn sift_rs_b3_cb_u64(
     }
 }
 pub(crate) fn register_rollup() -> Result<Option<u32>, SiftError> {
-    let rc = unsafe { pg::run(|eb| pg::raw::rollup_register(size_of::<RollupSharedC>() as u64, eb))? };
+    let rc = pg::rollup_register(size_of::<RollupSharedC>() as u64)?;
     Ok((!rc.0.is_null()).then_some(rc.1 as u32))
 }
 pub(crate) fn pop_request(db: u32, index: u32) -> Result<Option<RollupReqC>, SiftError> {
@@ -214,8 +214,8 @@ pub(crate) fn begin_refresh(
     rcx: McxtRef<'_>,
 ) -> Result<Option<(OpenRel, i64, core::ptr::NonNull<c_char>)>, SiftError> {
     unsafe {
-        pg::run(|eb| pg::raw::set_current_statement_start_timestamp(eb))?;
-        let raw = pg::run(|eb| pg::raw::try_open_index(u64::from(index_oid), i64::from(ROW_EXCLUSIVE_LOCK), eb))?;
+        pg::set_current_statement_start_timestamp()?;
+        let raw = pg::try_open_index(u64::from(index_oid), i64::from(ROW_EXCLUSIVE_LOCK))?;
         let Some(index) = OpenRel::from_raw(raw, LockMode::ROW_EXCLUSIVE) else {
             return Ok(None);
         };
@@ -238,7 +238,7 @@ pub(crate) fn begin_refresh(
     }
 }
 pub(crate) fn finish_refresh(index: &HostRel, start: i64) -> Result<(), SiftError> {
-    unsafe { pg::run(|eb| pg::raw::worker_ok(index.as_ptr().cast(), i64::from(SIFT_JOB_ROLLUP), start, eb)) }
+    pg::worker_ok(index, i64::from(SIFT_JOB_ROLLUP), start)
 }
 pub(crate) struct RollupSnapshot<'a> {
     pub(crate) schema: &'a crate::table::col::api::SiftColSchema,
@@ -325,7 +325,7 @@ pub(crate) fn open_index_for_rollup(
         let index = OpenRel::from_raw(index, LockMode::ROW_EXCLUSIVE)
             .ok_or_else(|| SiftError::invariant("rollup index did not open"))?;
         let relid = index.oid();
-        pg::run(|eb| pg::raw::check_maintain(u64::from(relid), eb))?;
+        pg::check_maintain(u64::from(relid))?;
         let db = pg::worker_env().0 as u32;
         let hc = crate::root::relation_access::relops_pagg_hash_rs(&index)?;
         Ok((index, db, hc, relid))

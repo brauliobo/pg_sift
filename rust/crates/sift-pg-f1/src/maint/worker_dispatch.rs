@@ -466,13 +466,8 @@ pub(super) fn track_step(index: &HostRel) -> Result<c_int, SiftError> {
                     &mut rable,
                 )?;
                 if rable {
-                    let lkc = pg::run(|eb| {
-                        pg::raw::conditional_lock_relation_oid(
-                            u64::from(heapoid),
-                            i64::from(SHARE_ROW_EXCLUSIVE_LOCK),
-                            eb,
-                        )
-                    })?;
+                    let lkc =
+                        pg::conditional_lock_relation_oid(u64::from(heapoid), i64::from(SHARE_ROW_EXCLUSIVE_LOCK))?;
                     let mut armed = false;
                     if lkc != 0 {
                         sift_rs_col_track_rearm(
@@ -497,13 +492,13 @@ pub(super) fn track_step(index: &HostRel) -> Result<c_int, SiftError> {
                             -1,
                             -1
                         ))?;
-                        pg::run(|eb| pg::raw::worker_ok(index.cast(), 3, start, eb))?;
+                        pg::worker_ok(&*index, 3, start)?;
                         Ok(1) // SIFT_MSTEP_MORE
                     }
                 } else {
                     let mut eb = SiftErrBuf::default();
                     if rebaseline_track(index_ref, &*heap, start, &mut eb) {
-                        pg::run(|eb| pg::raw::worker_ok(index.cast(), 3, start, eb))?;
+                        pg::worker_ok(&*index, 3, start)?;
                     }
                     let mut cl = false;
                     sift_rs_col_track_clean_orphans(heapoid, &mut cl)?;
@@ -651,8 +646,8 @@ pub(crate) fn worker_step_tx(indexoid: u32, last: bool, worked: bool) -> Result<
 }
 pub(crate) fn worker_fail_sweep(indexoid: u32, cut: bool) -> Result<i64, sift_host::SiftError> {
     unsafe {
-        pg::run(|err| pg::raw::set_current_statement_start_timestamp(err))?;
-        let idx = pg::run(|err| pg::raw::try_open_index(u64::from(indexoid), i64::from(ROW_EXCLUSIVE_LOCK), err))?;
+        pg::set_current_statement_start_timestamp()?;
+        let idx = pg::try_open_index(u64::from(indexoid), i64::from(ROW_EXCLUSIVE_LOCK))?;
         let mut freed = 0i64;
         sift_pg_base::guard::call_host(|eb| {
             if !idx.is_null() {
@@ -689,7 +684,7 @@ pub(crate) fn worker_fail_sweep(indexoid: u32, cut: bool) -> Result<i64, sift_ho
                 }
                 index_close(idx.cast(), ROW_EXCLUSIVE_LOCK);
             }
-            pg::raw::commit_transaction_command(eb).0
+            crate::guard::run_ffi(eb, pg::commit_transaction_command)
         })?;
         Ok(freed)
     }

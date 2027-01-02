@@ -97,9 +97,7 @@ pub(crate) fn sift_r3_scope_open_all(
 ) -> Result<(), SiftError> {
     unsafe {
         *n_out = 0;
-        let c = pg::run(|err| {
-            pg::raw::scope_info(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(), mcxt.as_ptr(), err)
-        })?;
+        let c = pg::scope_info(index, mcxt)?;
         if c.0 == 0 {
             return Ok(());
         }
@@ -114,38 +112,32 @@ pub(crate) fn sift_r3_scope_open_all(
         for i in 0..n {
             let sources = &mut srcs_out[i * 3..][..3];
             let stamps = &mut stamps_out[i * SIFT_SCOPE_JOURNALS..][..SIFT_SCOPE_JOURNALS];
-            let s0 = pg::run(|err| {
-                pg::raw::scope_relation(
-                    index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-                    specs,
-                    i as i64,
-                    sources.as_mut_ptr().cast(),
-                    0,
-                    rel_p,
-                    heap.as_ptr().cast(),
-                    mcxt.as_ptr(),
-                    err,
-                )
-            })?;
+            let s0 = pg::scope_relation(
+                index,
+                &*specs,
+                i as i64,
+                &mut *sources.as_mut_ptr().cast(),
+                0,
+                rel_p.as_ref(),
+                &*heap.as_ptr().cast(),
+                Some(mcxt),
+            )?;
             let nsrc = s0.0 as usize;
             nsrc_out[i] = nsrc as c_int;
             fk_leaves_out[i] = s0.1 as c_int;
             for h in 1..nsrc {
                 let km = if h == 1 { sources[0].km } else { sources[0].kma };
                 let srch = &mut sources[h];
-                pg::run(|err| {
-                    pg::raw::scope_relation(
-                        index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-                        specs,
-                        i as i64,
-                        ptr::from_mut(srch).cast(),
-                        h as i64,
-                        ptr::null_mut(),
-                        heap.as_ptr().cast(),
-                        ptr::null_mut(),
-                        err,
-                    )
-                })?;
+                pg::scope_relation(
+                    index,
+                    &*specs,
+                    i as i64,
+                    &mut *ptr::from_mut(srch).cast(),
+                    h as i64,
+                    None,
+                    &*heap.as_ptr().cast(),
+                    None,
+                )?;
                 srch.km = km;
                 srch.kma = ptr::null_mut();
             }
@@ -191,7 +183,7 @@ pub(crate) fn sift_r3_scope_scan_pairs(
 ) -> Result<(), SiftError> {
     unsafe {
         if collect_km && !s.km.is_null() {
-            pg::run(|err| pg::raw::keymap_collect_begin(s.km, err))?;
+            pg::keymap_collect_begin(&mut *s.km)?;
         }
         conn_scan_pairs_rs(
             s.rel.cast::<sift_abi::HostRel>().as_ref(),
@@ -204,7 +196,7 @@ pub(crate) fn sift_r3_scope_scan_pairs(
             each,
         )?;
         if collect_km && !s.km.is_null() {
-            pg::run(|err| pg::raw::keymap_collect_end(s.km, err))?;
+            pg::keymap_collect_end(&mut *s.km)?;
         }
         Ok(())
     }
@@ -277,7 +269,7 @@ pub(crate) fn sift_r3_scope_fill_member_pg(
 ) -> Result<(), SiftError> {
     unsafe {
         *out = if let Some(kma) = kma {
-            let kc = pg::run(|err| pg::raw::keymap_code(kma.as_ptr(), datum as u64, err))?;
+            let kc = pg::keymap_code(&*kma.as_ptr(), datum as u64)?;
             if kc.0 != 0 { kc.1 } else { 0 }
         } else {
             pg::datum_get_int16(u64::from(ty), datum as u64) as i64
@@ -304,13 +296,7 @@ pub(crate) fn sift_r3_scope_precheck_info(
     heap: Option<&HostRel>,
     index: Option<&HostRel>,
 ) -> Result<(c_int, u32), SiftError> {
-    let c = pg::run(|err| unsafe {
-        pg::raw::scope_count(
-            index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
-            heap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-            err,
-        )
-    })?;
+    let c = pg::scope_count(index, heap)?;
     Ok((c.1 as c_int, c.0 as u32))
 }
 /// The members of one scope in the rows of a run of blocks, and a bit for each row that has none.
@@ -347,14 +333,7 @@ impl ScopeMembers {
     }
 }
 pub(crate) fn scope_attribute(index: Option<&HostRel>, heap: Option<&HostRel>, scope: c_int) -> Result<i16, SiftError> {
-    let (_, attribute) = pg::run(|err| unsafe {
-        pg::raw::scope_attribute(
-            index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-            heap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-            i64::from(scope),
-            err,
-        )
-    })?;
+    let (_, attribute) = pg::scope_attribute(index, heap, i64::from(scope))?;
     Ok(attribute as i16)
 }
 #[allow(clippy::too_many_arguments)]

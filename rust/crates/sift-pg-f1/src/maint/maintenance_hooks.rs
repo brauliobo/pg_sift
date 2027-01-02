@@ -440,7 +440,7 @@ pub(super) fn rebaseline_step_rs(
     let cx = cx.as_ptr();
     let name = name.as_ptr().cast::<*const c_char>();
     unsafe {
-        pg::run(|eb| pg::raw::set_current_statement_start_timestamp(eb))?;
+        pg::set_current_statement_start_timestamp()?;
         let heapoid = pg::index_get_relation(u64::from(indexoid), true)? as u32;
         let mut rearmed = false;
         if heapoid != 0 && pg::recovery_in_progress() == 0 {
@@ -475,13 +475,12 @@ pub(super) fn rebaseline_step_rs(
                         )?;
                         let mut done = false;
                         if rable {
-                            let (_, lkc) = pg::raw::conditional_lock_relation_oid(
+                            let lkc = pg::conditional_lock_relation_oid(
                                 u64::from(heapoid),
                                 i64::from(SHARE_ROW_EXCLUSIVE_LOCK),
-                                &mut eb,
-                            );
+                            )?;
                             if lkc != 0 {
-                                let _ = pg::raw::active_snapshot_set(false, &mut eb);
+                                pg::active_snapshot_set(false)?;
                                 let rearm_res = sift_rs_col_track_rearm(
                                     index.cast::<sift_abi::HostRel>().as_ref(),
                                     {
@@ -490,8 +489,9 @@ pub(super) fn rebaseline_step_rs(
                                     },
                                     &mut rearmed,
                                 );
-                                let _ = pg::raw::pop_active_snapshot(&mut eb).0;
+                                let pop = pg::pop_snapshot();
                                 rearm_res?;
+                                pop?;
                                 done = rearmed;
                                 if rearmed {
                                     let _ = sift_cpg_log_maint(
@@ -508,13 +508,13 @@ pub(super) fn rebaseline_step_rs(
                             done = super::worker_dispatch::rebaseline_track(&*index.cast(), &*heap, start, &mut eb);
                         }
                         if done {
-                            let _ = pg::raw::worker_ok(index, 3, start, &mut eb).0;
+                            pg::worker_ok(&*index, 3, start)?;
                         }
                     }
                 }
             }
         }
-        pg::run(|eb| pg::raw::commit_transaction_command(eb))?;
+        pg::commit_transaction_command()?;
         Ok(rearmed)
     }
 }

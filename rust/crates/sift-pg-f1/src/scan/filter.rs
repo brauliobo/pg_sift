@@ -87,7 +87,7 @@ impl ScanUnit<'_, '_> {
             let body = (|| -> Result<bool, SiftError> {
                 let mut t = <SiftCTestC as FromZeros>::new_zeroed();
                 if inl {
-                    crate::core::ctest::sift_ctest_make_strs(p, &raw mut t);
+                    crate::core::ctest::sift_ctest_make_strs(Some(p), Some(&mut t));
                 } else if !nulltest
                     && (*def).store == SIFT_COLS_STR
                     && let Some(seg) = self.cu().seg

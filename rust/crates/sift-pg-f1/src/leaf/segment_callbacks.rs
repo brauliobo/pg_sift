@@ -254,7 +254,7 @@ pub(crate) fn sift_r3_ord_batch_add_from(
     src: &SiftColBatchC,
     r: u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::cbatch_add_from(ptr::from_mut(dst).cast(), ptr::from_ref(src).cast(), u64::from(r)) }
+    unsafe { pg::cbatch_add_from(&mut *ptr::from_mut(dst).cast(), &*ptr::from_ref(src).cast(), u64::from(r)) }
 }
 pub(crate) fn sift_r3_ord_index_cut(
     index: &HostRel,

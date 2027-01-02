@@ -21,6 +21,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_XID;
 use sift_codec::f8_key;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::check_interrupts;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::host::types::WbufTestScan;
@@ -255,17 +256,17 @@ fn check_row(sc: &SiftColSchema, seed: u64, got: &SiftColRowC, exact: bool) -> R
             return Err(differs("tid", id, 0, 0));
         }
         let cols = sc.cols();
+        let (vals, elems) = (opt_slice(got.val, TEST_ROW_COLUMNS), opt_slice(got.elem, TEST_ROW_COLUMNS));
         for c in 0..TEST_ROW_COLUMNS {
             let def = &cols[c];
             if def.parent < 0 {
-                same_value(def, &*got.val.add(c), &want.val[c], id, 0, exact)?;
+                same_value(def, &vals[c], &want.val[c], id, 0, exact)?;
             } else {
                 let p = &want.val[def.parent as usize];
                 if !p.isnull {
                     let n = p.v as i64 as usize;
-                    let ge = *got.elem.add(c);
-                    for j in 0..n {
-                        same_value(def, &*ge.add(j), &want.elems[c][j], id, j, exact)?;
+                    for (j, ev) in opt_slice(elems[c], n).iter().enumerate() {
+                        same_value(def, ev, &want.elems[c][j], id, j, exact)?;
                     }
                 }
             }
@@ -277,8 +278,8 @@ fn is_wbuf(e: &SiftSegEntryC) -> bool {
     e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED
 }
 fn batch_dead(b: &SiftColBatchC, r: u32) -> bool {
-    let dead = b.dead;
-    !dead.is_null() && unsafe { ((*dead.add((r >> 6) as usize)) >> (r & 63)) & 1 != 0 }
+    let dead = unsafe { opt_slice(b.dead, (b.nrows as usize).div_ceil(64)) };
+    dead.get((r >> 6) as usize).is_some_and(|w| (w >> (r & 63)) & 1 != 0)
 }
 pub fn sift_rs_test_wbuf_set_small(small: bool) {
     SMALL_ROWS.store(small, Ordering::Relaxed);
@@ -393,11 +394,11 @@ pub fn sift_rs_test_wbuf_batches(
                     )));
                 }
                 prev_sb = sb;
-                let nrows = b.nrows;
+                let keys = opt_slice(b.keys, b.nrows as usize);
                 let mut values = RowBuf::default();
-                for x in 0..nrows {
-                    let kx = *b.keys.add(x as usize);
-                    if x > 0 && kx <= *b.keys.add((x - 1) as usize) {
+                for (xi, &kx) in keys.iter().enumerate() {
+                    let x = xi as u32;
+                    if xi > 0 && kx <= keys[xi - 1] {
                         return Err(SiftError::invariant(format!(
                             "keys of a batch of segment {} do not ascend",
                             e.r#gen
@@ -445,7 +446,7 @@ pub fn sift_rs_test_wbuf_keyed(
                     let row = *RowBatch::of(b).read(x, &mut values).raw();
                     let rr = &row;
                     let id = check_row(sc, seed, rr, false)?;
-                    let kv = &*rr.val.add(key_leaf as usize);
+                    let kv = &opt_slice(rr.val, sc.ncols())[key_leaf as usize];
                     put_row(
                         rsinfo,
                         [e.r#gen as usize, id as usize, kv.v, usize::from(kv.overflow), usize::from(partial)],
@@ -468,8 +469,7 @@ pub fn sift_rs_test_wbuf_inspect(
                 let mut nb: c_int = 0;
                 let blks = (cb.lane_blocks)(index.as_ptr(), e, &mut nb);
                 let keyed = u16::from(e.format) >= SIFT_COL_FORMAT_WBUFKEY as u16;
-                for k in 0..(nb.max(0) as usize) {
-                    let blk = *blks.add(k);
+                for &blk in opt_slice(blks, nb.max(0) as usize) {
                     let (mut nrecs, mut flags, mut kmin, mut kmax) = (0u16, 0u16, 0i64, 0i64);
                     (cb.page_head)(index.as_ptr(), blk, &mut nrecs, &mut flags, &mut kmin, &mut kmax);
                     let leaf = if keyed {
