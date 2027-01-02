@@ -338,9 +338,10 @@ pub(crate) fn run_barrier_worker(toc: &ShmToc) -> CtResult<()> {
             }
             pg_leaf!(TestParallel; n1: 9, n0: 7, p0: m.as_mut_ptr()).try_call()
         })();
-        let _ = pg_leaf!(TestParallel; n1: 10, n0: 7, p0: m.as_mut_ptr()).try_call();
+        let mut r = r;
+        r = r.and(pg_leaf!(TestParallel; n1: 10, n0: 7, p0: m.as_mut_ptr()).try_call());
         if wno == 0 {
-            let _ = barrier_flag(t, &t.first_gone);
+            r = r.and(barrier_flag(t, &t.first_gone));
         }
         r
     }
@@ -392,7 +393,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             };
             let empty = c"";
             ba.p0 = crate::ffi_ptr(empty.as_ptr());
-            let _ = unsafe { ba.try_call() };
+            unsafe { ba.try_call()? };
             let p = unsafe { &mut *(a.p1.cast::<LayoutProbe>()) };
             p.calls += 1;
             Ok(Some((i64::from(p.stamp) * 1_000_000 + p.calls) as u64))
@@ -679,8 +680,8 @@ fn run_par_barrier(fc: &HostCallInfo) -> CtResult<u64> {
         })();
         ba.n1 = 10;
         ba.p0 = m.as_mut_ptr().cast();
-        let _ = ba.try_call();
-        let _ = pg_leaf!(TestParallel; n0: 5, p0: pcxt).try_call();
-        r.map(|()| u64::from(passed))
+        let r1 = ba.try_call();
+        let r2 = pg_leaf!(TestParallel; n0: 5, p0: pcxt).try_call();
+        r.and(r1).and(r2).map(|()| u64::from(passed))
     }
 }

@@ -287,9 +287,10 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                     }
                     Ok(())
                 })();
+                let mut pair_res = pair_res;
                 sift_pg_base::guard::free_opt(keys_ptr);
                 if !edits.is_null() {
-                    let _ = sift_rs_f2a_spm_free(edits);
+                    pair_res = pair_res.and(sift_rs_f2a_spm_free(edits));
                 }
                 pair_res?;
             }

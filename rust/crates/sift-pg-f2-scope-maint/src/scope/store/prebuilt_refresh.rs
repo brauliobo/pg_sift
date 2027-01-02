@@ -344,79 +344,52 @@ impl super::build_rt::ScopeBuild<'_> {
                 return rebuild();
             }
             let mut then_pm = ptr::null_mut();
-            if let Err(e) = validate_compat(store, &mut cfg, &old, &mut then_pm) {
-                let _ = sift_rs_f2a_scope_meta_close(&mut old);
-                return Err(e);
-            }
-            super::Phase::DiffParts.visit();
-            let diff = diff_parts(rel, &old, mr, true).inspect_err(|_| {
-                if !then_pm.is_null() {
-                    let _ = sift_rs_f2a_spm_free(then_pm);
+            let body = (|| -> Result<Option<CSiftManifestScopeRef>, sift_host::SiftError> {
+                validate_compat(store, &mut cfg, &old, &mut then_pm)?;
+                super::Phase::DiffParts.visit();
+                let diff = diff_parts(rel, &old, mr, true)?;
+                if then_pm.is_null() || diff.added_rows > diff.kept_rows {
+                    return Ok(None);
                 }
-                let _ = sift_rs_f2a_scope_meta_close(&mut old);
-            })?;
-            if then_pm.is_null() || diff.added_rows > diff.kept_rows {
-                let _ = sift_rs_f2a_scope_meta_close(&mut old);
-                if !then_pm.is_null() {
-                    let _ = sift_rs_f2a_spm_free(then_pm);
-                }
-                return rebuild();
-            }
-            let mut mem_p = ptr::null_mut();
-            if let Err(e) = sift_rs_f2b_mem_open(
-                sift_pg_base::pg::held(heap),
-                &*rel,
-                Some(&*ptr::from_ref(store).cast()),
-                &cfg,
-                true,
-                &mut mem_p,
-            ) {
-                let _ = sift_rs_f2a_spm_free(then_pm);
-                let _ = sift_rs_f2a_scope_meta_close(&mut old);
-                return Err(e);
-            }
-            cfg.mem = mem_p.cast();
-            let mut pm = ptr::null_mut();
-            let mut rs = super::pairs_rt::key_map(heap, rel.cast(), &*cfg.spec, true)
-                .and_then(|km| load_pairs(&*heap, &*rel, &cfg, snap, km, true))
-                .map(|pairs| pm = pairs);
-            let (mut dirty, mut nd) = (ptr::null_mut(), 0u32);
-            if rs.is_ok() {
-                rs = sift_rs_f2a_spm_diff(&*then_pm, &*pm, &mut dirty, &mut nd);
-            }
-            if let Err(e) = rs {
-                let _ = sift_rs_f2a_spm_free(then_pm);
-                let _ = sift_rs_f2a_scope_meta_close(&mut old);
-                return Err(e);
-            }
-            let mut ch = SiftConnKeysC::default();
-            let nn: usize = (0..nd as usize).map(|i| (*dirty.add(i)).nmembers as usize).sum();
-            if nn > 0 {
-                let keys = match crate::f2::scope::store::common::host_palloc(nn * 8, false) {
-                    Ok(p) => p.cast::<i64>(),
-                    Err(e) => {
-                        sift_host_free(dirty);
-                        let _ = sift_rs_f2a_spm_free(then_pm);
-                        let _ = sift_rs_f2a_scope_meta_close(&mut old);
-                        return Err(e);
-                    }
-                };
-                ch.keys = keys;
-                for d in sift_pg_base::guard::opt_slice(dirty, nd as usize) {
-                    if d.nmembers > 0 {
-                        sift_pg_base::guard::copy_opt(d.members, ch.keys.add(ch.n as usize), d.nmembers as usize);
-                        ch.n += d.nmembers;
+                let mut mem_p = ptr::null_mut();
+                sift_rs_f2b_mem_open(
+                    sift_pg_base::pg::held(heap),
+                    &*rel,
+                    Some(&*ptr::from_ref(store).cast()),
+                    &cfg,
+                    true,
+                    &mut mem_p,
+                )?;
+                cfg.mem = mem_p.cast();
+                let km = super::pairs_rt::key_map(heap, rel.cast(), &*cfg.spec, true)?;
+                let pm = load_pairs(&*heap, &*rel, &cfg, snap, km, true)?;
+                let (mut dirty, mut nd) = (ptr::null_mut(), 0u32);
+                sift_rs_f2a_spm_diff(&*then_pm, &*pm, &mut dirty, &mut nd)?;
+                let mut ch = SiftConnKeysC::default();
+                let nn: usize = (0..nd as usize).map(|i| (*dirty.add(i)).nmembers as usize).sum();
+                if nn > 0 {
+                    let keys = match crate::f2::scope::store::common::host_palloc(nn * 8, false) {
+                        Ok(p) => p.cast::<i64>(),
+                        Err(e) => {
+                            sift_host_free(dirty);
+                            return Err(e);
+                        }
+                    };
+                    ch.keys = keys;
+                    for d in sift_pg_base::guard::opt_slice(dirty, nd as usize) {
+                        if d.nmembers > 0 {
+                            sift_pg_base::guard::copy_opt(d.members, ch.keys.add(ch.n as usize), d.nmembers as usize);
+                            ch.n += d.nmembers;
+                        }
                     }
                 }
-            }
-            sift_pg_base::guard::free_opt(dirty);
-            let (mut sref, mut patched) = (CSiftManifestScopeRef::default(), false);
-            if ch.n == 0 && diff.nadded == 0 && diff.nretired == 0 && !old.chunk_reader.is_null() {
-                let mut gen_id = 0u64;
-                rs = sift_pg_manifest_new_gen(rel, 1, &mut gen_id);
-                let mut spec: CScopeBuildSpec = sift_pg_base::zero::FromZeros::new_zeroed();
-                if rs.is_ok() {
-                    rs = pg_try_copy(|| {
+                sift_pg_base::guard::free_opt(dirty);
+                let (mut sref, mut patched) = (CSiftManifestScopeRef::default(), false);
+                if ch.n == 0 && diff.nadded == 0 && diff.nretired == 0 && !old.chunk_reader.is_null() {
+                    let mut gen_id = 0u64;
+                    sift_pg_manifest_new_gen(rel, 1, &mut gen_id)?;
+                    let mut spec: CScopeBuildSpec = sift_pg_base::zero::FromZeros::new_zeroed();
+                    pg_try_copy(|| {
                         super::open::sift_f2s_cfg_rings_of(&mut cfg, &*store, &old);
                         super::dims::rt::sift_f2s_dims_of(&mut cfg, &*store, &old);
                         super::build_rt::sift_f2s_spec_init(
@@ -427,66 +400,64 @@ impl super::build_rt::ScopeBuild<'_> {
                             gen_id,
                             &mut spec,
                         );
-                    });
-                }
-                if rs.is_ok() {
-                    match fast_flip_write(&*rel, cfg.ord, &old, &spec, gen_id, (*pm).nkeys, &mut sref) {
-                        Ok(true) => {
-                            count_flipped_refresh();
-                            #[cfg(feature = "testing")]
-                            {
-                                use crate::pg::externs::sift_f2_scope_note;
-                                sift_f2_scope_note(c"fast_flip".as_ptr(), false);
-                            }
-                            let _ = sift_rs_f2a_spm_free(pm);
-                            patched = true;
+                    })?;
+                    if fast_flip_write(&*rel, cfg.ord, &old, &spec, gen_id, (*pm).nkeys, &mut sref)? {
+                        count_flipped_refresh();
+                        #[cfg(feature = "testing")]
+                        {
+                            use crate::pg::externs::sift_f2_scope_note;
+                            sift_f2_scope_note(c"fast_flip".as_ptr(), false);
                         }
-                        Ok(false) => {}
-                        Err(e) => rs = Err(e),
+                        sift_rs_f2a_spm_free(pm)?;
+                        patched = true;
                     }
                 }
-            }
-            if rs.is_ok() && !patched {
-                let storage = self.storage();
-                let mut rw_ok = false;
-                rs = pg_try_copy(|| {
-                    let mut input = RefreshInput {
-                        storage: &storage,
-                        heap,
-                        store,
-                        base: &cfg,
-                        mr,
-                        snap,
-                        summary: None,
-                        skip_parts: true,
-                        frontier: 0,
-                    };
-                    rw_ok = input.write_budgeted(
-                        &cfg,
-                        &mut old,
-                        &diff,
-                        &mut ch,
-                        pm,
-                        &mut sref,
-                        &mut CSiftScopeRefreshBudget::default(),
-                        false,
-                        false,
-                        &mut None,
-                    );
-                });
-                if rs.is_ok() {
+                if !patched {
+                    let storage = self.storage();
+                    let mut rw_ok = false;
+                    pg_try_copy(|| {
+                        let mut input = RefreshInput {
+                            storage: &storage,
+                            heap,
+                            store,
+                            base: &cfg,
+                            mr,
+                            snap,
+                            summary: None,
+                            skip_parts: true,
+                            frontier: 0,
+                        };
+                        rw_ok = input.write_budgeted(
+                            &cfg,
+                            &mut old,
+                            &diff,
+                            &mut ch,
+                            pm,
+                            &mut sref,
+                            &mut CSiftScopeRefreshBudget::default(),
+                            false,
+                            false,
+                            &mut None,
+                        );
+                    })?;
                     if !rw_ok {
-                        rs = rebuild().map(|built| sref = built);
+                        sref = rebuild()?;
                     } else if ch.n == 0 && diff.nadded == 0 && diff.nretired == 0 {
                         count_flipped_refresh();
                     } else {
                         count_patched_refresh();
                     }
                 }
+                Ok(Some(sref))
+            })();
+            let r1 = if !then_pm.is_null() { sift_rs_f2a_spm_free(then_pm) } else { Ok(()) };
+            let r2 = sift_rs_f2a_scope_meta_close(&mut old);
+            let out = body?;
+            r1.and(r2)?;
+            match out {
+                Some(sref) => Ok(sref),
+                None => rebuild(),
             }
-            let _ = sift_rs_f2a_spm_free(then_pm);
-            let _ = sift_rs_f2a_scope_meta_close(&mut old);
-            rs.map(|()| sref)
         }
     }
 }

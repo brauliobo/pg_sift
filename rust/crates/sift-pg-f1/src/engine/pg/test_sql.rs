@@ -228,11 +228,9 @@ pub(crate) fn sift_cpg_test_f1_topn_exec(
             })();
             let mut rds = pg_leaf!(RootPage; i32s_0: 7, p0: slot, b1: true);
             let mut rfe = pg_leaf!(RootPage; i32s_0: 7, p0: fetch, b0: true);
-            {
-                let _ = rds.try_call();
-                let _ = rfe.try_call();
-            }
-            loop_res
+            let r1 = rds.try_call();
+            let r2 = rfe.try_call();
+            loop_res.and(r1).and(r2)
         })
     }
 }
@@ -336,7 +334,7 @@ pub(crate) fn sift_cpg_test_f1_unnest_exec(
             })?;
             let mut rgf = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 2, p0: g, b1: true);
 
-            let _ = sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::FreeExecutorState(estate.cast()));
+            sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::FreeExecutorState(estate.cast()))?;
 
             rgf.try_call()?;
             let mut vals = [0usize; 4];

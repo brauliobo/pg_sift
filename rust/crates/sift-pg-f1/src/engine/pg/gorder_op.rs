@@ -285,14 +285,16 @@ pub(crate) fn run_walk<'a>(
             vis,
             corr,
         };
-        let result = crate::engine::gorder::sift_rs_f1_gwalk_run(spec, &mut p);
+        let mut result = crate::engine::gorder::sift_rs_f1_gwalk_run(spec, &mut p);
         if close_reader && !reader.is_null() {
-            let _ = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: reader).try_run();
+            let r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: reader).try_run();
+            result = result.and_then(|v| r.map(|_| v));
         }
         let econtext = p.econtext;
         drop(p);
         if let Some(econtext) = econtext {
-            let _ = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 2, p0: econtext.as_ptr()).try_run();
+            let r = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 2, p0: econtext.as_ptr()).try_run();
+            result = result.and_then(|v| r.map(|_| v));
         }
         result
     }

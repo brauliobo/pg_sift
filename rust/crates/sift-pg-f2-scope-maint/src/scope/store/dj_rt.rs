@@ -61,17 +61,19 @@ crate::scope::store::pg::pg_safe_fns! {
         let dm = dm_raw.cast::<SiftScopeMetaC>();
         let dm_ok = sift_rs_f2a_scope_meta_open_range(dm, (&*raw).into(), flags)?;
         if !dm_ok {
-            let _ = sift_rs_f2a_scope_meta_close(m);
+            let close_r = sift_rs_f2a_scope_meta_close(m);
             sift_host_free(dm_raw);
+            close_r?;
             return Ok(false);
         }
         let dmr = &mut *dm;
         let m_v3 = (m.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0;
         let dm_v3 = (dmr.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0;
         if m_v3 != dm_v3 {
-            let _ = sift_rs_f2a_scope_meta_close(&mut *dm);
-            let _ = sift_rs_f2a_scope_meta_close(m);
+            let r1 = sift_rs_f2a_scope_meta_close(&mut *dm);
+            let r2 = sift_rs_f2a_scope_meta_close(m);
             sift_host_free(dm_raw);
+            r1.and(r2)?;
             return Ok(false);
         }
         if dmr.l0.is_empty() && !m.l0.is_empty() {

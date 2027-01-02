@@ -356,23 +356,24 @@ pub(crate) fn sift_compact_par_run(
             })();
             if let Err(err) = run_res {
                 (*sh).abort.store(1, Ordering::Release);
-                let _ = pg_try_void(move || (crate::host::bindings().crt.sift_par_terminate)(ldr.cast()));
+                let sqlstate = err.sqlstate();
+                let mut ret = Err::<(), _>(err);
+                ret = ret.and(pg_try_void(move || (crate::host::bindings().crt.sift_par_terminate)(ldr.cast())));
                 let wspace = sift_f2c_par_finish_workers((*ldr).pcxt.cast(), cx);
                 let space = wspace
-                    || [sift_host::SqlState::new(b"53100"), sift_host::SqlState::new(b"53200")]
-                        .contains(&err.sqlstate());
+                    || [sift_host::SqlState::new(b"53100"), sift_host::SqlState::new(b"53200")].contains(&sqlstate);
                 let mut abandoned = if space {
                     Vec::new()
                 } else {
                     slot_outputs(sift_pg_base::guard::opt_slice((*ldr).parts.cast(), sl_sz), cap)
                 };
-                let _ = pg_try_void(move || (crate::host::bindings().crt.sift_par_end)(ldr.cast()));
+                ret = ret.and(pg_try_void(move || (crate::host::bindings().crt.sift_par_end)(ldr.cast())));
                 let loc = rel.locator();
                 sift_fsm_note_orphans(&loc);
                 if !abandoned.is_empty() {
-                    let _ = pg_try_void(|| sift_compact_release_outputs(rel, part_id, &mut abandoned));
+                    ret = ret.and(pg_try_void(|| sift_compact_release_outputs(rel, part_id, &mut abandoned)));
                 }
-                return Err(err);
+                return ret.map(|()| SIFT_COMPACT_PAR_OFF);
             }
             let stopped = (*sh).stopped.load(Ordering::Acquire);
             let slots = sift_pg_base::guard::opt_slice((*ldr).parts.cast::<MaybeUninit<u8>>(), sl_sz);

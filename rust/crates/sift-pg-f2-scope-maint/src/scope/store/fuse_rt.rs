@@ -415,7 +415,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_worker_run(
             if status.is_ok() {
                 status = sift_pg_par_barrier_step(p3_p, 3, 0, ptr::null_mut(), ptr::null_mut());
             }
-            let _ = sift_pg_par_barrier_step(p3_p, 4, 0, ptr::null_mut(), ptr::null_mut());
+            status = status.and(sift_pg_par_barrier_step(p3_p, 4, 0, ptr::null_mut(), ptr::null_mut()));
         }
         status
     }

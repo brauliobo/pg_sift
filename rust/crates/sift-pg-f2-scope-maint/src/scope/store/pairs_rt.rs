@@ -221,7 +221,7 @@ crate::scope::store::pg::pg_safe_fns! {
                         }
                     }
                 }
-                let _ = sift_rs_f2a_spm_free(lv);
+                sift_rs_f2a_spm_free(lv)?;
                 patch_with(&*cpm, &p.pair_changed, &mut nw)?
             }
         } else if p.changed.is_empty()
@@ -431,7 +431,7 @@ crate::scope::store::pg::pg_safe_fns! {
                 }
                 let keep_pm = if pr { opm } else { pm_live };
                 if !reb.is_null() && reb != keep_pm {
-                    let _ = sift_rs_f2a_spm_free(reb);
+                    sift_rs_f2a_spm_free(reb)?;
                 }
             }
             pm_live

@@ -240,7 +240,7 @@ crate::scope::store::pg::pg_safe_fns! {
             };
             if sift_pg_reconcile_should_rebuild(&cost) {
                 if !ed.is_null() {
-                    let _ = sift_rs_f2a_spm_free(ed);
+                    sift_rs_f2a_spm_free(ed)?;
                 }
                 return Ok(CheckpointDiff::Failed(Some(c"reconcile_cost")));
             }

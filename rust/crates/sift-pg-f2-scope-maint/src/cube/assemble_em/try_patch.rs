@@ -325,7 +325,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         }
         if !status.is_ok() {
             if track_pcontrib {
-                let _ = sift_rs_f2a_pcw_close(&mut pat_pcw);
+                status = status.and(sift_rs_f2a_pcw_close(&mut pat_pcw));
             }
             return status;
         }
@@ -395,17 +395,13 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             || old_l1_pool + pat_l1_pool + 64 > u64::from(u32::MAX)
             || old_l2_pool + pat_l2_pool + 64 > u64::from(u32::MAX)
         {
-            {
-                if track_pcontrib {
-                    let _ = sift_rs_f2a_pcw_close(&mut pat_pcw);
-                }
-                if use_opt {
-                    sift_rs_f2a_opt_writers_close(&mut opt_wr);
-                }
-                let _ = sift_rs_f2a_scope_meta_close(patched);
-                sift_scpool_close(&mut pat_pool);
+            let r1 = if track_pcontrib { sift_rs_f2a_pcw_close(&mut pat_pcw) } else { Ok(()) };
+            if use_opt {
+                sift_rs_f2a_opt_writers_close(&mut opt_wr);
             }
-            return Ok(());
+            let r2 = sift_rs_f2a_scope_meta_close(patched);
+            sift_scpool_close(&mut pat_pool);
+            return r1.and(r2);
         }
         let mut dir = [SiftScopeSecEntryC::default(); SIFT_SCOPE_SECTIONS_CAP];
         let (mut nsec, mut l0_off64) = (0u32, false);
@@ -623,10 +619,10 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 sift_scpool_close(&mut pc_pool);
             }
             if track_pcontrib {
-                let _ = sift_rs_f2a_pcw_close(&mut pat_pcw);
+                status = status.and(sift_rs_f2a_pcw_close(&mut pat_pcw));
             }
             sift_scpool_close(&mut mp_pool);
-            let _ = sift_rs_f2a_scope_meta_close(patched);
+            status = status.and(sift_rs_f2a_scope_meta_close(patched));
             sift_scpool_close(&mut pat_pool);
         }
         if status.is_ok() {

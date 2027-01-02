@@ -225,7 +225,7 @@ pub(crate) fn try_store_update(
         drop(db_guard);
         drop(mb_guard);
         if hold_inval {
-            let _ = try_inval_mapping(index);
+            try_inval_mapping(index)?;
             let mut ra = pg_leaf!(InspectRuntime; n0: 1);
             ra.read();
         }

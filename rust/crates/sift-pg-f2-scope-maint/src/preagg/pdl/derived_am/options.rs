@@ -197,9 +197,8 @@ pub unsafe extern "C" fn sift_derived_refresh_now(heap: *mut sift_abi::HostRel, 
                 let _ = sift_derived_refresh(heap_r, index_r, (&raw const base).cast(), sync, None, ptr::null_mut());
             })
         };
-        let _ = derived_base_close_rs(&mut base, heap);
-        result?;
-        Ok(())
+        let close_r = derived_base_close_rs(&mut base, heap);
+        result.and(close_r)
     });
 }
 #[unsafe(no_mangle)]
@@ -232,8 +231,8 @@ pub unsafe extern "C" fn sift_rs_pdl_ambulkdelete(
                     let r = populate_index(heap_r, idx_r, &base, true, unsafe {
                         ii.cast::<sift_abi::PgIndexInfo>().as_ref()
                     });
-                    let _ = derived_base_close_rs(&mut base, heap.cast());
-                    r?;
+                    let close_r = derived_base_close_rs(&mut base, heap.cast());
+                    r.and(close_r)?;
                 }
             }
             if custom {

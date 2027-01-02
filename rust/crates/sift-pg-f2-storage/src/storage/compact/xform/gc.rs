@@ -259,10 +259,10 @@ pub(crate) fn sift_rs_xform_move_event_full(
         let applied = pg_try(|| sift_f2c_manifest_commit_scope(rel, &new_ref, &old_ref, &release))?;
         if !applied {
             if mv.nmade > 0 && !mv.made.is_null() {
-                let _ = sift_f2d_fsm_release_try(rel, opt_slice(mv.made, mv.nmade.max(0) as usize));
+                sift_f2d_fsm_release_try(rel, opt_slice(mv.made, mv.nmade.max(0) as usize))?;
             }
             if !new_root_ext.is_empty() {
-                let _ = sift_f2d_fsm_release_try(rel, &new_root_ext);
+                sift_f2d_fsm_release_try(rel, &new_root_ext)?;
             }
         } else {
             rcache_install_or_invalidate(rel, &new_ref, &wire);

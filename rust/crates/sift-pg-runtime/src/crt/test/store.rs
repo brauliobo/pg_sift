@@ -279,8 +279,8 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             let code = make_sqlstate([sb[0], sb[1], sb[2], sb[3], sb[4]]);
             let res = ct_ereport(PG_ELEVEL_ERROR, code, "raised by sift._test_raise", None, None);
             ea.n1 = 2;
-            let _ = unsafe { ea.try_call() };
-            res.map(|()| Some(0))
+            let r_ea = unsafe { ea.try_call() };
+            res.and(r_ea).map(|()| Some(0))
         }
         112 => run_raise_extending(fc).map(|()| Some(0)),
         113 => {
@@ -441,9 +441,9 @@ pub(super) fn run_raise_extending(fc: &HostCallInfo) -> CtResult<()> {
     })();
     a.n1 = 6;
     a.p0 = idx.as_ptr().cast();
-    let _ = unsafe { a.try_call() };
+    let r1 = unsafe { a.try_call() };
     a.n1 = 2;
     a.p0 = ectx.as_mut_ptr().cast();
-    let _ = unsafe { a.try_call() };
-    r
+    let r2 = unsafe { a.try_call() };
+    r.and(r1).and(r2)
 }

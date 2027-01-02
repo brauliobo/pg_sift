@@ -257,12 +257,12 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             a.p0 = cl.as_mut_ptr().cast();
             let res = unsafe { a.try_call() };
             let mut ea = pg_leaf!(TestMaintenance; n1: 8, n0: 9);
-            let _ = unsafe { ea.try_call() };
+            let r1 = unsafe { ea.try_call() };
             ea.n1 = 5;
             ea.b0 = false;
             ea.u0 = seed.wrapping_neg();
-            let _ = unsafe { ea.try_call() };
-            res?;
+            let r2 = unsafe { ea.try_call() };
+            res.and(r1).and(r2)?;
             let step = a.i0;
             let vals = [
                 u64::from(step == i64::from(SIFT_MSTEP_MORE)),

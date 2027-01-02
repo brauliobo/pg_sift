@@ -309,8 +309,9 @@ crate::scope::store::pg::pg_safe_fns! {
             Ok(())
         })();
         drop(old);
+        let mut status = status;
         if op {
-            let _ = sift_rs_f2a_scope_meta_close(&mut m);
+            status = status.and(sift_rs_f2a_scope_meta_close(&mut m));
         }
         sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
         sift_pg_horizon_vac_end(rel.as_ptr());

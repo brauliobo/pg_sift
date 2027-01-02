@@ -459,6 +459,8 @@ pub(crate) fn read_segment_rs(index: &HostRel, seg: &TestSegRs, mode: i32) -> Ct
             Ok(if sum == 0x1_2345_6789 { 0 } else { seg.size })
         }
     })();
-    let _ = unsafe { pg_leaf!(TestRelation; n0: 16, p0: sr).try_call() };
-    res
+    let close_r = unsafe { pg_leaf!(TestRelation; n0: 16, p0: sr).try_call() };
+    let total = res?;
+    close_r?;
+    Ok(total)
 }
