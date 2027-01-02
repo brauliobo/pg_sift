@@ -167,6 +167,8 @@ CLEANUP_CALLEE = re.compile(
 CRITICAL_DROP_FILES = frozenset({
     "rust/crates/sift-pg-agg-exec/src/abi/host_shims.rs",
     "rust/crates/sift-pg-agg-exec/src/filter/eval.rs",
+    "rust/crates/sift-pg-col/src/scope/host_a2.rs",
+    "rust/crates/sift-pg-col/src/scope/journal_helpers.rs",
     "rust/crates/sift-pg-table/src/leaf/lock/tier1.rs",
     "rust/crates/sift-pg-table/src/leaf/lock_ops.rs",
     "rust/crates/sift-pg-table/src/lock/row.rs",
@@ -264,8 +266,12 @@ def scan_dropped_pg_errors(prod, rel, crate, line_of, audit):
         if prod.startswith("unsafe", m.end()) and pos in pairs and prod[pos] == "{":
             pos = pairs[pos] + 1
             pos += len(prod[pos:]) - len(prod[pos:].lstrip())
-        if m[0].startswith("matches") and not re.match(r",\s*Ok\s*\(", prod[pos:]):
-            continue
+        if m[0].startswith("matches"):
+            if not re.match(r",\s*Ok\s*\(", prod[pos:]):
+                continue
+            arg = prod[m.end():pos].strip()
+            if re.fullmatch(r"\w+", arg) and re.search(rf"\b{arg}\s*\?", prod[pos:pos + 300]):
+                continue
         if pos < len(prod) and prod[pos] != "?":
             call(pos)
     for m in MATCH_DROP_START.finditer(prod):
