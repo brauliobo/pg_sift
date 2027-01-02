@@ -180,7 +180,7 @@ pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CMa
     }
 }
 #[cfg(feature = "testing")]
-pub unsafe fn sift_f2v_has_sub_l2_parts(rel: &HostRel, claim: &mut CMaintClaim) -> bool {
+pub fn sift_f2v_has_sub_l2_parts(rel: &HostRel, claim: &mut CMaintClaim) -> bool {
     unsafe {
         run_pg_call_out(rel, false, || {
             let _vac = VacReadGuard::begin(rel)?;

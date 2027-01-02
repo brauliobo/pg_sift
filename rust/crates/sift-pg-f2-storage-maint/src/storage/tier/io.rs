@@ -196,7 +196,7 @@ impl CFileBe {
     }
     /// # Safety
     /// `src.read` reads every range below `src.len` with `src.arg`.
-    pub(crate) unsafe fn put(
+    pub(crate) fn put(
         &self,
         key: &str,
         src: &CTierSrc,
@@ -222,7 +222,7 @@ impl CFileBe {
             }
         };
         // SAFETY: the caller's promise about `src` is passed on.
-        let written = unsafe { copy_source(f, src, &tmp_s) };
+        let written = copy_source(f, src, &tmp_s);
         let moved = written.map(|w| {
             w.and_then(|m| {
                 fs::rename(&tmp_s, path).map_err(|e| format!("{tmp_s} cannot be renamed into place: {e}"))?;
@@ -275,12 +275,12 @@ impl CFileBe {
 ///
 /// # Safety
 /// `src.read` reads every range below `src.len` with `src.arg`.
-unsafe fn copy_source(mut f: File, src: &CTierSrc, name: &str) -> Result<Result<fs::Metadata, String>, SiftError> {
+fn copy_source(mut f: File, src: &CTierSrc, name: &str) -> Result<Result<fs::Metadata, String>, SiftError> {
     let mut buf = vec![0u8; SIFT_TIER_CHUNK.min(src.len.max(1)) as usize];
     for off in (0..src.len).step_by(SIFT_TIER_CHUNK as usize) {
         let piece = &mut buf[..SIFT_TIER_CHUNK.min(src.len - off) as usize];
         // SAFETY: the range is below `src.len`.
-        unsafe { src.fill(off, piece)? };
+        src.fill(off, piece)?;
         if let Err(e) = f.write_all(piece) {
             return Ok(Err(format!("writing {name} failed: {e}")));
         }
@@ -300,7 +300,7 @@ impl Backend {
         }
     }
 }
-pub(crate) unsafe fn sift_rs_tier_open(
+pub(crate) fn sift_rs_tier_open(
     o: &CTierOpen,
     tier_err: &mut SiftTierErrC,
 ) -> Result<Option<Backend>, sift_host::SiftError> {

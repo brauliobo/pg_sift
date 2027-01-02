@@ -162,7 +162,7 @@ fn sweep_store(
         Ok(runner.st)
     }
 }
-pub(crate) unsafe fn tier_reclaim_impl(rel: &sift_abi::HostRel, pol: &CSiftTierPolicy) -> Result<c_int, SiftError> {
+pub(crate) fn tier_reclaim_impl(rel: &sift_abi::HostRel, pol: &CSiftTierPolicy) -> Result<c_int, SiftError> {
     unsafe {
         let pr = *pol;
         if pr.db_oid != my_db_oid() {
@@ -242,7 +242,7 @@ fn tier_step(s: &Step<'_>, t: &mut TierRun) -> Result<bool, SiftError> {
         tier_out(&mut runner, budget)
     }
 }
-pub unsafe fn sift_f2_tier_maintain(rel: &sift_abi::HostRel, store: &CSiftF2Store, horizon: u64, keep_dead: bool) {
+pub fn sift_f2_tier_maintain(rel: &sift_abi::HostRel, store: &CSiftF2Store, horizon: u64, keep_dead: bool) {
     unsafe {
         run_pg(Some(rel), || {
             let s = Step { rel, store: core::ptr::from_ref(store).cast_mut(), horizon, now: current_ts(), keep_dead };

@@ -118,7 +118,7 @@ pub unsafe extern "C" fn f2t_find_gen(parts: *mut CSiftPartDesc, n: c_int, pgen:
         })
     }
 }
-pub unsafe fn f2t_dir_rows(rel: &sift_abi::HostRel, part: &CSiftPart) -> Vec<u16> {
+pub fn f2t_dir_rows(rel: &sift_abi::HostRel, part: &CSiftPart) -> Vec<u16> {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), Vec::new(), |rows| {
             *rows = dir_rows_vec(rel, &part)?;

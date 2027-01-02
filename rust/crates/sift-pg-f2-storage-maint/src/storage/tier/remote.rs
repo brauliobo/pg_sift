@@ -362,7 +362,7 @@ fn read_ranges(
 }
 /// # Safety
 /// The store and the cache of `via` are open and the ones that `r` was opened with, and nothing else uses them during the call.
-pub(crate) unsafe fn remote_read_impl(
+pub(crate) fn remote_read_impl(
     via: &CTierVia,
     r: &mut CTierRemote,
     off: u64,
@@ -407,7 +407,7 @@ impl Drop for CTierRemote {
         }
     }
 }
-pub unsafe fn sift_rs_tier_remote_open<'a>(
+pub fn sift_rs_tier_remote_open<'a>(
     via: &CTierVia,
     key: &str,
     rref: &SiftTierPartRefC,

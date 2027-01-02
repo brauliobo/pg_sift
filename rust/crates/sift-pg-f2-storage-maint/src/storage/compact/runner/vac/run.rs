@@ -43,7 +43,7 @@ impl VacCompactPartHost for PgVcpHost<'_, '_> {
     }
 
     fn can_rewrite(&mut self, output_bytes: u64, nparts: i32) -> Result<bool, SiftError> {
-        unsafe { pg_try(move || sift_f2_vac_can_rewrite(output_bytes, nparts)) }
+        pg_try(move || sift_f2_vac_can_rewrite(output_bytes, nparts))
     }
 
     fn maint_skip(&mut self, reason: i32) {
@@ -483,7 +483,7 @@ impl VacTailHost for PgVacMainHost<'_, '_> {
 
     fn defer_scopes(&mut self, scoped: bool) -> Result<(), SiftError> {
         let rel = self.0.rel;
-        unsafe { pg_try_void(move || defer_scopes(rel, scoped)) }
+        pg_try_void(move || defer_scopes(rel, scoped))
     }
 
     fn pack_tails(&mut self) -> Result<i32, SiftError> {
@@ -619,7 +619,7 @@ impl VacTailHost for PgVacMainHost<'_, '_> {
     }
 }
 
-pub(crate) unsafe fn run_compact_part_host(
+pub(crate) fn run_compact_part_host(
     ctx: &mut RunHostCtx<'_>,
     pctx: &VacCompactPartCtx,
     parts: &[crate::f2::storage::abi::structs::CSiftPartDesc],
@@ -655,7 +655,7 @@ pub(crate) unsafe fn run_compact_part_host(
     run_vac_compact_partition(&mut host, pctx, &gs, written, progress)
 }
 
-pub(crate) unsafe fn run_fold_high_cd_host(
+pub(crate) fn run_fold_high_cd_host(
     ctx: &mut RunHostCtx<'_>,
     ngens: usize,
     budget: u64,
@@ -727,7 +727,7 @@ pub(crate) unsafe fn run_fold_high_cd_host(
     )
 }
 
-pub(crate) unsafe fn run_hand_off_host(
+pub(crate) fn run_hand_off_host(
     ctx: &mut RunHostCtx<'_>,
     entries: &[CSiftPartitionEntry],
     backpressure: bool,
@@ -791,7 +791,7 @@ pub(crate) unsafe fn run_hand_off_host(
     )
 }
 
-pub(crate) unsafe fn run_step_body_host(
+pub(crate) fn run_step_body_host(
     ctx: &mut RunHostCtx<'_>,
     mode: c_int,
     changed: bool,

@@ -73,7 +73,7 @@ fn sift_r3_s3_part_min() -> u64 {
 impl CS3Be {
     /// # Safety
     /// `src.read` reads every range below `src.len` with `src.arg`.
-    pub(crate) unsafe fn put_parts(
+    pub(crate) fn put_parts(
         &mut self,
         key: &str,
         src: &CTierSrc,

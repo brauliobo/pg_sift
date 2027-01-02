@@ -358,7 +358,7 @@ pub unsafe extern "C" fn sift_tier_pf_advance(pf: *mut RustTierPrefetch, cursor_
 ///
 /// # Safety
 /// `pf` is null or an open prefetcher whose part, store and cache are open, and nothing else uses them during the call.
-pub(crate) unsafe fn sift_rs_tier_pf_read(
+pub(crate) fn sift_rs_tier_pf_read(
     pf: Option<&mut RustTierPrefetch>,
     off: u64,
     dst: &mut [u8],
@@ -397,7 +397,7 @@ pub(crate) unsafe fn sift_rs_tier_pf_read(
     Ok(Some(SIFT_TIER_OK))
 }
 
-pub(crate) unsafe fn sift_rs_tier_pf_table_step(
+pub(crate) fn sift_rs_tier_pf_table_step(
     SiftTierPfTableStepArgs { rel, pin, g, owner_cx, pf_slot, next_g, cb_armed }: SiftTierPfTableStepArgs<'_>,
     wanted: impl Fn(u32) -> bool,
 ) -> Result<(), sift_host::SiftError> {

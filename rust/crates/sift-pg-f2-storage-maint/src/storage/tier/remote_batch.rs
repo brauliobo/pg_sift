@@ -81,7 +81,7 @@ fn verify_batch(
 pub(super) fn slot_of(q: &CByteRange) -> core::ops::Range<usize> {
     q.dst_off as usize..q.dst_off as usize + q.len as usize
 }
-pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
+pub(crate) fn sift_rs_tier_remote_read_ranges(
     v: &CTierVia,
     rem: &mut CTierRemote,
     all_reqs: &[CByteRange],

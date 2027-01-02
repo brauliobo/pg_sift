@@ -26,7 +26,7 @@ pub enum Store<'a> {
 impl<'a> Store<'a> {
     /// # Safety
     /// `be` is null or a store that `sift_rs_tier_open` returned, stays open for the lifetime of the result, and nothing else uses it meanwhile.
-    pub(crate) unsafe fn borrow(be: Option<sift_pg_base::pg::borrow::PgRef<'a, CTierBackend>>) -> Option<Self> {
+    pub(crate) fn borrow(be: Option<sift_pg_base::pg::borrow::PgRef<'a, CTierBackend>>) -> Option<Self> {
         // SAFETY: the caller promises an open store; `is_local` says which of the two types it was made as.
         let be = be?.as_ptr();
         unsafe { Some(if (*be).is_local { Self::File(&*be.cast()) } else { Self::S3(&mut *be.cast()) }) }
@@ -36,11 +36,8 @@ impl<'a> Store<'a> {
     ///
     /// # Safety
     /// As for [`Self::borrow`].
-    pub(crate) unsafe fn open(
-        be: Option<sift_pg_base::pg::borrow::PgRef<'a, CTierBackend>>,
-    ) -> Result<Self, SiftError> {
-        // SAFETY: the caller's promise about `be` is passed on.
-        unsafe { Self::borrow(be) }.ok_or_else(|| SiftError::invalid("the tier policy has no open store"))
+    pub(crate) fn open(be: Option<sift_pg_base::pg::borrow::PgRef<'a, CTierBackend>>) -> Result<Self, SiftError> {
+        Self::borrow(be).ok_or_else(|| SiftError::invalid("the tier policy has no open store"))
     }
 
     pub(crate) fn is_local(&self) -> bool {
@@ -87,33 +84,24 @@ impl<'a> Store<'a> {
     }
 
     pub(crate) fn put_empty(&mut self, key: &str, sha_hex: &str, err: &mut SiftTierErrC) -> Result<c_int, SiftError> {
-        // SAFETY: an empty source is never read.
-        unsafe { self.put(key, &CTierSrc::EMPTY, sha_hex, err) }.map(|(rc, _)| rc)
+        self.put(key, &CTierSrc::EMPTY, sha_hex, err).map(|(rc, _)| rc)
     }
 
-    /// # Safety
-    /// `src.read` reads every range below `src.len` with `src.arg`.
-    pub(crate) unsafe fn put(
+    pub(crate) fn put(
         &mut self,
         key: &str,
         src: &CTierSrc,
         sha_hex: &str,
         err: &mut SiftTierErrC,
     ) -> Result<(c_int, CTierObjInfo), SiftError> {
-        // SAFETY: the caller's promise about `src` is passed on.
-        unsafe {
-            match self {
-                Self::File(f) => f.put(key, src, err),
-                Self::S3(b) => b.put(key, src, sha_hex, err),
-            }
+        match self {
+            Self::File(f) => f.put(key, src, err),
+            Self::S3(b) => b.put(key, src, sha_hex, err),
         }
     }
 
     /// Uploads in parts and digests on the way; only a bucket takes parts.
-    ///
-    /// # Safety
-    /// As for [`Self::put`].
-    pub(crate) unsafe fn put_parts(
+    pub(crate) fn put_parts(
         &mut self,
         key: &str,
         src: &CTierSrc,
@@ -121,8 +109,7 @@ impl<'a> Store<'a> {
     ) -> Result<Uploaded, SiftError> {
         match self {
             Self::File(_) => Ok(Uploaded { rc: SIFT_TIER_OK, ..Uploaded::default() }),
-            // SAFETY: the caller's promise about `src` is passed on.
-            Self::S3(b) => unsafe { b.put_parts(key, src, err) },
+            Self::S3(b) => b.put_parts(key, src, err),
         }
     }
 }

@@ -315,7 +315,7 @@ fn s3_send(
         Err(rc) => return Ok(rc),
     };
     prep.apply_to(r);
-    let res = unsafe { curl_perform(&b.curl, r, tier_err) };
+    let res = curl_perform(&b.curl, r, tier_err);
     r.headers = ptr::null();
     r.nheaders = 0;
     r.url = ptr::null();
@@ -410,7 +410,7 @@ impl CS3Be {
     }
     /// # Safety
     /// `src.read` reads every range below `src.len` with `src.arg`.
-    pub(crate) unsafe fn put(
+    pub(crate) fn put(
         &mut self,
         key: &str,
         src: &CTierSrc,
@@ -461,8 +461,7 @@ impl CS3Be {
         for (r, p) in reqs.iter_mut().zip(&preps) {
             p.apply_to(r);
         }
-        // SAFETY: the first `n` requests point into `preps` and into the exclusively borrowed targets, which outlive the call.
-        let rc = unsafe { curl_perform_batch(&self.curl, &mut reqs[..n], err) }?;
+        let rc = curl_perform_batch(&self.curl, &mut reqs[..n], err)?;
         drop(preps);
         if rc != SIFT_TIER_OK {
             return Ok(rc);

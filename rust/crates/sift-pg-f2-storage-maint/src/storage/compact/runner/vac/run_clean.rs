@@ -28,7 +28,7 @@ use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
-pub(crate) unsafe fn settle_due(rel: &HostRel, spec: &CSiftPartSpec, horizon: u64, backpressure: bool) {
+pub(crate) fn settle_due(rel: &HostRel, spec: &CSiftPartSpec, horizon: u64, backpressure: bool) {
     unsafe {
         let mr = sift_manifest_read_range(rel);
         let budget = (crate::host::bindings().maint.sift_f2_step_budget)();
@@ -55,7 +55,7 @@ pub(crate) unsafe fn settle_due(rel: &HostRel, spec: &CSiftPartSpec, horizon: u6
         pg_free(mr.entries);
     }
 }
-pub(crate) unsafe fn delta_work_remains(rel: &HostRel, spec: &CSiftPartSpec, partition: &CSiftPartitionEntry) -> bool {
+pub(crate) fn delta_work_remains(rel: &HostRel, spec: &CSiftPartSpec, partition: &CSiftPartitionEntry) -> bool {
     unsafe {
         let part_ref = partition;
         let spec_ref = spec;
@@ -113,7 +113,7 @@ pub(crate) unsafe extern "C" fn owed_lookup_compact(rel: *mut HostRel, arg: *con
         sift_f2d_mcxt_delete(cx);
     }
 }
-pub(crate) unsafe fn defer_scopes(rel: &HostRel, scoped: bool) {
+pub(crate) fn defer_scopes(rel: &HostRel, scoped: bool) {
     unsafe {
         if scoped {
             let _ = (crate::host::bindings().scope.sift_f2_scope_request_refresh)(rel.as_ptr());
@@ -148,7 +148,7 @@ pub(crate) unsafe extern "C" fn owed_tail(rel: *mut HostRel, _arg: *const c_void
 fn fsm_reusable_from_stats(fs: &CSiftFsmStats) -> u64 {
     sift_f2_compact::vacuum::vac_fsm_reusable_total(&fs.class_blocks)
 }
-pub(crate) unsafe fn clean_maint_fast_path(
+pub(crate) fn clean_maint_fast_path(
     rel: &HostRel,
     mode: c_int,
     changed: bool,
@@ -219,7 +219,7 @@ pub(crate) unsafe fn clean_maint_fast_path(
         true
     }
 }
-pub(crate) unsafe fn clean_maint_record(
+pub(crate) fn clean_maint_record(
     rel: &HostRel,
     meta: &CSiftColMeta,
     mr: &CSiftManifestRead,
@@ -272,7 +272,7 @@ pub(crate) unsafe fn clean_maint_record(
         (crate::host::bindings().maint.sift_maint_clean_set)(&stamp);
     }
 }
-pub(crate) unsafe fn end_run(vr: &RunHostCtx<'_>, meta: &CSiftColMeta, lock_skipped: bool) {
+pub(crate) fn end_run(vr: &RunHostCtx<'_>, meta: &CSiftColMeta, lock_skipped: bool) {
     unsafe {
         let stats = &mut *vr.stats;
         stats.num_pages = sift_f2d_rel_nblocks(vr.rel);
@@ -282,7 +282,7 @@ pub(crate) unsafe fn end_run(vr: &RunHostCtx<'_>, meta: &CSiftColMeta, lock_skip
         (crate::host::bindings().maint.sift_f2_pace_pay)();
     }
 }
-pub(crate) unsafe fn hand_off_entries(
+pub(crate) fn hand_off_entries(
     rel: &HostRel,
     spec: &CSiftPartSpec,
     mr: &CSiftManifestRead,
@@ -304,7 +304,7 @@ pub(crate) unsafe fn hand_off_entries(
     }
 }
 
-pub unsafe fn sift_f2_vac_fold_high_cd(
+pub fn sift_f2_vac_fold_high_cd(
     rel: &HostRel,
     spec: &CSiftPartSpec,
     e: &CSiftPartitionEntry,
@@ -352,7 +352,7 @@ pub unsafe fn sift_f2_vac_fold_high_cd(
     }
 }
 
-pub unsafe fn sift_compact_foreground(
+pub fn sift_compact_foreground(
     rel: &HostRel,
     spec: &CSiftPartSpec,
     initial: &CSiftPartitionEntry,
@@ -430,7 +430,7 @@ pub unsafe fn sift_compact_foreground(
         })
     }
 }
-pub(crate) unsafe fn sift_f2_vac_shrink_tail(
+pub(crate) fn sift_f2_vac_shrink_tail(
     rel: &HostRel,
     horizon: u64,
     hot_cut: i64,

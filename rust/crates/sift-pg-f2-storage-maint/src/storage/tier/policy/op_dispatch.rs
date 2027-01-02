@@ -28,8 +28,8 @@ impl CTierSrc {
     pub(crate) const EMPTY: Self = Self { len: 0, read: None, arg: ptr::null_mut() };
     /// # Safety
     /// `self.read` reads this range with `self.arg`.
-    pub(crate) unsafe fn fill(&self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-        sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try())?;
+    pub(crate) fn fill(&self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
+        unsafe { sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try()) }?;
         let Some(read) = self.read else {
             return Ok(());
         };

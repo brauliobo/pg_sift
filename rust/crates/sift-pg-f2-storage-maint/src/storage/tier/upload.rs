@@ -106,20 +106,18 @@ fn same_bytes(
     n: u64,
     tier_err: &mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    unsafe {
-        let mut want = vec![0u8; n as usize];
-        let mut got = vec![0u8; n as usize];
-        src.fill(off, &mut want)?;
-        let mut rc = be.read(key, off, &mut got, tier_err)?;
-        if rc == SIFT_TIER_OK && want != got {
-            rc = write_tier_err(
-                tier_err,
-                SIFT_TIER_E_MISMATCH,
-                &format!("the store returned other bytes than were put at offset {off}"),
-            );
-        }
-        Ok(rc)
+    let mut want = vec![0u8; n as usize];
+    let mut got = vec![0u8; n as usize];
+    src.fill(off, &mut want)?;
+    let mut rc = be.read(key, off, &mut got, tier_err)?;
+    if rc == SIFT_TIER_OK && want != got {
+        rc = write_tier_err(
+            tier_err,
+            SIFT_TIER_E_MISMATCH,
+            &format!("the store returned other bytes than were put at offset {off}"),
+        );
     }
+    Ok(rc)
 }
 fn digest_stored(
     be: &mut Store<'_>,
@@ -249,7 +247,7 @@ fn verify_object(
     Ok(SIFT_TIER_OK)
 }
 
-pub(super) unsafe fn sift_rs_tier_upload_opts(
+pub(super) fn sift_rs_tier_upload_opts(
     be: &mut Store<'_>,
     key: &str,
     part: &super::step::CTierPartSrc,
@@ -309,7 +307,7 @@ pub(super) unsafe fn sift_rs_tier_upload_opts(
         Ok(rc)
     }
 }
-pub unsafe fn sift_rs_tier_check_object(
+pub fn sift_rs_tier_check_object(
     be: &mut Store<'_>,
     ks: &str,
     r: &SiftTierPartRefC,

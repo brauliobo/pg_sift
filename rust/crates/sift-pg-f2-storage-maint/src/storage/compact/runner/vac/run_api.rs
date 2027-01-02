@@ -162,7 +162,7 @@ pub(crate) fn release_chunk() {
     sift_colz_cctx_release();
     (crate::host::bindings().crt.sift_mem_trim_os)();
 }
-pub unsafe fn sift_f2_vac_can_rewrite(output: u64, nparts: c_int) -> bool {
+pub fn sift_f2_vac_can_rewrite(output: u64, nparts: c_int) -> bool {
     unsafe {
         let pages = output.div_ceil(SIFT_BLCKSZ) + 1;
         (crate::host::bindings().maint.sift_maint_step_can_write_est)(
@@ -172,10 +172,10 @@ pub unsafe fn sift_f2_vac_can_rewrite(output: u64, nparts: c_int) -> bool {
         )
     }
 }
-pub unsafe fn sift_f2_fold_due(rel: &HostRel, anchor: CSiftColDeltaAnchor, bytes: u64) -> bool {
+pub fn sift_f2_fold_due(rel: &HostRel, anchor: CSiftColDeltaAnchor, bytes: u64) -> bool {
     unsafe { sift_f2_fold_due_raw(&*rel, u32::from(anchor.npages), anchor.flags, bytes) }
 }
-pub unsafe fn sift_f2_vac_stage_chunk(
+pub fn sift_f2_vac_stage_chunk(
     batch: &mut CSiftCompactBatch,
     source: &sift_abi::handles::SiftSpool,
     n: c_int,
@@ -203,7 +203,7 @@ pub struct SiftF2VacCompactGroupArgs {
     pub res: *mut CSiftCompactResult,
     pub progress: *mut bool,
 }
-pub unsafe fn sift_f2_vac_compact_group(
+pub fn sift_f2_vac_compact_group(
     SiftF2VacCompactGroupArgs {
         rel,
         spec,
@@ -266,7 +266,7 @@ pub(crate) use crate::storage::compact::runner::vac::run_clean::{
     sift_compact_foreground, sift_f2_vac_fold_high_cd, sift_f2_vac_shrink_tail,
 };
 
-pub unsafe fn sift_f2_vac_compact_partition(
+pub fn sift_f2_vac_compact_partition(
     rel: &HostRel,
     spec: &CSiftPartSpec,
     e: &CSiftPartitionEntry,

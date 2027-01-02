@@ -134,7 +134,7 @@ fn require_no_remote_parts(rel: &sift_abi::HostRel, what: &str) -> Result<(), Si
     Ok(())
 }
 fn require_store_reclaimed(rel: &sift_abi::HostRel, old: &CSiftTierPolicy) -> Result<(), SiftError> {
-    let left = unsafe { tier_reclaim_impl(rel, old)? };
+    let left = tier_reclaim_impl(rel, old)?;
     let rname = rel_name(rel);
     if left < 0 {
         pg_ereport(
@@ -271,7 +271,7 @@ fn set_ttl_flag(rel: &sift_abi::HostRel, on: bool) -> Result<(), SiftError> {
     let mut op = CTierPgOp { rel: rel.as_ptr(), b0: on, ..Default::default() };
     tier_op(25, &mut op)
 }
-pub unsafe fn sift_ttl_rearm_rocompat(rel: &sift_abi::HostRel) -> bool {
+pub fn sift_ttl_rearm_rocompat(rel: &sift_abi::HostRel) -> bool {
     run_pg_out(Some(rel), false, || {
         let mut pol = CSiftTtlPolicy::default();
         let mut pop = CTierPgOp { rel: rel.as_ptr(), p0: (&raw mut pol).cast(), ..Default::default() };

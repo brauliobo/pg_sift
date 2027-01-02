@@ -97,7 +97,7 @@ pub(crate) struct Via<'a> {
 impl Via<'_> {
     /// # Safety
     /// The store and the cache of `via` stay open for the lifetime of the result, and nothing else uses them meanwhile.
-    pub(crate) unsafe fn open(via: &CTierVia) -> Result<Self, SiftError> {
+    pub(crate) fn open(via: &CTierVia) -> Result<Self, SiftError> {
         // SAFETY: the caller's promise about both is passed on.
         unsafe {
             let cache = via.cache.as_mut().ok_or_else(|| SiftError::invalid("the tier policy has no open cache"))?;

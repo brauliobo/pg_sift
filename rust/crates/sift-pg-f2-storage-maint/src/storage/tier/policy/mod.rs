@@ -211,7 +211,7 @@ fn keep_policy(or: &mut Opened, p: &CSiftTierPolicy) -> Result<(), SiftError> {
     POLICY_SESSION.with(|s| s.borrow_mut().mark_loaded(ptr::from_mut(or) as usize, sig));
     Ok(())
 }
-pub(crate) unsafe fn tier_policy_by_id_impl(policy_id: u32, out: &mut CSiftTierPolicy) -> Result<(), SiftError> {
+pub(crate) fn tier_policy_by_id_impl(policy_id: u32, out: &mut CSiftTierPolicy) -> Result<(), SiftError> {
     unsafe {
         with_opened(policy_id, |or| {
             if !or.loaded {
@@ -238,7 +238,7 @@ pub unsafe extern "C" fn sift_tier_policy_by_id(rel: *mut HostRel, policy_id: u3
         run_pg(rel.as_ref(), || tier_policy_by_id_impl(policy_id, &mut *out));
     }
 }
-pub(crate) unsafe fn tier_backend_try_impl<'a>(
+pub(crate) fn tier_backend_try_impl<'a>(
     pr: &'a CSiftTierPolicy,
     err: &mut SiftTierErrC,
 ) -> Result<Option<PgRef<'a, CTierBackend>>, SiftError> {
@@ -297,7 +297,7 @@ pub unsafe extern "C" fn sift_tier_backend(p: *const CSiftTierPolicy) -> *mut CT
         .map(PgRef::as_ptr)
     })
 }
-pub(crate) unsafe fn tier_cache_try_impl<'a>(
+pub(crate) fn tier_cache_try_impl<'a>(
     pr: &'a CSiftTierPolicy,
     err: &mut SiftTierErrC,
 ) -> Result<Option<PgRef<'a, TierCache>>, SiftError> {

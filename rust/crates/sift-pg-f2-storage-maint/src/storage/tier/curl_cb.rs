@@ -38,7 +38,7 @@ pub(crate) fn sift_curl_c_interrupt_pending() -> bool {
     unsafe { sift_curl_c_ctl(0, ptr::null_mut()) != 0 }
 }
 #[inline]
-pub(crate) unsafe fn sift_curl_c_free_err(held: CallbackError) {
+pub(crate) fn sift_curl_c_free_err(held: CallbackError) {
     {
         unsafe {
             let _ = sift_curl_c_ctl(2, held.0.as_ptr());
@@ -46,7 +46,7 @@ pub(crate) unsafe fn sift_curl_c_free_err(held: CallbackError) {
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_curl_c_rethrow(held: CallbackError) -> ! {
+pub(crate) fn sift_curl_c_rethrow(held: CallbackError) -> ! {
     unsafe {
         let _ = sift_curl_c_ctl(3, held.0.as_ptr());
     }
@@ -152,7 +152,7 @@ unsafe extern "C" fn curl_progress_cb(ud: *mut c_void, _a: i64, _b: i64, _c: i64
         if !cleanup && sift_curl_c_ctl(1, ptr::null_mut()) != 0 { 1 } else { 0 }
     }
 }
-pub(crate) unsafe fn curl_set_options(
+pub(crate) fn curl_set_options(
     c: &CSiftCurl,
     easy: Easy,
     req: &CSiftCurlReq,
@@ -223,7 +223,7 @@ pub(crate) unsafe fn curl_set_options(
         rc
     }
 }
-pub(crate) unsafe fn curl_response_code(c: &CSiftCurl, easy: Easy) -> c_long {
+pub(crate) fn curl_response_code(c: &CSiftCurl, easy: Easy) -> c_long {
     let (c, easy) = (ptr::from_ref(c).cast_mut(), easy.0.as_ptr());
     let mut status: c_long = 0;
     unsafe {

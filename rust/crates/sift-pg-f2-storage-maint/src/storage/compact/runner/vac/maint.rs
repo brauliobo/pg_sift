@@ -379,21 +379,19 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
     fn shrink_tail(&mut self, cursor: &mut VacMaintCursor) -> Result<(bool, bool, bool), SiftError> {
         let mut cc = cur_to_c(cursor);
         let (rel, horizon, hot_cut) = (self.ctx.rel, self.ctx.horizon, self.ctx.cut.at);
-        let (cc_out, standby, lock_skipped, more) = unsafe {
-            pg_try(move || {
-                let sh = sift_f2_vac_shrink_tail(rel, horizon, hot_cut, &mut cc);
-                let more = if sh.standby_skipped {
-                    false
-                } else {
-                    let m = cc.active || cc.rewind;
-                    if !cc.active {
-                        cc.rewind = false;
-                    }
-                    m
-                };
-                (cc, sh.standby_skipped, sh.lock_skipped, more)
-            })?
-        };
+        let (cc_out, standby, lock_skipped, more) = pg_try(move || {
+            let sh = sift_f2_vac_shrink_tail(rel, horizon, hot_cut, &mut cc);
+            let more = if sh.standby_skipped {
+                false
+            } else {
+                let m = cc.active || cc.rewind;
+                if !cc.active {
+                    cc.rewind = false;
+                }
+                m
+            };
+            (cc, sh.standby_skipped, sh.lock_skipped, more)
+        })?;
         *cursor = cur_from_c(&cc_out);
         Ok((standby, lock_skipped, more))
     }

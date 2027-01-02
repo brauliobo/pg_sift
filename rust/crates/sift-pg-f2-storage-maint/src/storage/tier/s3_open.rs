@@ -75,7 +75,7 @@ impl CS3Be {
         Ok(rc)
     }
 }
-pub(crate) unsafe fn sift_r3_s3_async_submit(
+pub(crate) fn sift_r3_s3_async_submit(
     b: &mut CS3Be,
     owner: usize,
     ks: &str,
@@ -84,76 +84,72 @@ pub(crate) unsafe fn sift_r3_s3_async_submit(
     slot: usize,
     err: &mut SiftTierErrC,
 ) -> Result<usize, c_int> {
-    unsafe {
-        let len = dst.len() as u64;
-        if !key_ok(ks) {
-            return Err(write_tier_err(err, SIFT_TIER_E_ARG, &format!("{ks} is not an object name")));
-        }
-        if len == 0 {
-            return Err(write_tier_err(err, SIFT_TIER_E_ARG, &format!("an empty range of {ks}")));
-        }
-        let prep = match s3_prepare(b, "GET", Some(ks), "", off, len, EMPTY_SHA256_HEX, err) {
-            Ok(p) => p,
-            Err(rc) => return Err(rc),
-        };
-        let mut boxed = Box::new(S3AsyncReq {
-            curl_req: CCurlReq { dst: dst.as_mut_ptr().cast(), dst_cap: len, ..CCurlReq::default() },
-            _prep: prep,
-            xfer: 0,
-            slot,
-            key: ks.to_owned(),
-            off,
-            dst,
-        });
-        boxed._prep.apply_to(&mut boxed.curl_req);
-        let key = (&raw mut *boxed) as usize;
-        boxed.xfer = sift_curl_multi_submit(&b.curl, owner, &mut boxed.curl_req, key, err)?;
-        b.inflight.insert(key, boxed);
-        let mut inflight = 0;
-        sift_curl_multi_step(&b.curl, owner, 0, &mut inflight, err);
-        Ok(key)
+    let len = dst.len() as u64;
+    if !key_ok(ks) {
+        return Err(write_tier_err(err, SIFT_TIER_E_ARG, &format!("{ks} is not an object name")));
     }
+    if len == 0 {
+        return Err(write_tier_err(err, SIFT_TIER_E_ARG, &format!("an empty range of {ks}")));
+    }
+    let prep = match s3_prepare(b, "GET", Some(ks), "", off, len, EMPTY_SHA256_HEX, err) {
+        Ok(p) => p,
+        Err(rc) => return Err(rc),
+    };
+    let mut boxed = Box::new(S3AsyncReq {
+        curl_req: CCurlReq { dst: dst.as_mut_ptr().cast(), dst_cap: len, ..CCurlReq::default() },
+        _prep: prep,
+        xfer: 0,
+        slot,
+        key: ks.to_owned(),
+        off,
+        dst,
+    });
+    boxed._prep.apply_to(&mut boxed.curl_req);
+    let key = (&raw mut *boxed) as usize;
+    boxed.xfer = sift_curl_multi_submit(&b.curl, owner, &mut boxed.curl_req, key, err)?;
+    b.inflight.insert(key, boxed);
+    let mut inflight = 0;
+    sift_curl_multi_step(&b.curl, owner, 0, &mut inflight, err);
+    Ok(key)
 }
-pub(crate) unsafe fn sift_r3_s3_async_step(
+pub(crate) fn sift_r3_s3_async_step(
     b: &mut CS3Be,
     owner: usize,
     wait_ms: c_int,
     inflight: &mut c_int,
     err: &mut SiftTierErrC,
 ) -> c_int {
-    unsafe { sift_curl_multi_step(&b.curl, owner, wait_ms, inflight, err) }
+    sift_curl_multi_step(&b.curl, owner, wait_ms, inflight, err)
 }
-pub(crate) unsafe fn sift_rs_s3_async_pop(
+pub(crate) fn sift_rs_s3_async_pop(
     b: &mut CS3Be,
     owner: usize,
 ) -> Result<Option<CTierAsyncDone>, sift_host::SiftError> {
-    unsafe {
-        let mut terr = SiftTierErrC::default();
-        let Some((ud, mut st_tier)) = sift_curl_multi_pop(&b.curl, owner, &mut terr) else {
-            return Ok(None);
-        };
-        let Some(mut req) = b.inflight.remove(&ud) else {
-            return Ok(None);
-        };
-        if st_tier == SIFT_TIER_OK {
-            st_tier = validate_range_response(&req.curl_req, &req.key, req.off, req.dst.len() as u64, &mut terr);
-            let code = req.curl_req.status as u16;
-            if st_tier != SIFT_TIER_OK
-                && (retryable_http_status(code)
-                    || ((req.curl_req.status == 400 || req.curl_req.status == 403) && reload_credentials(b)))
-            {
-                terr = SiftTierErrC::default();
-                st_tier = b.get(&req.key, req.off, &mut req.dst, &mut terr)?;
-            }
-        } else if !sift_host_interrupt_pending() {
+    let mut terr = SiftTierErrC::default();
+    let Some((ud, mut st_tier)) = sift_curl_multi_pop(&b.curl, owner, &mut terr) else {
+        return Ok(None);
+    };
+    let Some(mut req) = b.inflight.remove(&ud) else {
+        return Ok(None);
+    };
+    if st_tier == SIFT_TIER_OK {
+        st_tier = validate_range_response(&req.curl_req, &req.key, req.off, req.dst.len() as u64, &mut terr);
+        let code = req.curl_req.status as u16;
+        if st_tier != SIFT_TIER_OK
+            && (retryable_http_status(code)
+                || ((req.curl_req.status == 400 || req.curl_req.status == 403) && reload_credentials(b)))
+        {
             terr = SiftTierErrC::default();
             st_tier = b.get(&req.key, req.off, &mut req.dst, &mut terr)?;
         }
-        Ok(Some(CTierAsyncDone { slot: req.slot, data: req.dst, status: st_tier, err: terr }))
+    } else if !sift_host_interrupt_pending() {
+        terr = SiftTierErrC::default();
+        st_tier = b.get(&req.key, req.off, &mut req.dst, &mut terr)?;
     }
+    Ok(Some(CTierAsyncDone { slot: req.slot, data: req.dst, status: st_tier, err: terr }))
 }
-pub(crate) unsafe fn sift_r3_s3_async_cancel(b: &mut CS3Be, req: usize) {
-    sift_pg_base::ffi_catch_or!((), unsafe {
+pub(crate) fn sift_r3_s3_async_cancel(b: &mut CS3Be, req: usize) {
+    sift_pg_base::ffi_catch_or!((), {
         let Some(r) = b.inflight.remove(&req) else {
             return;
         };
@@ -168,7 +164,7 @@ impl Drop for CS3Be {
         }
     }
 }
-pub(crate) unsafe fn sift_tier_s3_open(
+pub(crate) fn sift_tier_s3_open(
     open: &CTierOpen,
     r2: bool,
     bucket_s: &str,

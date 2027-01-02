@@ -83,7 +83,7 @@ use crate::abi::externs::{dlclose, dlopen};
 pub(crate) fn sift_curl_c_wait_nap(ms: c_long) {
     unsafe { (crate::host::bindings().crt.sift_wait)(0, ms) }
 }
-pub(crate) unsafe fn sift_curl_open(soname: Option<&CStr>, err: &mut SiftTierErrC) -> Result<CurlSession, c_int> {
+pub(crate) fn sift_curl_open(soname: Option<&CStr>, err: &mut SiftTierErrC) -> Result<CurlSession, c_int> {
     unsafe {
         use crate::f2::storage::tier::core::SIFT_TIER_E_NO_CURL;
         const DEFAULT_LIB: &CStr = if cfg!(target_os = "macos") { c"libcurl.4.dylib" } else { c"libcurl.so.4" };
@@ -233,7 +233,7 @@ fn easy_acquire(c: &CSiftCurl, st: &mut CurlState) -> Option<Easy> {
         ptr::NonNull::new((c.easy_init)()).map(Easy)
     }
 }
-unsafe fn easy_release(c: &CSiftCurl, st: &mut CurlState, easy: Easy, reuse: bool) {
+fn easy_release(c: &CSiftCurl, st: &mut CurlState, easy: Easy, reuse: bool) {
     unsafe {
         let h = easy.0.as_ptr();
         if st.release_easy(h as usize, reuse) {
@@ -243,7 +243,7 @@ unsafe fn easy_release(c: &CSiftCurl, st: &mut CurlState, easy: Easy, reuse: boo
         }
     }
 }
-unsafe fn drain_multi_info(c: &CSiftCurl, st: &mut CurlState) {
+fn drain_multi_info(c: &CSiftCurl, st: &mut CurlState) {
     unsafe {
         let cr = &*c;
         let mut left: c_int = 0;
@@ -277,7 +277,7 @@ type CurlState = CurlMultiState<Box<CCurlXferData>>;
 unsafe fn curl_st(c: &CSiftCurl) -> &mut CurlState {
     unsafe { &mut *c.rs.cast::<CurlState>() }
 }
-unsafe fn curl_state_close_inner(cr: &mut CSiftCurl) {
+fn curl_state_close_inner(cr: &mut CSiftCurl) {
     unsafe {
         let raw = cr.rs;
         cr.rs = ptr::null_mut();
@@ -303,7 +303,7 @@ unsafe fn curl_state_close_inner(cr: &mut CSiftCurl) {
         }
     }
 }
-pub(crate) unsafe fn sift_rs_curl_multi_submit(
+pub(crate) fn sift_rs_curl_multi_submit(
     c: &CSiftCurl,
     owner: usize,
     r: &mut CSiftCurlReq,
@@ -354,7 +354,7 @@ pub(crate) unsafe fn sift_rs_curl_multi_submit(
         Ok(Ok(id))
     }
 }
-pub(crate) unsafe fn sift_rs_curl_multi_step(
+pub(crate) fn sift_rs_curl_multi_step(
     c: &CSiftCurl,
     owner: usize,
     wait_ms: c_int,
@@ -391,7 +391,7 @@ pub(crate) struct CurlPop {
     pub held: Option<CallbackError>,
 }
 
-pub(crate) unsafe fn sift_rs_curl_multi_pop(
+pub(crate) fn sift_rs_curl_multi_pop(
     c: &CSiftCurl,
     owner: usize,
     tier_err: &mut SiftTierErrC,
@@ -426,7 +426,7 @@ pub(crate) unsafe fn sift_rs_curl_multi_pop(
         Ok(Some(CurlPop { ud: xf.ud, status: tst, held: None }))
     }
 }
-pub(crate) unsafe fn sift_rs_curl_multi_cancel(c: &CSiftCurl, target: u64) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_rs_curl_multi_cancel(c: &CSiftCurl, target: u64) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (cr, st) = (&*c, curl_st(&*c));
         let Some(xf) = st.remove_by_id(target) else {
@@ -447,12 +447,12 @@ pub(crate) unsafe fn sift_rs_curl_multi_cancel(c: &CSiftCurl, target: u64) -> Re
         Ok(())
     }
 }
-unsafe fn drain_completed_xfers(
+fn drain_completed_xfers(
     c: &CSiftCurl,
     owner: usize,
     xfers: &mut [Option<u64>],
 ) -> Result<Option<CallbackError>, sift_host::SiftError> {
-    while let Some(pop) = unsafe { sift_rs_curl_multi_pop(c, owner, &mut SiftTierErrC::default())? } {
+    while let Some(pop) = sift_rs_curl_multi_pop(c, owner, &mut SiftTierErrC::default())? {
         xfers[pop.ud] = None;
         if pop.held.is_some() {
             return Ok(pop.held);
@@ -460,40 +460,38 @@ unsafe fn drain_completed_xfers(
     }
     Ok(None)
 }
-pub(crate) unsafe fn sift_rs_curl_perform_batch(
+pub(crate) fn sift_rs_curl_perform_batch(
     c: &CSiftCurl,
     requests: &mut [CSiftCurlReq],
     tier_err: &mut SiftTierErrC,
 ) -> Result<(c_int, Option<CallbackError>), sift_host::SiftError> {
-    unsafe {
-        let owner = requests.as_ptr() as usize;
-        let mut xfers = vec![None; requests.len()];
-        let result = (|| {
-            for (i, req) in requests.iter_mut().enumerate() {
-                match sift_rs_curl_multi_submit(c, owner, req, i, tier_err)? {
-                    Ok(id) => xfers[i] = Some(id),
-                    Err(rc) => return Ok((rc, None)),
-                }
+    let owner = requests.as_ptr() as usize;
+    let mut xfers = vec![None; requests.len()];
+    let result = (|| {
+        for (i, req) in requests.iter_mut().enumerate() {
+            match sift_rs_curl_multi_submit(c, owner, req, i, tier_err)? {
+                Ok(id) => xfers[i] = Some(id),
+                Err(rc) => return Ok((rc, None)),
             }
-            let mut inflight = 0;
-            let mut wait = 0;
-            loop {
-                let rc = sift_rs_curl_multi_step(c, owner, wait, &mut inflight, tier_err)?;
-                if rc != SIFT_TIER_OK || sift_curl_c_interrupt_pending() {
-                    return Ok((rc, None));
-                }
-                let error = drain_completed_xfers(c, owner, &mut xfers)?;
-                if error.is_some() || inflight == 0 {
-                    return Ok((rc, error));
-                }
-                wait = 100;
-            }
-        })();
-        for id in xfers.into_iter().flatten() {
-            sift_rs_curl_multi_cancel(c, id)?;
         }
-        result
+        let mut inflight = 0;
+        let mut wait = 0;
+        loop {
+            let rc = sift_rs_curl_multi_step(c, owner, wait, &mut inflight, tier_err)?;
+            if rc != SIFT_TIER_OK || sift_curl_c_interrupt_pending() {
+                return Ok((rc, None));
+            }
+            let error = drain_completed_xfers(c, owner, &mut xfers)?;
+            if error.is_some() || inflight == 0 {
+                return Ok((rc, error));
+            }
+            wait = 100;
+        }
+    })();
+    for id in xfers.into_iter().flatten() {
+        sift_rs_curl_multi_cancel(c, id)?;
     }
+    result
 }
 pub(crate) struct CurlOnce {
     pub again: bool,
@@ -503,7 +501,7 @@ pub(crate) struct CurlOnce {
     pub rc: c_int,
 }
 
-pub(crate) unsafe fn sift_rs_curl_perform_once(
+pub(crate) fn sift_rs_curl_perform_once(
     c: &CSiftCurl,
     req: &mut CSiftCurlReq,
     tier_err: &mut SiftTierErrC,

@@ -30,7 +30,7 @@ pub struct SiftTierPfTableStepArgs<'a> {
     pub next_g: &'a mut u32,
     pub cb_armed: &'a mut bool,
 }
-pub unsafe fn sift_tier_pf_table_step(args: SiftTierPfTableStepArgs<'_>, wanted: impl Fn(u32) -> bool) {
+pub fn sift_tier_pf_table_step(args: SiftTierPfTableStepArgs<'_>, wanted: impl Fn(u32) -> bool) {
     unsafe {
         pg_result(args.rel.as_ptr(), || sift_rs_tier_pf_table_step(args, wanted));
     }
@@ -104,7 +104,7 @@ pub unsafe extern "C" fn sift_tier_remote_read_ranges(
 }
 
 const CURL_RETRY_ATTEMPTS: c_int = 4;
-pub(crate) unsafe fn sift_curl_multi_submit(
+pub(crate) fn sift_curl_multi_submit(
     c: &CSiftCurl,
     owner: usize,
     r: &mut CSiftCurlReq,
@@ -118,7 +118,7 @@ pub(crate) unsafe fn sift_curl_multi_submit(
         })
     }
 }
-pub(crate) unsafe fn sift_curl_multi_step(
+pub(crate) fn sift_curl_multi_step(
     c: &CSiftCurl,
     owner: usize,
     wait_ms: c_int,
@@ -132,11 +132,7 @@ pub(crate) unsafe fn sift_curl_multi_step(
         })
     }
 }
-pub(crate) unsafe fn sift_curl_multi_pop(
-    c: &CSiftCurl,
-    owner: usize,
-    err: &mut SiftTierErrC,
-) -> Option<(usize, c_int)> {
+pub(crate) fn sift_curl_multi_pop(c: &CSiftCurl, owner: usize, err: &mut SiftTierErrC) -> Option<(usize, c_int)> {
     unsafe {
         let mut held = None;
         let found = pg_global::result_out(None, |f_out| {
@@ -154,12 +150,12 @@ pub(crate) unsafe fn sift_curl_multi_pop(
         found
     }
 }
-pub(crate) unsafe fn sift_curl_multi_cancel(c: &CSiftCurl, target: u64) {
+pub(crate) fn sift_curl_multi_cancel(c: &CSiftCurl, target: u64) {
     unsafe {
         pg_global::result(|| sift_rs_curl_multi_cancel(c, target));
     }
 }
-pub(crate) unsafe fn curl_perform_batch(
+pub(crate) fn curl_perform_batch(
     c: &CSiftCurl,
     requests: &mut [CSiftCurlReq],
     tier_err: &mut SiftTierErrC,
@@ -174,7 +170,7 @@ pub(crate) unsafe fn curl_perform_batch(
         Ok(rc)
     }
 }
-pub(crate) unsafe fn curl_perform(
+pub(crate) fn curl_perform(
     c: &CSiftCurl,
     r: &mut CSiftCurlReq,
     tier_err: &mut SiftTierErrC,

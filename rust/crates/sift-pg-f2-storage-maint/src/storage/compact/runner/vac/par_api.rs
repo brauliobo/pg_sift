@@ -101,7 +101,7 @@ pub unsafe extern "C" fn sift_maint_par_worker_run(
         }
     }
 }
-pub(crate) unsafe fn sift_maint_par_drain(
+pub(crate) fn sift_maint_par_drain(
     relation: &HostRel,
     queue_p: Option<PgRef<'_, CMaintQueue>>,
     window_p: Option<PgRef<'_, CSiftMaintWindow>>,
@@ -198,7 +198,7 @@ pub(crate) unsafe fn sift_maint_par_drain(
         });
     }
 }
-pub unsafe fn sift_maint_window(rel: &HostRel, window: &mut CSiftMaintWindow) -> bool {
+pub fn sift_maint_window(rel: &HostRel, window: &mut CSiftMaintWindow) -> bool {
     unsafe {
         run_pg_call_out(rel, false, || {
             let (mut max_maint, mut max_par, mut blocked, mut is_index, mut relid) = (0, 0, false, false, 0u32);
@@ -267,26 +267,20 @@ pub unsafe fn sift_maint_window(rel: &HostRel, window: &mut CSiftMaintWindow) ->
         })
     }
 }
-pub unsafe fn sift_maint_index_window(
-    rel: &HostRel,
-    window: &mut CSiftMaintWindow,
-    entries: &[CSiftPartitionEntry],
-) -> bool {
-    unsafe {
-        sift_f2v_visit(1);
-        let lim = entries.len().min(SIFT_MAINT_WINDOW);
-        let mut cd = [false; SIFT_MAINT_WINDOW];
-        for (slot, e) in cd.iter_mut().zip(entries) {
-            *slot = (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
-        }
-        let (try_par, width) = sift_f2_compact::vac::sweep::plan_index_window(&cd[..lim], lim);
-        window.n = width as i32;
-        if !try_par {
-            return false;
-        }
-        window.entries[..width].copy_from_slice(&entries[..width]);
-        window.written[..width].fill(sift_pg_base::zero::FromZeros::new_zeroed());
-        sift_maint_window(rel, window)
+pub fn sift_maint_index_window(rel: &HostRel, window: &mut CSiftMaintWindow, entries: &[CSiftPartitionEntry]) -> bool {
+    sift_f2v_visit(1);
+    let lim = entries.len().min(SIFT_MAINT_WINDOW);
+    let mut cd = [false; SIFT_MAINT_WINDOW];
+    for (slot, e) in cd.iter_mut().zip(entries) {
+        *slot = (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
     }
+    let (try_par, width) = sift_f2_compact::vac::sweep::plan_index_window(&cd[..lim], lim);
+    window.n = width as i32;
+    if !try_par {
+        return false;
+    }
+    window.entries[..width].copy_from_slice(&entries[..width]);
+    window.written[..width].fill(sift_pg_base::zero::FromZeros::new_zeroed());
+    sift_maint_window(rel, window)
 }
 pub use crate::f2::storage::compact::runner::adopt_api::sift_mem_allocset_create;
