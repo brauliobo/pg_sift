@@ -74,9 +74,8 @@ fn probe_tid_order(s: Segment<'_>, cx: McxtRef<'_>) -> Result<bool, SiftError> {
             }
             sift_cbatch_reset(b, 0);
             decode_unit(s, u, &mut *b, Some(&want), None)?;
-            let nr = (*b).nrows;
-            for r in 0..nr {
-                let blk = ((*(*b).keys.add(r as usize)) >> 16) as u32;
+            for &k in crate::guard::opt_slice((*b).keys, (*b).nrows as usize) {
+                let blk = (k >> 16) as u32;
                 let sb = blk / (SIFT_SB_PAGES as u32);
                 if sb < last {
                     ordered = false;

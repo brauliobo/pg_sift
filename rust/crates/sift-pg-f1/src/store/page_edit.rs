@@ -14,7 +14,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_page::page::{SiftPageOpaque, page_layout_ok, page_used};
 use sift_pg_base::backend_cell::PgBackendRaw;
 use sift_pg_base::cstr::cstr_lossy;
-use sift_pg_base::guard::{copy_opt, cstr_or_empty, opt_slice_mut};
+use sift_pg_base::guard::{copy_opt, cstr_or_empty, opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_col::host::types::CCacheKind;
 use sift_pg_sys::pg as pg_sys;
@@ -112,8 +112,8 @@ static DM_CACHE_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
 });
 
 #[inline]
-unsafe fn page_opaque(page: *const u8) -> SiftPageOpaque {
-    unsafe { ptr::read_unaligned(page.add(SIFT_PAGE_OPAQUE_OFFSET).cast::<SiftPageOpaque>()) }
+fn page_opaque(page: &[u8; BLCKSZ]) -> SiftPageOpaque {
+    unsafe { ptr::read_unaligned(page[SIFT_PAGE_OPAQUE_OFFSET..].as_ptr().cast::<SiftPageOpaque>()) }
 }
 
 #[unsafe(no_mangle)]
@@ -136,7 +136,7 @@ pub unsafe extern "C-unwind" fn sift_f1_page_edit_begin_raw(
         ed.lower = (*page.cast::<pg_sys::PageHeaderData>()).pd_lower;
         ed.extra_off = 0;
         ed.extra_len = 0;
-        ed.special = page_opaque(page);
+        ed.special = page_opaque(&*page.cast::<[u8; BLCKSZ]>());
         copy_opt(page, before.cast::<u8>(), headlen);
         pg_sys::CritSectionCount += 1;
     }
@@ -162,7 +162,9 @@ pub unsafe extern "C-unwind" fn sift_page_edit_extra(e: *mut SiftPageEdit, off: 
         }
         ed.extra_off = off;
         ed.extra_len = len;
-        copy_opt(ed.page.add(off), ed.extra.as_mut_ptr(), len);
+        if let (Some(dst), Some(src)) = (ed.extra.get_mut(..len), opt_slice(ed.page, BLCKSZ).get(off..off + len)) {
+            dst.copy_from_slice(src);
+        }
     }
 }
 
@@ -177,7 +179,7 @@ pub unsafe extern "C-unwind" fn sift_page_edit_end(index: *mut HostRel, e: *mut 
             let page_arr = &*eds[i].page.cast::<[u8; BLCKSZ]>();
             let why = if !page_layout_ok(page_arr) {
                 Some("the page is not laid out as a page of the index")
-            } else if page_opaque(eds[i].page) != eds[i].special {
+            } else if page_opaque(page_arr) != eds[i].special {
                 Some("a byte of the special space changed")
             } else {
                 None
@@ -215,13 +217,12 @@ pub unsafe extern "C-unwind" fn sift_page_edit_end(index: *mut HostRel, e: *mut 
             pg_sys::XLogBeginInsert();
             for i in 0..n {
                 pg_sys::XLogRegisterBuffer(i as u8, eds[i].buf, pg_sys::REGBUF_STANDARD as u8);
-                for k in 0..nf[i] {
-                    pg_sys::XLogRegisterBufData(i as u8, frag[i][k].as_ptr().cast(), size_of::<[u16; 2]>() as u32);
-                    pg_sys::XLogRegisterBufData(
-                        i as u8,
-                        eds[i].page.add(usize::from(frag[i][k][0])).cast(),
-                        u32::from(frag[i][k][1]),
-                    );
+                let page_arr = &*eds[i].page.cast::<[u8; BLCKSZ]>();
+                for &pair in frag[i].iter().take(nf[i]) {
+                    pg_sys::XLogRegisterBufData(i as u8, pair.as_ptr().cast(), size_of::<[u16; 2]>() as u32);
+                    if let Some(sub) = page_arr.get(usize::from(pair[0])..) {
+                        pg_sys::XLogRegisterBufData(i as u8, sub.as_ptr().cast(), u32::from(pair[1]));
+                    }
                 }
             }
             let lsn = pg_sys::XLogInsert(pg_sys::RM_GENERIC_ID as u8, 0);
@@ -242,10 +243,10 @@ pub(crate) fn inspect_relation_rs(a: &mut InspectRelation) {
         let rel = a.p0.cast::<pg_sys::RelationData>();
         if !a.p1.is_null() && a.u0 > 0 {
             let src = cstr_or_empty((*(*rel).rd_rel).relname.data.as_ptr()).as_bytes();
-            let cap = (a.u0 as usize).saturating_sub(1);
-            let n = src.len().min(cap);
-            copy_opt(src.as_ptr().cast::<c_char>(), a.p1, n);
-            *a.p1.add(n) = 0;
+            let n = src.len().min((a.u0 as usize).saturating_sub(1));
+            let dst = opt_slice_mut(a.p1.cast::<u8>(), a.u0 as usize);
+            dst[..n].copy_from_slice(&src[..n]);
+            dst[n] = 0;
         }
         a.n0 = (*rel).rd_id;
         a.n1 = (*rel).rd_locator.relNumber;
@@ -333,8 +334,8 @@ pub(crate) fn inspect_runtime_rs(a: &mut InspectRuntime) {
                 } else if elevel == pg_sys::DEBUG2 as c_int && !pg_sys::ActivePortal.is_null() {
                     let stmts = (*pg_sys::ActivePortal).stmts;
                     if !stmts.is_null() {
-                        for i in 0..(*stmts).length as usize {
-                            let ps = (*(*stmts).elements.add(i)).ptr_value.cast::<pg_sys::PlannedStmt>();
+                        for cell in opt_slice((*stmts).elements, (*stmts).length.max(0) as usize) {
+                            let ps = cell.ptr_value.cast::<pg_sys::PlannedStmt>();
                             if !ps.is_null()
                                 && (*ps).type_ == pg_sys::NodeTag::T_PlannedStmt
                                 && !(*ps).utilityStmt.is_null()
@@ -342,8 +343,8 @@ pub(crate) fn inspect_runtime_rs(a: &mut InspectRuntime) {
                             {
                                 let opts = (*(*ps).utilityStmt.cast::<pg_sys::VacuumStmt>()).options;
                                 if !opts.is_null() {
-                                    for j in 0..(*opts).length as usize {
-                                        let opt = (*(*opts).elements.add(j)).ptr_value.cast::<pg_sys::DefElem>();
+                                    for ocell in opt_slice((*opts).elements, (*opts).length.max(0) as usize) {
+                                        let opt = ocell.ptr_value.cast::<pg_sys::DefElem>();
                                         if cstr_or_empty((*opt).defname) == "verbose" && pg_sys::defGetBoolean(opt) {
                                             elevel = pg_sys::INFO as c_int;
                                         }
@@ -421,7 +422,7 @@ pub(crate) fn inspect_runtime_rs(a: &mut InspectRuntime) {
             }
             16 => {
                 let seg = &*a.p0.cast::<crate::seg::SiftColSegmentC>();
-                a.n1 = (*seg.sbdir.add(a.n2 as usize)).nrows;
+                a.n1 = opt_slice(seg.sbdir, seg.nsb as usize)[a.n2 as usize].nrows;
             }
             17 => {
                 let sc = &*a.p0.cast::<crate::table::col::api::SiftColSchema>();
@@ -468,14 +469,15 @@ static F1_PREV_RELINFO_HOOK: PgBackendRaw<pg_sys::get_relation_info_hook_type> =
 
 unsafe fn f1_tbl_vector_price(root: *mut pg_sys::PlannerInfo, rel: *const pg_sys::RelOptInfo) -> (f64, f64) {
     unsafe {
-        let relid = (*(*(*root).simple_rte_array.add((*rel).relid as usize))).relid;
+        let rti = (*rel).relid as usize;
+        let relid = (*opt_slice((*root).simple_rte_array, rti + 1)[rti]).relid;
         let mut used: *mut pg_sys::Bitmapset = ptr::null_mut();
         let (mut bu, mut fu) = (0.0f64, 0.0f64);
         pg_sys::pull_varattnos((*(*rel).reltarget).exprs.cast(), (*rel).relid, &raw mut used);
         let br = (*rel).baserestrictinfo;
         if !br.is_null() {
-            for i in 0..(*br).length as usize {
-                let ri = (*(*br).elements.add(i)).ptr_value.cast::<pg_sys::RestrictInfo>();
+            for cell in opt_slice((*br).elements, (*br).length.max(0) as usize) {
+                let ri = cell.ptr_value.cast::<pg_sys::RestrictInfo>();
                 pg_sys::pull_varattnos((*ri).clause.cast(), (*rel).relid, &raw mut used);
             }
         }
@@ -614,8 +616,8 @@ unsafe extern "C-unwind" fn f1_tbl_price_reads_hook(
         let mut halves: *mut pg_sys::List = ptr::null_mut();
         let ixlist = (*rel).indexlist;
         if !ixlist.is_null() {
-            for i in 0..(*ixlist).length as usize {
-                let index = (*(*ixlist).elements.add(i)).ptr_value.cast::<pg_sys::IndexOptInfo>();
+            for cell in opt_slice((*ixlist).elements, (*ixlist).length.max(0) as usize) {
+                let index = cell.ptr_value.cast::<pg_sys::IndexOptInfo>();
                 if (*index).amhasgettuple && (*index).amhasgetbitmap {
                     let half = pg_sys::palloc0(size_of::<pg_sys::IndexOptInfo>()).cast::<pg_sys::IndexOptInfo>();
                     copy_opt(index, half, 1);

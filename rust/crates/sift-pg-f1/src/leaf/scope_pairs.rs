@@ -202,7 +202,7 @@ pub(crate) fn scope_columns(index: &HostRel, name: Option<&CStr>) -> Result<(c_i
         let scope_cols = core::ptr::with_exposed_provenance::<[bool; SIFT_COL_MAX_COLS]>(rc.0 as usize);
         let mut k = 0;
         if let Some(scope) = scope {
-            let row = &*scope_cols.add(scope);
+            let row = &crate::guard::opt_slice(scope_cols, scope + 1)[scope];
             for a in 1..=natts {
                 for (i, d) in schema.cols().iter().enumerate() {
                     if i32::from(d.attno) == a && (d.flags & SIFT_COLD_DERIVED) == 0 && row[i] {

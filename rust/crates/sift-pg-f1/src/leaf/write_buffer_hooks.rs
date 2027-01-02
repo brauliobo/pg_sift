@@ -256,7 +256,8 @@ pub(crate) fn ref_fetch_try(
                 let _ = sift_rs_wbuf_encode_row(refpay, schema, &row)?;
                 x.len = (refpay.len as usize) - x.off;
                 x.live = true;
-                let vals = sift_pg_base::guard::opt_slice(refpay.data.add(x.off).cast::<u8>(), x.len);
+                let vals = &sift_pg_base::guard::opt_slice(refpay.data.cast::<u8>(), refpay.len as usize)
+                    [x.off..x.off + x.len];
                 wbuf_arena_put_impl(index, seg_gen, &x.tid, x.xmin, Some(vals), usize::MAX)?;
                 pg::fetch_reset(&mut *env)?;
             }

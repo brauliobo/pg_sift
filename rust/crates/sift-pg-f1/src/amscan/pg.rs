@@ -78,11 +78,11 @@ pub(super) fn form_index_tuple<'a>(
     vals: &[usize],
     nulls: &[bool],
 ) -> Result<(&'a mut [u8], usize), SiftError> {
-    let natts = unsafe { sift_pg_base::sys::pg_tupdesc_natts(ptr::from_ref(desc).cast()) }.max(0) as usize;
-    if vals.len() < natts || nulls.len() < natts {
-        return Err(SiftError::invariant("index tuple values/nulls shorter than tuple descriptor"));
-    }
     unsafe {
+        let natts = sift_pg_base::sys::pg_tupdesc_natts(ptr::from_ref(desc).cast()).max(0) as usize;
+        if vals.len() < natts || nulls.len() < natts {
+            return Err(SiftError::invariant("index tuple values/nulls shorter than tuple descriptor"));
+        }
         let r = pg::index_form_tuple(desc.as_ptr().cast(), vals.as_ptr().cast(), nulls.as_ptr())?;
         Ok((opt_slice_mut(r.0.cast(), r.2 as usize), r.1 as usize))
     }

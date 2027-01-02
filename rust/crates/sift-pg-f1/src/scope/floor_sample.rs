@@ -89,15 +89,14 @@ pub extern "C" fn sift_rs_scope_floor_put_cb(meta: &mut sift_abi::handles::SiftM
 }
 pub(crate) fn sift_rs_scope_floor_lower(index: &HostRel, mine: &SiftScopeStampsC) -> Result<(), SiftError> {
     let dir = crate::store::ops::Directory::read(index)?;
-    let meta = dir.header().meta.as_ptr().cast();
     let entities = has_entities(dir.columns());
-    let mut change = false;
-    for s in 0..mine.n as usize {
-        change |= unsafe { lowered(&*meta, entities, mine, s) }.1;
-    }
-    drop(dir);
-    if change {
-        unsafe { crate::leaf::pg::lower_directory(index, core::ptr::from_ref(mine).cast())? };
+    unsafe {
+        let meta = &*dir.header().meta.as_ptr().cast();
+        let change = (0..mine.n as usize).fold(false, |acc, s| acc | lowered(meta, entities, mine, s).1);
+        drop(dir);
+        if change {
+            crate::leaf::pg::lower_directory(index, core::ptr::from_ref(mine).cast())?;
+        }
     }
     Ok(())
 }

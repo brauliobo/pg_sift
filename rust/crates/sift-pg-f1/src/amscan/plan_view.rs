@@ -113,12 +113,12 @@ impl Attnos {
     /// The attributes of `relid` that a relation gives out and filters by.
     pub(super) fn read_by(rel: &PlanRel<'_>, relid: u32) -> Result<Self, SiftError> {
         let mut used = Self::default();
-        // SAFETY: a list is a node.
-        used.pull(unsafe { PgRef::<Node>::from_raw(rel.targets.as_ptr().cast()) }, relid)?;
-        for ri in rel.restrictions.iter().flatten() {
-            // SAFETY: the restrictions of a relation are `RestrictInfo` nodes.
-            let (clause, ..) = unsafe { pg::pseudoconstant(&*ri.as_ptr().cast()) };
-            used.pull(clause, relid)?;
+        unsafe {
+            used.pull(PgRef::<Node>::from_raw(rel.targets.as_ptr().cast()), relid)?;
+            for ri in rel.restrictions.iter().flatten() {
+                let (clause, ..) = pg::pseudoconstant(&*ri.as_ptr().cast());
+                used.pull(clause, relid)?;
+            }
         }
         Ok(used)
     }

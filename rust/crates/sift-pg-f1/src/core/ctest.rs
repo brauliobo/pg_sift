@@ -172,10 +172,10 @@ fn cstrset_make(vals: &[SiftColValueC]) -> Option<&SiftCStrSetC> {
         if v.is_null() {
             return None;
         }
-        for (i, val) in vals.iter().enumerate() {
-            v.add(i).write(ptr::from_ref(val));
-        }
         let vp = crate::guard::opt_slice_mut(v, n_u);
+        for (dst, val) in vp.iter_mut().zip(vals) {
+            *dst = ptr::from_ref(val);
+        }
         if n_u > SIFT_CSTRSET_MIN {
             sift_host::sort::sort_unstable_by(&mut vp[..], &mut |&a, &b| {
                 let (xa, xb) = (&*a, &*b);

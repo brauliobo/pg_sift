@@ -123,7 +123,7 @@ pub(crate) unsafe fn check_for_interrupts_status(
                         if is_dead
                             || !pg_sys::heap_hot_search_buffer(&mut tid, heap, buf, &mut dirty, &mut tup, &mut ad, true)
                         {
-                            *offs.add(nout) = off;
+                            sift_pg_base::guard::opt_slice_mut(offs, nout + 1)[nout] = off;
                             nout += 1;
                         }
                         off += 1;
@@ -155,9 +155,9 @@ pub(crate) unsafe fn maint_relation_get_index_list(
             let len = pg_sys::list_length(list).max(0) as usize;
             let cap = num.max(0) as usize;
             let count = len.min(cap);
-            for i in 0..count {
-                let oid = (*(*list).elements.add(i)).oid_value;
-                *tbls.add(i) = oid;
+            let elems = sift_pg_base::guard::opt_slice(if count > 0 { (*list).elements } else { ptr::null() }, count);
+            for (d, e) in sift_pg_base::guard::opt_slice_mut(tbls, count).iter_mut().zip(elems) {
+                *d = e.oid_value;
             }
             count as u64
         })?;
@@ -315,7 +315,8 @@ pub(crate) fn maintenance_settings(
             let drp = if opts.is_null() {
                 0
             } else {
-                ptr::read_unaligned(opts.add(SIFT_COL_OPTIONS_DEAD_REWRITE_PCT_OFF).cast::<i32>())
+                let b = sift_pg_base::guard::opt_slice(opts, SIFT_COL_OPTIONS_DEAD_REWRITE_PCT_OFF + 4);
+                sift_abi::bytes::u32_at(b, SIFT_COL_OPTIONS_DEAD_REWRITE_PCT_OFF) as i32
             };
             let is_col = sift_col_is_index(idx);
             let kcut = if is_col {
@@ -337,11 +338,11 @@ pub(crate) fn maintenance_settings(
 
 pub(crate) fn maint_requested_at(snap: &HostSnap) -> (u64, u64, u64, i64, i64) {
     unsafe {
-        let base = ptr::from_ref(snap).cast::<u8>();
-        let high_water = ptr::read_unaligned(base.add(F1_META_HIGH_WATER_OFF).cast::<u32>());
-        let shrink_blocked = ptr::read_unaligned(base.add(SIFT_META_SHRINK_BLOCKED_OFF).cast::<u16>());
-        let last_shrink = ptr::read_unaligned(base.add(SIFT_META_LAST_SHRINK_OFF).cast::<i64>());
-        let maint_requested_at = ptr::read_unaligned(base.add(SIFT_META_MAINT_REQ_AT_OFF).cast::<i64>());
+        let base = sift_pg_base::guard::opt_slice(ptr::from_ref(snap).cast::<u8>(), SIFT_META_MAINT_REQ_AT_OFF + 8);
+        let high_water = sift_abi::bytes::u32_at(base, F1_META_HIGH_WATER_OFF);
+        let shrink_blocked = sift_abi::bytes::u16_at(base, SIFT_META_SHRINK_BLOCKED_OFF);
+        let last_shrink = sift_abi::bytes::u64_at(base, SIFT_META_LAST_SHRINK_OFF) as i64;
+        let maint_requested_at = sift_abi::bytes::u64_at(base, SIFT_META_MAINT_REQ_AT_OFF) as i64;
         (0, u64::from(high_water), u64::from(shrink_blocked), last_shrink, maint_requested_at)
     }
 }

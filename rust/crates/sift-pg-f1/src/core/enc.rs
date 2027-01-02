@@ -512,7 +512,7 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
                 };
                 pad_vec(&mut buf, 8);
                 let off = buf.len() as u32;
-                let col_pol = if !pol.is_null() { Some(policy_from_c(pol.add(col).as_ref())) } else { None };
+                let col_pol = (!pol.is_null()).then(|| policy_from_c(Some(&opt_slice(pol, ncols)[col])));
                 let zone = if inline_str {
                     let bd = &*bdicts[col];
                     let mut scan = CcScan::default();

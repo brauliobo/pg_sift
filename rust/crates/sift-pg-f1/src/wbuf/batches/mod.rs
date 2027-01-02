@@ -356,7 +356,7 @@ fn set_fill(s: &mut BatchSet<'_>, r: &mut SiftCWbufReaderC, f: &Fresh<'_>) -> Re
             let (pos, found) = set_find(s, sb);
             if found {
                 let b = s.batches[pos].as_ref();
-                if b.nrows > 0 && h.key <= *b.keys.add((b.nrows - 1) as usize) {
+                if b.nrows > 0 && h.key <= crate::guard::opt_slice(b.keys, b.nrows as usize)[(b.nrows - 1) as usize] {
                     return Ok(false);
                 }
             } else {
@@ -433,13 +433,13 @@ fn batches_read(
     want_stamp: bool,
     want_scan_stamp: bool,
 ) -> Result<BatchesReadOut, SiftError> {
-    let destination = unsafe { McxtRef::from_raw(mcxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr)) };
-    let tmp_raw = crate::common::allocset_create(None, c"sift col write buffer batches")?.into_raw();
-    let (_tmp, _old_mcxt, mut r) = unsafe {
+    let (destination, _tmp, _old_mcxt, mut r) = unsafe {
+        let destination = McxtRef::from_raw(mcxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr));
+        let tmp_raw = crate::common::allocset_create(None, c"sift col write buffer batches")?.into_raw();
         let tmp = PgMemCtx::from_owned(tmp_raw);
         let old = PgMcxtGuard::switch(tmp_raw);
         let r = wbuf_open_impl(index, entry, schema, tmp_raw.as_ref())?;
-        (tmp, old, r)
+        (destination, tmp, old, r)
     };
     if keys.is_some() {
         wbuf_reader_keys(&mut r, keys);

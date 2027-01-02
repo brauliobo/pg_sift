@@ -509,19 +509,17 @@ pub(crate) fn ordered_next_impl(scan: &HostIndexScan, so: &mut AmScan, dir: c_in
 }
 pub(crate) fn ordered_end_impl(so: &mut AmScan) -> Result<(), SiftError> {
     let Some(held) = so.ord.take() else { return Ok(()) };
-    // SAFETY: `open` made the box in `so.cxt`, and `so.ord` no longer holds it.
-    let Some(mut o) = (unsafe { PgBox::from_raw(held.as_ptr()) }) else { return Ok(()) };
-    if let Some(sort) = o.sort.take() {
-        sort.end()?;
+    unsafe {
+        let Some(mut o) = PgBox::from_raw(held.as_ptr()) else { return Ok(()) };
+        if let Some(sort) = o.sort.take() {
+            sort.end()?;
+        }
+        (o.merge, o.groups, o.marks) = (None, None, None);
+        so.dirty_rows += o.src.close()?.unwrap_or_default();
+        let cx = o.cx;
+        drop(o);
+        sift_r3_mcxt_delete(cx.as_ptr());
     }
-    o.merge = None;
-    o.groups = None;
-    o.marks = None;
-    so.dirty_rows += o.src.close()?.unwrap_or_default();
-    let cx = o.cx;
-    drop(o);
-    // SAFETY: the scan and all its buffers have been dropped.
-    unsafe { sift_r3_mcxt_delete(cx.as_ptr()) };
     Ok(())
 }
 pub fn sift_col_ordered_type(oid: u32) -> bool {

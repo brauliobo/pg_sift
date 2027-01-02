@@ -41,7 +41,7 @@ fn ordered_pair_mode(indexoid: u32, tuples: f64) -> Result<bool, SiftError> {
         let scan = crate::amscan::pg::col_rel_scan_info(&irel)?;
         let (f1, f2) = (scan.first_leaf(1), scan.first_leaf(2));
         let ok = if !ls.is_null() && f1 >= 0 && f2 >= 0 {
-            let s2 = &*ls.add(f2 as usize);
+            let s2 = &crate::guard::opt_slice(ls, f2 as usize + 1)[f2 as usize];
             s2.gord_gcol == f1 && s2.gord_grp_rows >= tuples.max(1.0) * 0.95 && s2.gord_compact_blocks <= 0.0
         } else {
             false
@@ -269,7 +269,7 @@ fn probe_loops(root: &HostPlannerInfo, outer: PgSet<'_>) -> f64 {
     unsafe {
         let rels = sift_pg_base::sys::pg_planner_rels(ptr::from_ref(root).cast()).cast::<*mut Node>();
         for x in outer.iter() {
-            if let Some(rel) = PgRef::from_raw(*rels.add(x as usize)) {
+            if let Some(rel) = PgRef::from_raw(crate::guard::opt_slice(rels, x as usize + 1)[x as usize]) {
                 let rel = plan_rel(rel);
                 if rel.kind == RELOPT_BASEREL as i32 {
                     loops = if loops == 0.0 { rel.rows } else { loops.min(rel.rows) };

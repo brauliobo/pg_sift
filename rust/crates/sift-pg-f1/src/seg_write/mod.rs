@@ -317,7 +317,10 @@ fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftErr
         segw_add_vers(w, b)?;
         segw_sw_pad8(&mut *w.sw.as_ptr())?;
         let off = sift_colw_bytes(w);
-        sift_r3_sw_write(&mut *w.sw.as_ptr(), crate::guard::opt_slice(w.buf.data.byte_add(start).cast(), unit_len))?;
+        sift_r3_sw_write(
+            &mut *w.sw.as_ptr(),
+            &crate::guard::opt_slice(w.buf.data.cast::<u8>(), w.buf.len as usize)[start..start + unit_len],
+        )?;
         w.sbdir[w.nsb as usize] =
             SiftColSBRefC { id: b.sb, nrows: b.nrows, off, rank_base: w.rows, len: unit_len as u32, pad: 0 };
         if w.nsb == 0 {

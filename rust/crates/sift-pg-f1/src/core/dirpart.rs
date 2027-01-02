@@ -78,7 +78,7 @@ fn part_add(e: &mut SiftDirPartsC, generation: u64, lineage: u64, lo: Option<&[u
         if let Some(b) = lo {
             entry.lo = *b;
         }
-        e.of.add(idx).write(entry);
+        crate::guard::opt_slice_mut(e.of, idx + 1)[idx] = entry;
         e.n += 1;
     }
 }

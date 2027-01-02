@@ -134,47 +134,35 @@ fn param_zones_kept(lo_sl: &[i64], hi_sl: &[i64]) -> f64 {
     if lo > hi { 1.0 } else { (width / (hi as f64 - lo as f64 + 1.0) / (n as f64)).min(1.0) }
 }
 fn compute_zones_kept(z: Option<&SiftColZonesC>, quals: &[CostQual<'_>]) -> f64 {
-    let Some(z) = z else { return 1.0 };
+    let Some(z) = z.filter(|z| z.n > 0) else { return 1.0 };
     let zn = z.n as usize;
-    if zn == 0 {
-        return 1.0;
-    }
-    let (los, his) = unsafe {
-        (
+    unsafe {
+        let (los, his) = (
             sift_pg_base::guard::opt_slice(z.lo, z.ncols.max(0) as usize),
             sift_pg_base::guard::opt_slice(z.hi, z.ncols.max(0) as usize),
-        )
-    };
-    let mut alive = vec![true; zn];
-    let (mut tested, mut mean) = (false, 1.0f64);
-    for q in quals {
-        if q.leaf < 0 || q.leaf >= z.ncols {
-            continue;
-        }
-        let leaf = q.leaf as usize;
-        if los[leaf].is_null() {
-            continue;
-        }
-        let (lo_sl, hi_sl) =
-            unsafe { (sift_pg_base::guard::opt_slice(los[leaf], zn), sift_pg_base::guard::opt_slice(his[leaf], zn)) };
-        if !q.has_range {
-            if q.is_param_eq {
-                mean *= param_zones_kept(lo_sl, hi_sl);
+        );
+        let (mut alive, mut tested, mut mean) = (vec![true; zn], false, 1.0f64);
+        for q in quals.iter().filter(|q| q.leaf >= 0 && q.leaf < z.ncols) {
+            let leaf = q.leaf as usize;
+            if los[leaf].is_null() {
+                continue;
             }
-            continue;
-        }
-        tested = true;
-        for ((al, &zlo), &zhi) in alive.iter_mut().zip(lo_sl).zip(hi_sl) {
-            if *al {
-                *al = sift_f1_col::scan_cost::range_meets_i64(q.lo, q.hi, q.set, zlo, zhi);
+            let (lo_sl, hi_sl) =
+                (sift_pg_base::guard::opt_slice(los[leaf], zn), sift_pg_base::guard::opt_slice(his[leaf], zn));
+            if !q.has_range {
+                if q.is_param_eq {
+                    mean *= param_zones_kept(lo_sl, hi_sl);
+                }
+                continue;
+            }
+            tested = true;
+            for ((al, &zlo), &zhi) in alive.iter_mut().zip(lo_sl).zip(hi_sl) {
+                if *al {
+                    *al = sift_f1_col::scan_cost::range_meets_i64(q.lo, q.hi, q.set, zlo, zhi);
+                }
             }
         }
-    }
-    if !tested {
-        mean
-    } else {
-        let left = alive.iter().filter(|&&a| a).count();
-        (left as f64) / (zn as f64) * mean
+        if !tested { mean } else { (alive.iter().filter(|&&a| a).count() as f64) / (zn as f64) * mean }
     }
 }
 fn compute_sets_kept(ls: &[SiftColLeafStatsC], quals: &[CostQual<'_>]) -> f64 {
