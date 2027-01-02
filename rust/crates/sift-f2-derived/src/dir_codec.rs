@@ -141,13 +141,13 @@ pub fn dirty_range_bisect_mid(bits: Option<&[u64]>, first: u32, end: u32, dirty_
 }
 
 /// Computes multi-level tree counts and offsets (`sift_derived_tree_shape_levels`).
-pub fn compute_tree_shape_levels(
+pub fn try_compute_tree_shape_levels(
     fan: i32,
     max_levels: usize,
     leaves: i32,
-) -> Result<(Vec<i32>, Vec<i32>, i32, i32), SiftError> {
+) -> Option<(Vec<i32>, Vec<i32>, i32, i32)> {
     if fan <= 0 || leaves <= 0 || max_levels == 0 {
-        return Err(SiftError::invalid(format!("invalid tree shape parameters: fan={fan} leaves={leaves}")));
+        return None;
     }
     let mut count = vec![0i32; max_levels];
     let mut offset = vec![0i32; max_levels];
@@ -156,19 +156,29 @@ pub fn compute_tree_shape_levels(
     count[0] = leaves;
     for k in 0..max_levels {
         offset[k] = npages;
-        npages = npages
-            .checked_add(count[k])
-            .ok_or_else(|| SiftError::corrupt_index("derived directory page count overflow"))?;
+        npages = npages.checked_add(count[k])?;
         if count[k] == 1 {
             break;
         }
         if k + 1 >= max_levels {
-            return Err(SiftError::corrupt_index("derived directory levels exceed limit"));
+            return None;
         }
         count[k + 1] = (count[k] + fan - 1) / fan;
         levels += 1;
     }
-    Ok((count, offset, levels, npages))
+    Some((count, offset, levels, npages))
+}
+
+pub fn compute_tree_shape_levels(
+    fan: i32,
+    max_levels: usize,
+    leaves: i32,
+) -> Result<(Vec<i32>, Vec<i32>, i32, i32), SiftError> {
+    if fan <= 0 || leaves <= 0 || max_levels == 0 {
+        return Err(SiftError::invalid(format!("invalid tree shape parameters: fan={fan} leaves={leaves}")));
+    }
+    try_compute_tree_shape_levels(fan, max_levels, leaves)
+        .ok_or_else(|| SiftError::corrupt_index("derived directory levels or page count overflow"))
 }
 
 /// Parsed fields extracted from a V3 or V4 derived directory root page.

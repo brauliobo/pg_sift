@@ -65,7 +65,7 @@ fn pushes_semi_keys(
     let typid = crate::plan::join::pg::pg_expr_type_mod_coll(planner_node(&probe))?.0;
     let class = join_host::ext::aggregate_class(u64::from(typid), 0)?[0] as u32;
     let parse = join_host::structs::planner(planner_node(&root))?[0];
-    let Some(dim_r) = dim_rel(d).ok() else {
+    let Some(dim_r) = crate::plan::join::pg::dim_rel_opt(d) else {
         return Ok(false);
     };
     Ok(join_int_key(class, typid)

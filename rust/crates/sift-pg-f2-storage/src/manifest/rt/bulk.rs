@@ -371,7 +371,7 @@ pub unsafe extern "C" fn sift_bulk_run_abort(run: *mut CSiftBulkRun) {
     unsafe {
         let r = &mut *run;
         if r.written {
-            let _ = pg_try_call(|| smgr_bulk_finish(r.state));
+            crate::storage::common::or_raise(pg_try_call(|| smgr_bulk_finish(r.state)));
         }
         sift_r3_pfree(r.fresh);
         sift_r3_pfree(run);

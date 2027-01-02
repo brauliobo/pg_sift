@@ -12,7 +12,7 @@ use core::ffi::c_int;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE};
 use sift_abi::format::SIFT_ZONE_NONE;
-use sift_f2_agg::scan::map_match::{MapRows, MapSlice, NO_ELEM, dict_code};
+use sift_f2_agg::scan::map_match::{MapRows, MapSlice, NO_ELEM, dict_code as map_dict_code};
 use sift_f2_agg::scan::source_batch::{
     BoundTest, IntZone, SortCell, bound_tests, cmp_sort_cells, fill_valid, mark_numeric_nans, set_bit, zone_excludes,
 };
@@ -167,7 +167,7 @@ crate::scan::pg_safe_fns! {
     {
         let off = view(d.off, d.n as usize + 1);
         let bytes = view(d.bytes.cast::<u8>(), off[d.n as usize] as usize);
-        dict_code(off, bytes, name).unwrap_or(NO_ELEM)
+        map_dict_code(off, bytes, name).unwrap_or(NO_ELEM)
     }
     };
 }

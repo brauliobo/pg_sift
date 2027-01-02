@@ -141,7 +141,12 @@ impl Sbbf {
         if nblocks == 0 {
             return Err(invalid_param("SBBF requires at least 1 block"));
         }
-        Ok(Self { blocks: vec![[0u32; SBBF_WORDS_PER_BLOCK]; nblocks as usize] })
+        Ok(Self::with_blocks(nblocks))
+    }
+
+    /// Allocates a zeroed filter with `nblocks.max(1)` blocks (infallible).
+    pub fn with_blocks(nblocks: u32) -> Self {
+        Self { blocks: vec![[0u32; SBBF_WORDS_PER_BLOCK]; nblocks.max(1) as usize] }
     }
 
     /// Allocates a zeroed filter sized for `n_keys` distinct keys at `bits_per_key`.

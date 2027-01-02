@@ -172,13 +172,15 @@ pub(crate) fn sift_ndv_add_bytes(s: Option<&mut SiftNdvSketch>, bytes: &[u8]) {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_stats_begin(ncols: u16) -> *mut SiftColStatsBuilder {
     unsafe {
-        let b =
-            alloc_typed::<SiftColStatsBuilder>(1, true).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
+        let b = crate::storage::common::or_raise(alloc_typed::<SiftColStatsBuilder>(1, true));
         let count = usize::from(ncols).max(1);
-        let col = alloc_typed::<ColAcc>(count, true).unwrap_or_else(|e| {
-            host_pfree(b);
-            crate::storage::common::raise_sift_err(e)
-        });
+        let col = match alloc_typed::<ColAcc>(count, true) {
+            Ok(col) => col,
+            Err(e) => {
+                host_pfree(b);
+                crate::storage::common::raise_sift_err(e)
+            }
+        };
         (*b).ncols = ncols;
         (*b).col = col;
         b
@@ -248,7 +250,7 @@ pub fn sift_col_stats_finish(b: sift_pg_base::pg::PgBox<'_, SiftColStatsBuilder>
             flags: if has_nulls { SIFT_COLSTATS_HAS_NULLS } else { 0 },
         };
         let size = sift_col_stats_size(ncols, has_nulls);
-        let mut bytes = HostBytes::zeroed(size as usize).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
+        let mut bytes = crate::storage::common::or_raise(HostBytes::zeroed(size as usize));
         encode_col_stats_hdr(&mut bytes, &hdr);
         for (c, a) in cols.iter().enumerate() {
             let nonnull = a.rows - a.nulls;
@@ -339,7 +341,7 @@ pub(crate) fn sift_col_stats_merge_with_mstats(blobs: &[&[u8]], mblobs: &[&[u8]]
         }
     }
     let size = sift_col_stats_size(ncols, true);
-    let mut bytes = HostBytes::zeroed(size as usize).ok()?;
+    let mut bytes = crate::storage::common::or_raise(HostBytes::zeroed(size as usize));
     let out_hdr = SiftColStatsHdr {
         magic: SIFT_COL_STATS_MAGIC,
         version: SIFT_COL_STATS_VERSION,

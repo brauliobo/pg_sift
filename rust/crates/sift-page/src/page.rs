@@ -311,12 +311,20 @@ pub struct PageReader<'a> {
 
 impl<'a> PageReader<'a> {
     /// Opens a page after verifying `page_layout_ok`.
+    /// Opens a page if its layout header is valid, returning `None` otherwise.
+    pub fn try_open(page: &'a [u8; BLCKSZ]) -> Option<Self> {
+        page_layout_ok(page).then(|| Self {
+            page,
+            hdr: PgPageHeader::decode(page),
+            opaque: SiftPageOpaque::decode(page),
+        })
+    }
+
     pub fn open(page: &'a [u8; BLCKSZ]) -> Result<Self, SiftError> {
-        if !page_layout_ok(page) {
-            return Err(SiftError::corrupt_index("invalid Format 2 page layout")
-                .with_detail("page header pd_lower/pd_upper/pd_special failed layout check"));
-        }
-        Ok(Self { page, hdr: PgPageHeader::decode(page), opaque: SiftPageOpaque::decode(page) })
+        Self::try_open(page).ok_or_else(|| {
+            SiftError::corrupt_index("invalid Format 2 page layout")
+                .with_detail("page header pd_lower/pd_upper/pd_special failed layout check")
+        })
     }
 
     /// Opens a page from a dynamic byte slice, requiring exact `BLCKSZ` length.

@@ -33,7 +33,7 @@ pub struct WalkChainSpec {
 
 /// Validates a single raw page buffer for `block_walk.c:read_page`.
 pub(crate) fn check_walk_page(page: &[u8; BLCKSZ], expect_type: u16, expect_magic: u32, verify_sum: bool) -> bool {
-    let Ok(reader) = PageReader::open(page) else {
+    let Some(reader) = PageReader::try_open(page) else {
         return false;
     };
     if reader.opaque().page_type != expect_type {

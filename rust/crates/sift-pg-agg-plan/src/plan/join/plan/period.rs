@@ -66,7 +66,7 @@ fn bound_dimension(root: Root<'_>, shape: &Shape, value: Node<'_>) -> Result<Opt
         if var.varlevelsup() != 0 || id < 0 || dim.is_some_and(|d| d != id) {
             return Ok(None);
         }
-        if let Some(rel) = crate::plan::join::pg::dim_rel(&shape.dim[id as usize]).ok()
+        if let Some(rel) = crate::plan::join::pg::dim_rel_opt(&shape.dim[id as usize])
             && !super::super::search::exports::join_in_target(rel, var)
         {
             return Ok(None);

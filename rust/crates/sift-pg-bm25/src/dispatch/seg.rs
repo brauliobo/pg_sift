@@ -144,20 +144,20 @@ pub(crate) fn seg_wt_write_seghdr(
 #[inline]
 pub(crate) fn seg_sr_unlock(sr: &mut CSiftStreamReader) {
     // SAFETY: the reader is open.
-    let _ = crate::bm25_try! {
+    crate::host::unwrap_or_raise(crate::bm25_try! {
         #[cfg(feature = "host-pg")]
         crate::bm25::sift_sr_unlock(ptr::from_mut(sr).cast());
         #[cfg(not(feature = "host-pg"))]
         embed_sr_unlock(sr);
-    };
+    });
 }
 #[inline]
 pub(crate) fn seg_sr_release(sr: &mut CSiftStreamReader) {
     // SAFETY: the reader is open.
-    let _ = crate::bm25_try! {
+    crate::host::unwrap_or_raise(crate::bm25_try! {
         #[cfg(feature = "host-pg")]
         crate::bm25::sift_sr_release(ptr::from_mut(sr).cast());
         #[cfg(not(feature = "host-pg"))]
         embed_sr_release(sr);
-    };
+    });
 }

@@ -381,10 +381,10 @@ impl HotFlush<'_, '_> {
         if dir.is_none() && slab.is_open() {
             return;
         }
-        let _ = slab.sync(&self.pages, dir.unwrap_or(self.old_dir));
+        crate::storage::common::or_raise(slab.sync(&self.pages, dir.unwrap_or(self.old_dir)));
         if dir.is_some() {
             slab.queue_flush_again();
-            let _ = request_slab_flush(self.pages.rel, self.part_id, self.key_lo, true);
+            crate::storage::common::or_raise(request_slab_flush(self.pages.rel, self.part_id, self.key_lo, true));
         }
     }
 }

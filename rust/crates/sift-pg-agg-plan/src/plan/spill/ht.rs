@@ -235,8 +235,8 @@ pub fn shape_part_begin(sh: &CSiftRadixShape) -> Result<(), SiftError> {
 pub fn shape_held(sh: &CSiftRadixShape) -> Result<u64, SiftError> {
     crate::plan::node::direct::radix_held((sh as *const CSiftRadixShape).cast_mut().cast())
 }
-pub fn spill_phase_visit(is_read: bool) {
-    let _ = ca::phase(if is_read { 1 } else { 2 });
+pub fn spill_phase_visit(is_read: bool) -> Result<(), SiftError> {
+    ca::phase(if is_read { 1 } else { 2 })
 }
 
 /* ---- 4. SiftGroupSpill public C-ABI entrypoints ---- */

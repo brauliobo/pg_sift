@@ -179,7 +179,7 @@ pub(crate) fn say_same_layout(heap: &HostRel, index: &HostRel) -> Result<(), Sif
                 Ok(())
             })();
             if let Some((ref cols, ref oname)) = found_cols {
-                let _ = pg_notice(
+                pg_notice(
                     &format!(
                         "sift_col index \"{nm}\" stores columns {cols} of index \"{oname}\", which has the same layout"
                     ),
@@ -187,7 +187,7 @@ pub(crate) fn say_same_layout(heap: &HostRel, index: &HostRel) -> Result<(), Sif
                     Some(
                         "One index over the union of their columns is smaller at the same read cost: create it, drop both.",
                     ),
-                );
+                )?;
             }
             let mut rpc = pg_leaf!(RootFormat; i32s_0: 17, p0: o);
 

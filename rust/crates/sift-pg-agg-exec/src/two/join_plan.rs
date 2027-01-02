@@ -547,12 +547,14 @@ fn arms_scan_compatible(a: &sift_abi::handles::SiftAggState, b: &sift_abi::handl
                 if !sift_two_xdim_keys_match(&(*x).dim[d as usize], &(*y).dim[j as usize], true) {
                     return false;
                 }
-                let mut compatible = false;
-                crate::guard::call_host(|eb| {
-                    pg::sift_two_pg_same_dim(&mut compatible, i64::from(d), i64::from(j), estate.cast(), pa, pb, eb)
+                sift_pg_base::pg::frame::global::result_out(false, |out| {
+                    let mut compatible = false;
+                    crate::guard::call_host(|eb| {
+                        pg::sift_two_pg_same_dim(&mut compatible, i64::from(d), i64::from(j), estate.cast(), pa, pb, eb)
+                    })?;
+                    *out = compatible;
+                    Ok(())
                 })
-                .is_ok()
-                    && compatible
             }) {
                 return false;
             }

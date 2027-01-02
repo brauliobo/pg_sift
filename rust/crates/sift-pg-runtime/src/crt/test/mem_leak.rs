@@ -48,14 +48,10 @@ fn mcxt_info<'a>(
         Ok((as_cx(a.p1), as_cx(a.p2), name, a.b0, a.u0, as_cx(a.p4)))
     }
 }
-fn report_contexts_rs(parent: Option<&HostMemCtx>, parent_name: &str) {
-    let Ok((mut cx, _, _, _, _, _)) = mcxt_info(parent, false) else {
-        return;
-    };
+fn report_contexts_rs(parent: Option<&HostMemCtx>, parent_name: &str) -> CtResult<()> {
+    let (mut cx, _, _, _, _, _) = mcxt_info(parent, false)?;
     while let Some(cur) = cx {
-        let Ok((_, next, name, is_msg, alloc_rec, _)) = mcxt_info(Some(cur), true) else {
-            break;
-        };
+        let (_, next, name, is_msg, alloc_rec, _) = mcxt_info(Some(cur), true)?;
         if !is_msg && !name.starts_with("sift cache") {
             if name.starts_with("sift") {
                 let msg = format!(
@@ -63,27 +59,36 @@ fn report_contexts_rs(parent: Option<&HostMemCtx>, parent_name: &str) {
                 );
                 let _ = ct_ereport(PG_ELEVEL_LOG, 0, &msg, None, None);
             }
-            report_contexts_rs(Some(cur), &name);
+            report_contexts_rs(Some(cur), &name)?;
         }
         cx = next;
     }
+    Ok(())
+}
+fn run_pg(f: impl FnOnce() -> CtResult<()>) {
+    unsafe { pg_global::result(f) };
 }
 pub(crate) fn leaked_contexts_exit_cb() {
-    if let Ok((_, _, name, _, _, _)) = mcxt_info(None, false) {
+    run_pg(|| {
+        let (_, _, name, _, _, _) = mcxt_info(None, false)?;
         if !name.is_empty() {
-            report_contexts_rs(None, &name);
+            report_contexts_rs(None, &name)?;
         }
-    }
+        Ok(())
+    });
 }
 pub(crate) fn log_marks_exit_cb() {
-    for (ns, _, v) in sift_rs_memt_marks() {
-        let msg = format!("SIFTMEM_SCOPE name={ns} peak={} budget={} checks={}", v[0], v[1], v[3]);
-        let _ = try_raise_ereport(PG_ELEVEL_LOG, 0, &msg, None, None);
-    }
+    run_pg(|| {
+        for (ns, _, v) in sift_rs_memt_marks() {
+            let msg = format!("SIFTMEM_SCOPE name={ns} peak={} budget={} checks={}", v[0], v[1], v[3]);
+            try_raise_ereport(PG_ELEVEL_LOG, 0, &msg, None, None)?;
+        }
+        Ok(())
+    });
 }
 fn ensure_exit_hook() {
     if !EXIT_HOOK_REG.swap(true, Ordering::Relaxed) {
-        unsafe { pg_global::result(|| test_mem_op(0, 1, 0, false).map(drop)) };
+        run_pg(|| test_mem_op(0, 1, 0, false).map(drop));
     }
 }
 fn walk_kinds_rs(cx: Option<&HostMemCtx>, k: &mut MemKinds) -> CtResult<()> {
@@ -111,12 +116,9 @@ fn serial_tracker(t: &CMemTracker) -> bool {
     if phase_gate_val() == 0 || t.name.is_null() || t.root_cx.is_null() {
         return false;
     }
-    let tname = unsafe { CStr::from_ptr(t.name) }.to_str().unwrap_or("");
-    if tname != "agg_group" {
-        return false;
-    }
-    // SAFETY: `t.root_cx` is non-null and live while `t` is tracked.
-    mcxt_info(unsafe { t.root_cx.as_ref() }, false).is_ok_and(|(_, _, n, _, _, _)| n == "sift agg groups")
+    // SAFETY: `t.name` and `t.root_cx` are non-null and live while `t` is tracked.
+    let (tname, root_cx) = unsafe { (CStr::from_ptr(t.name).to_str().unwrap_or(""), t.root_cx.as_ref()) };
+    tname == "agg_group" && mcxt_info(root_cx, false).is_ok_and(|(_, _, n, _, _, _)| n == "sift agg groups")
 }
 pub(crate) fn serial_release_cb(cx: Option<&HostMemCtx>) {
     let bytes = mcxt_info(cx, true).map_or(0, |x| x.4);
@@ -154,13 +156,13 @@ fn note_tree_rs(name: Option<&CStr>, root_cx: Option<&HostMemCtx>, used: usize, 
     ensure_exit_hook();
     let mut kinds = (kinds_on || trace_on).then(MemKinds::default);
     if let Some(k) = &mut kinds {
-        unsafe { pg_global::result(|| walk_kinds_rs(root_cx, k)) };
+        run_pg(|| walk_kinds_rs(root_cx, k));
     }
     let name = name.and_then(|s| s.to_str().ok()).unwrap_or_default();
     sift_rs_memt_note(name, used as u64, budget as u64, kinds.as_ref(), kinds_on, trace_on, census_only);
 }
 pub fn sift_leak_test_init() {
-    unsafe { pg_global::result(|| test_mem_op(0, 0, 0, false).map(drop)) };
+    run_pg(|| test_mem_op(0, 0, 0, false).map(drop));
 }
 pub fn sift_memtrack_begin(t: &CMemTracker) {
     unsafe {

@@ -1,7 +1,7 @@
 use core::cmp::Ordering;
 use sift_f2_wire::key_marks::enc::{
-    SiftKeyCol, SiftKeyKind, SiftKeySpec, SiftKeyVal as WireKeyVal, encode_key_tuple, encode_key_val, key_tuple_cmp,
-    key_val_cmp, key_val_encodable,
+    SiftKeyCol, SiftKeyKind, SiftKeySpec, SiftKeyVal as WireKeyVal, encode_key_tuple, key_tuple_cmp, key_val_cmp,
+    key_val_encodable,
 };
 /// C-ABI mirror of `SiftKeyVal` in `src/col/f2/key/marks.h`.
 #[repr(C)]
@@ -39,7 +39,7 @@ pub fn sift_key_val_encodable(c: &SiftKeyCol, v: &SiftKeyValC) -> bool {
 }
 pub fn sift_key_enc_val(c: &SiftKeyCol, v: &SiftKeyValC, out: &mut [u8], truncated: &mut bool) -> u32 {
     let Some(w) = c_val_to_wire(c, v) else { return 0 };
-    let Ok((n, trunc)) = encode_key_val(c, w, out) else { return 0 };
+    let Some((n, trunc)) = sift_f2_wire::key_marks::encode_key_val_opt(c, w, out) else { return 0 };
     *truncated |= trunc;
     n as u32
 }

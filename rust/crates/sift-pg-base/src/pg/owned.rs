@@ -233,15 +233,20 @@ impl<'a, T: 'static> PgOwned<'a, T> {
     /// A non-null `opaque` must come from `as_opaque`, its context must stay alive for the lifetime of
     /// the handle, and no other borrow of the value may be live.
     #[inline]
-    pub unsafe fn from_opaque(opaque: *mut c_void) -> Result<Self, SiftError> {
+    pub unsafe fn try_from_opaque<P>(opaque: ptr::NonNull<P>) -> Option<Self> {
         // SAFETY: every owned value starts with a header, and the type is checked before the cast.
         unsafe {
-            if opaque.is_null() || (*opaque.cast::<OwnedHeader>()).type_id != TypeId::of::<T>() {
-                return Err(SiftError::invariant("PostgreSQL holds a different scan state"));
+            if (*opaque.as_ptr().cast::<OwnedHeader>()).type_id != TypeId::of::<T>() {
+                return None;
             }
-            let state = opaque.cast::<OwnedState<T>>();
-            Ok(Self { value: &mut (*state).value, state })
+            let state = opaque.as_ptr().cast::<OwnedState<T>>();
+            Some(Self { value: &mut (*state).value, state })
         }
+    }
+    pub unsafe fn from_opaque(opaque: *mut c_void) -> Result<Self, SiftError> {
+        ptr::NonNull::new(opaque)
+            .and_then(|p| unsafe { Self::try_from_opaque(p) })
+            .ok_or_else(|| SiftError::invariant("PostgreSQL holds a different scan state"))
     }
 }
 

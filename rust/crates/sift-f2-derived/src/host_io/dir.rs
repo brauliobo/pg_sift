@@ -87,8 +87,8 @@ pub fn count_dir_touched_pages(
         return blocks.len().max(1) as u32;
     }
     let fan = fan_for(true, lookup_certified, v3, v4);
-    let Ok((count, offset, levels_i, npages_i)) =
-        compute_tree_shape_levels(fan as i32, GRANULE_DIR_LEVELS, nleaves as i32)
+    let Some((count, offset, levels_i, npages_i)) =
+        crate::dir_codec::try_compute_tree_shape_levels(fan as i32, GRANULE_DIR_LEVELS, nleaves as i32)
     else {
         return blocks.len().max(1) as u32;
     };

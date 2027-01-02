@@ -9,7 +9,7 @@ use std::cmp::Ordering;
 use sift_host::SiftError;
 
 use crate::fsst_c_table::{SiftFsst, index_table, load_le_bytes, longest_code, set_symbol};
-use crate::{corrupt, fib64, read_u32_le};
+use crate::{corrupt, fib64};
 
 pub const FSST_MAX_SYMBOLS: usize = 255;
 pub const FSST_ESCAPE: u8 = 255;
@@ -100,30 +100,34 @@ impl FsstTable {
 
     /// Reads a serialized symbol table from `src` (`sift_fsst_read_table`).
     /// Returns `(table, bytes_consumed)`.
-    pub fn read_table(src: &[u8]) -> Result<(Self, usize), SiftError> {
+    pub fn try_read_table(src: &[u8]) -> Option<(Self, usize)> {
         if src.len() < 4 {
-            return Err(corrupt("FSST symbol table header truncated"));
+            return None;
         }
-        let nsym = read_u32_le(src, 0)? as usize;
+        let nsym = u32::from_le_bytes([src[0], src[1], src[2], src[3]]) as usize;
         if nsym > FSST_MAX_SYMBOLS || src.len() < 4 + nsym {
-            return Err(corrupt("FSST symbol table size out of range"));
+            return None;
         }
         let mut inner = SiftFsst { nsym: nsym as u32, ..SiftFsst::default() };
         let mut at = 4 + nsym;
         for c in 0..nsym {
             let l = usize::from(src[4 + c]);
             if !(1..=FSST_SYMBOL_BYTES).contains(&l) || src.len() - at < l {
-                return Err(corrupt("FSST symbol length invalid or truncated"));
+                return None;
             }
             set_symbol(&mut inner, c, &src[at..at + l]);
             at += l;
         }
         let padded = align8(at);
         if padded > src.len() {
-            return Err(corrupt("FSST symbol table padding truncated"));
+            return None;
         }
         index_table(&mut inner);
-        Ok((Self(inner), padded))
+        Some((Self(inner), padded))
+    }
+
+    pub fn read_table(src: &[u8]) -> Result<(Self, usize), SiftError> {
+        Self::try_read_table(src).ok_or_else(|| corrupt("FSST symbol table invalid or truncated"))
     }
 
     /// Decodes a single FSST-encoded string into `out` (`sift_fsst_decode`).

@@ -202,71 +202,76 @@ pub fn put_digits(out: &mut [u8], mut v: i64, width: usize) -> usize {
     width
 }
 
-pub fn format_ts(pm: PromoShape, v: i64, out: &mut [u8]) -> Result<usize, SiftError> {
-    let days = promo_days(floor_div(v, 86_400_000_000))?;
-    let rem = v - days * 86_400_000_000;
+fn put_ymd(dst: &mut [u8], days: i64) -> usize {
     let (y, m, d) = civil_from_days(days);
-    let mut n = 0usize;
-    n += put_digits(&mut out[n..], y, 4);
-    out[n] = b'-';
+    let mut n = put_digits(dst, y, 4);
+    dst[n] = b'-';
     n += 1;
-    n += put_digits(&mut out[n..], i64::from(m), 2);
-    out[n] = b'-';
+    n += put_digits(&mut dst[n..], i64::from(m), 2);
+    dst[n] = b'-';
     n += 1;
-    n += put_digits(&mut out[n..], i64::from(d), 2);
-    out[n] = if (pm.flags & SIFT_PROMO_FLAG_TS_T_SEP) != 0 { b'T' } else { b' ' };
-    n += 1;
-    n += put_digits(&mut out[n..], rem / 3_600_000_000, 2);
-    out[n] = b':';
-    n += 1;
-    n += put_digits(&mut out[n..], (rem / 60_000_000) % 60, 2);
-    out[n] = b':';
-    n += 1;
-    n += put_digits(&mut out[n..], (rem / 1_000_000) % 60, 2);
-    if pm.param != 0 {
-        out[n] = b'.';
-        n += 1;
-        let div = if pm.param == 3 { 1000 } else { 1 };
-        n += put_digits(&mut out[n..], (rem % 1_000_000) / div, usize::from(pm.param));
-    }
-    if (pm.flags & SIFT_PROMO_FLAG_TS_Z_SUFFIX) != 0 {
-        out[n] = b'Z';
-        n += 1;
-    } else {
-        out[n..n + 6].copy_from_slice(b"+00:00");
-        n += 6;
-    }
-    Ok(n)
+    n + put_digits(&mut dst[n..], i64::from(d), 2)
 }
 
-pub fn format_non_float_value(pm: PromoShape, v: i64, out: &mut [u8]) -> Result<usize, SiftError> {
+pub fn format_ts_opt(pm: PromoShape, v: i64, dst: &mut [u8]) -> Option<usize> {
+    let days = floor_div(v, 86_400_000_000);
+    if !(MIN_PROMO_DAYS..=MAX_PROMO_DAYS).contains(&days) {
+        return None;
+    }
+    let rem = v - days * 86_400_000_000;
+    let mut n = put_ymd(dst, days);
+    dst[n] = if (pm.flags & SIFT_PROMO_FLAG_TS_T_SEP) != 0 { b'T' } else { b' ' };
+    n += 1;
+    n += put_digits(&mut dst[n..], rem / 3_600_000_000, 2);
+    dst[n] = b':';
+    n += 1;
+    n += put_digits(&mut dst[n..], (rem / 60_000_000) % 60, 2);
+    dst[n] = b':';
+    n += 1;
+    n += put_digits(&mut dst[n..], (rem / 1_000_000) % 60, 2);
+    if pm.param != 0 {
+        dst[n] = b'.';
+        n += 1;
+        let div = if pm.param == 3 { 1000 } else { 1 };
+        n += put_digits(&mut dst[n..], (rem % 1_000_000) / div, usize::from(pm.param));
+    }
+    if (pm.flags & SIFT_PROMO_FLAG_TS_Z_SUFFIX) != 0 {
+        dst[n] = b'Z';
+        n += 1;
+    } else {
+        dst[n..n + 6].copy_from_slice(b"+00:00");
+        n += 6;
+    }
+    Some(n)
+}
+
+pub fn format_ts(pm: PromoShape, v: i64, out: &mut [u8]) -> Result<usize, SiftError> {
+    let _ = promo_days(floor_div(v, 86_400_000_000))?;
+    Ok(format_ts_opt(pm, v, out).unwrap_or(0))
+}
+
+pub fn format_non_float_value_opt(pm: PromoShape, v: i64, dst: &mut [u8]) -> Option<usize> {
     match pm.kind {
         SIFT_PROMO_BOOL => {
             if v != 0 {
-                out[..4].copy_from_slice(b"true");
-                return Ok(4);
+                dst[..4].copy_from_slice(b"true");
+                return Some(4);
             }
-            out[..5].copy_from_slice(b"false");
-            return Ok(5);
+            dst[..5].copy_from_slice(b"false");
+            return Some(5);
         }
         SIFT_PROMO_DATE => {
-            let (y, m, d) = civil_from_days(promo_days(v)?);
-            let mut n = 0usize;
-            n += put_digits(&mut out[n..], y, 4);
-            out[n] = b'-';
-            n += 1;
-            n += put_digits(&mut out[n..], i64::from(m), 2);
-            out[n] = b'-';
-            n += 1;
-            n += put_digits(&mut out[n..], i64::from(d), 2);
-            return Ok(n);
+            if !(MIN_PROMO_DAYS..=MAX_PROMO_DAYS).contains(&v) {
+                return None;
+            }
+            return Some(put_ymd(dst, v));
         }
-        SIFT_PROMO_TIMESTAMPTZ => return format_ts(pm, v, out),
+        SIFT_PROMO_TIMESTAMPTZ => return format_ts_opt(pm, v, dst),
         _ => {}
     }
     let mut n = 0usize;
     let mut a = if v < 0 {
-        out[n] = b'-';
+        dst[n] = b'-';
         n += 1;
         0u64.wrapping_sub(v as u64)
     } else {
@@ -284,13 +289,17 @@ pub fn format_non_float_value(pm: PromoShape, v: i64, out: &mut [u8]) -> Result<
     }
     for i in (0..k).rev() {
         if pm.kind == SIFT_PROMO_NUM64 && i == usize::from(pm.param) - 1 {
-            out[n] = b'.';
+            dst[n] = b'.';
             n += 1;
         }
-        out[n] = tmp[i];
+        dst[n] = tmp[i];
         n += 1;
     }
-    Ok(n)
+    Some(n)
+}
+
+pub fn format_non_float_value(pm: PromoShape, v: i64, out: &mut [u8]) -> Result<usize, SiftError> {
+    format_non_float_value_opt(pm, v, out).ok_or_else(|| SiftError::range("promoted temporal value out of range"))
 }
 
 #[inline]

@@ -512,7 +512,10 @@ pub(in crate::cube) fn sift_rs_f2a_scope_merge_with(
             if mp_inited {
                 sift_scpool_close(mp_pool);
             }
-            let _ = sift_rs_f2a_pcw_close(pcw);
+            let close_status = sift_rs_f2a_pcw_close(pcw);
+            if status.is_ok() {
+                status = close_status;
+            }
             sift_scpool_close(em_pool);
         }
         status

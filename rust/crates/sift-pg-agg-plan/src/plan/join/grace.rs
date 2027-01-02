@@ -342,7 +342,8 @@ impl GjFrame {
         self.t.free_all();
         // SAFETY: `self.bits` was created by `sift_agg2_gj_bits_new` in this frame.
         unsafe {
-            if let Ok(bits) = sift_pg_base::pg::PgOwned::from_opaque(self.bits.cast()) {
+            if let Some(bits) = ptr::NonNull::new(self.bits).and_then(|p| sift_pg_base::pg::PgOwned::try_from_opaque(p))
+            {
                 sift_agg2_gj_bits_close(bits);
                 self.bits = ptr::null_mut();
             }

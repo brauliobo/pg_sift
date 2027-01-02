@@ -40,11 +40,11 @@ pub(crate) fn pg_pin_open<'a>(
 }
 pub(crate) fn pg_pin_release(pin: Option<PgRef<'_, CSiftF2PartPin>>) {
     if let Some(pin) = pin {
-        let _ = unsafe {
+        crate::storage::common::or_raise(unsafe {
             pg_try(move || {
                 crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_release(pin.as_ptr().cast());
             })
-        };
+        });
     }
 }
 pub(crate) fn pg_pin_open_and_attach<'a>(

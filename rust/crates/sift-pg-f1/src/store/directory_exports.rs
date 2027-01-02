@@ -141,7 +141,7 @@ pub(crate) fn f1c_test_sigkill_rs(kind: i32, msg_kind: i32, arg0: i32, _arg1: i3
         } else {
             format!("sift test: crash after the segment {arg0} of a pass that clears liveness bits")
         };
-        let _ = try_raise_ereport(crate::store::host::PG_ELEVEL_LOG, 0, &msg, None, None);
+        crate::common::global_result(|| try_raise_ereport(crate::store::host::PG_ELEVEL_LOG, 0, &msg, None, None));
         sift_wal_flush_inserted();
         libc_kill_self();
     } else {
@@ -153,10 +153,12 @@ pub(crate) fn f1c_test_sigkill_rs(kind: i32, msg_kind: i32, arg0: i32, _arg1: i3
                 if msg_kind == 3 { "after" } else { "before" }
             )
         };
-        let _ = try_raise_ereport(crate::store::host::PG_ELEVEL_LOG, 0, &msg, None, None);
+        crate::common::global_result(|| try_raise_ereport(crate::store::host::PG_ELEVEL_LOG, 0, &msg, None, None));
         let qa = crate::store::host::inspect_runtime(pg_leaf!(InspectRuntime; n0: 12));
         if qa.b2 {
-            let _ = crate::store::host::store_wal(pg_leaf!(StoreWal; n0: 5, b0: true, u0: qa.u0));
+            crate::common::global_result(|| {
+                crate::store::host::store_wal(pg_leaf!(StoreWal; n0: 5, b0: true, u0: qa.u0)).map(|_| ())
+            });
         }
         if kind == 1 {
             f1c_test_fault_error(false, arg0);

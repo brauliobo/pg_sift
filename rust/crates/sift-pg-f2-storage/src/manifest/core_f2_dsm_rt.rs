@@ -142,7 +142,9 @@ fn mc_table() -> Option<&'static [UnsafeCell<u8>]> {
 fn mc_find() -> Option<&'static [UnsafeCell<u8>]> {
     mc_table().or_else(|| unsafe {
         let raw = (crate::host::bindings().csys.sift_dsm_find)(MC_NAME.as_ptr(), ptr::null_mut());
-        ptr::slice_from_raw_parts(raw.cast(), MC_TABLE_SIZE + PG_CACHE_LINE).as_ref().and_then(|r| mc_open(r).ok())
+        ptr::slice_from_raw_parts(raw.cast(), MC_TABLE_SIZE + PG_CACHE_LINE)
+            .as_ref()
+            .map(|r| crate::storage::common::or_raise(mc_open(r)))
     })
 }
 fn mc_get() -> Result<Option<&'static [UnsafeCell<u8>]>, SiftError> {

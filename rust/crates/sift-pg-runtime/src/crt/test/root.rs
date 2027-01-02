@@ -125,7 +125,7 @@ pub extern "C" fn sift_crash_point(cp: i32) {
             return;
         }
         let tag = CRASH_POINT_NAMES.get(cp as usize).copied().unwrap_or("unknown");
-        let _ = try_raise_ereport(PG_ELEVEL_LOG, 0, &format!("sift test: crash point {tag}"), None, None);
+        pg_global::result(|| try_raise_ereport(PG_ELEVEL_LOG, 0, &format!("sift test: crash point {tag}"), None, None));
         sift_wal_flush_inserted();
         use crate::abi::externs::getpid;
         kill(getpid(), 9);

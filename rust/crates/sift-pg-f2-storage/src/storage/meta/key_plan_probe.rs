@@ -7,7 +7,6 @@ use core::cmp::Ordering;
 use core::mem::MaybeUninit;
 use sift_f2_wire::key_marks::enc::{
     SIFT_KEY_BYTES_MAX, SIFT_KEY_COLS_MAX, SIFT_KEYCOL_DESC, SiftKeyCol, SiftKeySpec, SiftKeyVal as WireKeyVal,
-    encode_key_val,
 };
 use sift_f2_wire::key_marks::reader::KeyMarks;
 fn below_range(km: &KeyMarks<'_>, g: u32, r: &SiftMarkRangeC) -> bool {
@@ -73,7 +72,9 @@ fn lead_range(plan: &SiftKeyPlanC, lead: &SiftKeyLeadPlan, at: u64, key_bytes: u
     let mut r = SiftMarkRangeC { has_lo: true, ..SiftMarkRangeC::default() };
     let spec = SiftKeySpec { ncols: 1, key_bytes, cols: [SiftKeyCol::default(); SIFT_KEY_COLS_MAX] };
     let kb = usize::from(key_bytes);
-    if let Ok((written, trunc)) = encode_key_val(&lead.col, WireKeyVal::Int(val), &mut p.b[..kb]) {
+    if let Some((written, trunc)) =
+        sift_f2_wire::key_marks::encode_key_val_opt(&lead.col, WireKeyVal::Int(val), &mut p.b[..kb])
+    {
         p.len = written as u32;
         p.trunc = trunc;
     }

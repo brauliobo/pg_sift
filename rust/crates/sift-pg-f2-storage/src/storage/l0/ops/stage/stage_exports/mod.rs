@@ -72,10 +72,10 @@ fn on_xact_event(event: c_int) -> Result<(), SiftError> {
         XACT_EVENT_COMMIT | XACT_EVENT_PREPARE | XACT_EVENT_PARALLEL_COMMIT => {}
         _ => return Ok(()),
     }
-    let _ = for_each_stage(|st| {
+    for_each_stage(|st| {
         host_mem_set(st, 0);
         Ok(())
-    });
+    })?;
     STAGES.with_data(|s| s.clear());
     updates::reset_pool();
     STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);

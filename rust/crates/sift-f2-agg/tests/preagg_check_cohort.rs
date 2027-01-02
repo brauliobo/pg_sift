@@ -79,8 +79,14 @@ impl AuxExternalHooks for NoopAuxHooks {
     fn check_sketch_blob(&mut self, _is_hll: bool, _blob: &[u8]) -> bool {
         true
     }
-    fn unpack_byte_dir_gran(&mut self, _is_soa: bool, _cd_raw: &[u8], _raw: &[u8], _out: &mut Vec<u8>) -> Option<u32> {
-        None
+    fn unpack_byte_dir_gran(
+        &mut self,
+        _is_soa: bool,
+        _cd_raw: &[u8],
+        _raw: &[u8],
+        _out: &mut Vec<u8>,
+    ) -> Result<u32, sift_host::SiftError> {
+        Err(sift_host::SiftError::corrupt_data("mock unpack"))
     }
 }
 

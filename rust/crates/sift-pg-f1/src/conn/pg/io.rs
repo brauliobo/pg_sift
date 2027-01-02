@@ -248,28 +248,22 @@ pub(crate) fn conn_index_column_impl(index: &HostRel, heap_att: i16) -> Result<i
     }
     Ok(0)
 }
-fn is_consumer_edge_impl(e: &SiftDependEdgeC, parent_heap: u32) -> bool {
+fn is_consumer_edge_impl(e: &SiftDependEdgeC, parent_heap: u32) -> Result<bool, SiftError> {
     if e.deptype != DEPENDENCY_NORMAL || e.rel_subid != 0 || e.subid != 0 {
-        return false;
+        return Ok(false);
     }
-    let Ok(rk) = run_build(pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 2, u32s_0: e.rel)) else {
-        return false;
-    };
+    let rk = run_build(pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 2, u32s_0: e.rel))?;
     if rk.u32s_1 != RELKIND_INDEX {
-        return false;
+        return Ok(false);
     }
-    let Ok(ram) = run_build(pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 1, u32s_0: e.rel)) else {
-        return false;
-    };
+    let ram = run_build(pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 1, u32s_0: e.rel))?;
     let cat = unsafe { sift_catalog() };
     let am = ram.u32s_1;
     if am != cat.col_am && am != cat.scope_am && am != cat.preagg_am {
-        return false;
+        return Ok(false);
     }
-    let Ok(rch) = run_build(pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 0, u32s_0: e.rel)) else {
-        return false;
-    };
-    rch.u32s_1 != 0 && rch.u32s_1 != parent_heap
+    let rch = run_build(pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 0, u32s_0: e.rel))?;
+    Ok(rch.u32s_1 != 0 && rch.u32s_1 != parent_heap)
 }
 pub(crate) fn conn_children_vec(parent_index: u32) -> Result<Vec<u32>, SiftError> {
     let parent_heap = run_build(pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 0, u32s_0: parent_index))?.u32s_1;
@@ -278,7 +272,7 @@ pub(crate) fn conn_children_vec(parent_index: u32) -> Result<Vec<u32>, SiftError
     }
     let mut out = Vec::new();
     SiftDependScanC::each(parent_index, true, |e| {
-        if is_consumer_edge_impl(&e, parent_heap) {
+        if is_consumer_edge_impl(&e, parent_heap)? {
             out.push(e.rel);
         }
         Ok(())
@@ -524,7 +518,14 @@ pub extern "C" fn sift_conn_index_column(index: Option<&HostRel>, heap_att: i16)
     out
 }
 pub extern "C" fn sift_conn_is_consumer_edge(e: Option<&SiftDependEdgeC>, parent_heap: u32) -> bool {
-    e.is_some_and(|e| is_consumer_edge_impl(e, parent_heap))
+    let mut is_consumer = false;
+    if let Some(edge) = e {
+        crate::common::global_result(|| {
+            is_consumer = is_consumer_edge_impl(edge, parent_heap)?;
+            Ok(())
+        });
+    }
+    is_consumer
 }
 pub extern "C" fn sift_conn_depend(child_index: Option<&sift_abi::HostRel>, parent_index: Option<&sift_abi::HostRel>) {
     let (Some(child_index), Some(parent_index)) = (child_index, parent_index) else { return };

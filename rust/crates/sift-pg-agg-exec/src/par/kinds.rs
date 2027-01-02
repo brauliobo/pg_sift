@@ -309,7 +309,10 @@ fn rows_shape(spec: &CSiftAggSpec, first: &dyn Fn(usize) -> c_int, sh: &mut CPar
             {
                 return false;
             }
-            sh.rs.desc[i] = sift_pg_base::pg::operator::ordering_op_desc(it.sortop).unwrap_or(false);
+            sh.rs.desc[i] = sift_pg_base::pg::frame::global::result_out(false, |out| {
+                *out = sift_pg_base::pg::operator::ordering_op_desc(it.sortop)?;
+                Ok(())
+            });
             sh.rs.nulls_first[i] = it.nulls_first;
             let at = par_add_leaf(sh, first(c.attno as usize), false);
             if at < 0 {

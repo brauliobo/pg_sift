@@ -80,7 +80,7 @@ fn rest_fences(a: &MColAcc, mcvs: &[SiftMStatsMcv], out: &mut [i64; SIFT_MSTATS_
     for (i, p) in ps.iter_mut().enumerate() {
         *p = (i as f64) / (SIFT_MSTATS_HIST_BINS as f64);
     }
-    let Ok(q) = a.hist.quantiles_without(&vals[..mcvs.len()], &ps) else {
+    let Some(q) = a.hist.quantiles_without_opt(&vals[..mcvs.len()], &ps) else {
         return false;
     };
     out[0] = if q[0] <= (a.min_i64 as f64) { a.min_i64 } else { q[0] as i64 };

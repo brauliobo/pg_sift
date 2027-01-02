@@ -225,7 +225,9 @@ pub fn decode_promoted_strings(
                     ) as u32
                 } else {
                     let slot = sift_pg_base::guard::opt_slice_mut(slot_ptr, SIFT_PROMO_ARENA_ROW);
-                    format_value(pm, v, slot)? as u32
+                    format_value(pm, v, slot)
+                        .ok_or_else(|| sift_host::SiftError::corrupt_data("promoted value out of range"))?
+                        as u32
                 };
                 out.pointers[dst].write(slot_ptr.cast::<c_char>());
                 out.lengths[dst].write(flen);

@@ -30,7 +30,7 @@ use sift_abi::pg::JSONBOID;
 use sift_host::SiftError;
 use sift_pg_base::guard::cstr_or_empty;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
-use sift_pg_base::pg::exprs::integer;
+use sift_pg_base::pg::exprs::integer as expr_integer;
 use sift_pg_base::pg::planner::live;
 use sift_pg_base::sys::pg::{Const, FuncExpr, Node, Param, ParamKind, ParamListInfoData, TargetEntry};
 use sift_pg_base::zero::FromZeros;
@@ -168,8 +168,8 @@ impl CSiftAggTopNSpec {
 
     pub(super) fn estimated_counts(&self) -> (f64, f64) {
         let (limit, offset) = self.counts();
-        let rows = integer(limit).map_or(SIFT_AGG_PARAM_ROWS, |v| v as f64);
-        (rows, rows + integer(offset).unwrap_or(0) as f64)
+        let rows = expr_integer(limit).map_or(SIFT_AGG_PARAM_ROWS, |v| v as f64);
+        (rows, rows + expr_integer(offset).unwrap_or(0) as f64)
     }
 }
 fn outputs_may_raise(root: PgRef<'_, PlannerInfo>, q: PgRef<'_, Query>) -> Result<bool, SiftError> {
@@ -215,7 +215,7 @@ pub fn shape_ok(root: PgRef<'_, PlannerInfo>, spec: &mut CSiftAggTopNSpec) -> Re
             return Ok(false);
         }
         if limit.cast::<Const>().is_some_and(|c| c.value().is_none_or(|v| v as i64 <= 0))
-            || integer(offset).is_some_and(|v| v < 0)
+            || expr_integer(offset).is_some_and(|v| v < 0)
         {
             return Ok(false);
         }

@@ -229,24 +229,25 @@ impl LiveEdit {
             n += 1;
         }
         let mut x = try_xlog_start(l.index)?;
-        let abort_all = |x: &mut CSiftXlog| {
-            let _ = try_xlog_abort(x);
+        let abort_all = |x: &mut CSiftXlog| -> Result<(), SiftError> {
+            let res = try_xlog_abort(x);
             for i in 0..x.n.max(0) as usize {
                 unsafe { UnlockReleaseBuffer(x.buf[i]) };
             }
+            res
         };
         for &pno in &pg[..n] {
             let buf = match try_read_checked_buf(l.index, l.first + pno, PG_BUF_EXCL, SIFT_PT_LIVE, l.generation) {
                 Ok(v) => v.into_buffer(),
                 Err(e) => {
-                    abort_all(&mut x);
-                    return Err(e);
+                    let ab = abort_all(&mut x);
+                    return Err::<(), _>(e).and(ab).map(|()| Self { x, pg });
                 }
             };
             if let Err(e) = try_xlog_register(&mut x, buf, 0) {
                 unsafe { UnlockReleaseBuffer(buf) };
-                abort_all(&mut x);
-                return Err(e);
+                let ab = abort_all(&mut x);
+                return Err::<(), _>(e).and(ab).map(|()| Self { x, pg });
             }
         }
         Ok(Self { x, pg })

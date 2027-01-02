@@ -82,19 +82,21 @@ pub fn sift_agg_spec_batch_fits(spec: &CSiftAggSpec, cap: c_int) -> bool {
         for k in 0..(spec.nderive.max(0) as usize) {
             push_derive_cols(&mut bc, spec, &spec.derive[k]);
         }
-        let qcols = crate::abi::pg_leaves::c_try(|| {
-            let merged = sift_pg_sys::pg::list_concat_copy(spec.indexqual.cast(), spec.vqual.cast());
-            let vars = sift_pg_sys::pg::pull_var_clause(merged.cast(), sift_pg_sys::pg::PVC_RECURSE_PLACEHOLDERS);
-            let mut atts: *mut sift_pg_sys::pg::Bitmapset = core::ptr::null_mut();
-            for v in crate::abi::pg_leaves::list_iter_ptr::<sift_pg_sys::pg::Var>(vars.cast()) {
-                atts = sift_pg_sys::pg::bms_add_member(
-                    atts,
-                    i32::from((*v).varattno) - sift_pg_base::abi::consts_shared::FIRST_LOW_INVALID_HEAP_ATT,
-                );
-            }
-            sift_pg_sys::pg::bms_num_members(atts)
+        let qcols = sift_pg_base::pg::frame::global::result_out(0, |out| {
+            *out = crate::abi::pg_leaves::c_try(|| {
+                let merged = sift_pg_sys::pg::list_concat_copy(spec.indexqual.cast(), spec.vqual.cast());
+                let vars = sift_pg_sys::pg::pull_var_clause(merged.cast(), sift_pg_sys::pg::PVC_RECURSE_PLACEHOLDERS);
+                let mut atts: *mut sift_pg_sys::pg::Bitmapset = core::ptr::null_mut();
+                for v in crate::abi::pg_leaves::list_iter_ptr::<sift_pg_sys::pg::Var>(vars.cast()) {
+                    atts = sift_pg_sys::pg::bms_add_member(
+                        atts,
+                        i32::from((*v).varattno) - sift_pg_base::abi::consts_shared::FIRST_LOW_INVALID_HEAP_ATT,
+                    );
+                }
+                sift_pg_sys::pg::bms_num_members(atts)
+            })?;
+            Ok(())
         })
-        .unwrap_or(0)
         .max(0) as usize;
         bc.fits(qcols)
     }

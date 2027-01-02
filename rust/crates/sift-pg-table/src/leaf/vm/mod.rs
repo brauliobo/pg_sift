@@ -255,10 +255,15 @@ pub fn vmr_attach(create: bool) -> bool {
                 s.tried.set(true);
             }
             let name = c"sift_vblk_recycle_2";
-            let segment = if create {
-                unsafe { dsm_try(name, size_of::<F2VmRecycleShm>(), vm_recycle_shm_init) }.ok()
-            } else {
-                dsm_find(name).ok().flatten().map(|(at, _)| at)
+            let segment = unsafe {
+                sift_pg_base::pg::frame::global::result_out(None, |out| {
+                    *out = if create {
+                        Some(dsm_try(name, size_of::<F2VmRecycleShm>(), vm_recycle_shm_init)?)
+                    } else {
+                        dsm_find(name)?.map(|(at, _)| at)
+                    };
+                    Ok(())
+                })
             };
             let Some(raw) = segment.and_then(ptr::NonNull::new) else { return false };
             let shm = raw.cast::<F2VmRecycleShm>().as_ptr();

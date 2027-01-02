@@ -108,14 +108,14 @@ fn write_index_page(index: &mut Option<SpillFile>, page: &IndexPage) -> Result<(
         none => none.insert(SpillFile::for_query()?),
     };
     file.write_all(page)?;
-    sift_r3_spill_phase_visit(false);
+    sift_r3_spill_phase_visit(false)?;
     Ok(())
 }
 fn read_index_page(index: Option<&SpillFile>, number: u64, page: &mut IndexPage) -> Result<(), SiftError> {
     let file = index.ok_or_else(|| SiftError::invariant("the index of a spilled partition has no file"))?;
     file.seek(SpillPos::after(number * IndexPage::LEN as u64))?;
     file.read_all(page)?;
-    sift_r3_spill_phase_visit(true);
+    sift_r3_spill_phase_visit(true)?;
     Ok(())
 }
 impl RsGroupSpillIter<'_, '_> {

@@ -50,7 +50,7 @@ impl SipFilter {
         let max_blocks = (clamped_bytes / 32).max(SIP_MIN_BLOCKS);
         let target_blocks =
             ((est_ndv as usize).saturating_mul(12) / 256).next_power_of_two().clamp(SIP_MIN_BLOCKS, max_blocks);
-        let sbbf = Sbbf::new(target_blocks as u32).unwrap_or_else(|_| Sbbf::with_capacity(est_ndv.max(1), 12));
+        let sbbf = Sbbf::with_blocks(target_blocks as u32);
         Self {
             state_flags: 0,
             exact_open: true,

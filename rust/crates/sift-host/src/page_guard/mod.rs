@@ -104,6 +104,14 @@ pub struct ExtentRange {
 
 impl ExtentRange {
     /// Creates a validated non-empty extent range `[start, start + nblocks)`.
+    pub fn try_new(start: BlockNo, nblocks: u32) -> Option<Self> {
+        if nblocks == 0 || !start.is_valid() {
+            return None;
+        }
+        let end = start.as_u32().checked_add(nblocks)?;
+        (end != u32::MAX).then_some(Self { start, nblocks })
+    }
+
     pub fn new(start: BlockNo, nblocks: u32) -> Result<Self, SiftError> {
         if nblocks == 0 {
             return Err(SiftError::invalid("extent nblocks must be non-zero"));

@@ -665,7 +665,7 @@ pub fn check_preagg(p: &AuxPartView<'_>, sec: &[u8], hooks: &mut impl AuxExterna
                 unpacked.clear();
                 let raw_s = (cd.cells_off as usize) + (g0 as usize);
                 let raw_e = (cd.cells_off as usize) + (g1 as usize);
-                let Some(gc) =
+                let Ok(gc) =
                     hooks.unpack_byte_dir_gran(is_soa, &sec[c0..c0 + cd_size], &sec[raw_s..raw_e], &mut unpacked)
                 else {
                     return Some(c"the cells of a cube of the pre-aggregates are corrupt");

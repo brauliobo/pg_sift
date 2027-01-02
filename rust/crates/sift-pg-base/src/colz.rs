@@ -684,21 +684,29 @@ pub fn available(alg: u8) -> bool {
 pub fn bound(alg: u8, len: usize) -> usize {
     sift_colz_bound(alg.into(), len)
 }
+fn try_compress(alg: u8, level: i32, src: &[u8], dst: &mut [u8]) -> Option<usize> {
+    if !available(alg) {
+        return None;
+    }
+    // SAFETY: both pointers come from slices of the given lengths.
+    match unsafe { sift_colz_compress(alg.into(), level, src.as_ptr(), src.len(), dst.as_mut_ptr(), dst.len()) } {
+        0 => None,
+        len => Some(len),
+    }
+}
 /// The number of bytes written to `dst`. Level 0 is the default of the codec.
 pub fn compress(alg: u8, level: i32, src: &[u8], dst: &mut [u8]) -> Result<usize, SiftError> {
     require(alg)?;
-    // SAFETY: both pointers come from slices of the given lengths.
-    match unsafe { sift_colz_compress(alg.into(), level, src.as_ptr(), src.len(), dst.as_mut_ptr(), dst.len()) } {
-        0 => Err(SiftError::limit(
+    try_compress(alg, level, src, dst).ok_or_else(|| {
+        SiftError::limit(
             "compressed output did not fit destination buffer",
             "Provide a buffer sized with sift_colz_bound().",
-        )),
-        len => Ok(len),
-    }
+        )
+    })
 }
 /// The compressed length, when `src` fits in `dst` and gets smaller.
 pub fn shrink(alg: u8, level: i32, src: &[u8], dst: &mut [u8]) -> Option<usize> {
-    compress(alg, level, src, dst).ok().filter(|&len| len < src.len())
+    try_compress(alg, level, src, dst).filter(|&len| len < src.len())
 }
 /// Fills `dst`, whose length is the one before compression.
 pub fn decompress(alg: u8, src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {

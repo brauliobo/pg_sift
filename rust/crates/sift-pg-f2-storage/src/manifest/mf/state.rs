@@ -90,7 +90,7 @@ impl MfCreated {
             if quiet {
                 release_unpublished_quiet(rel, &mut left);
             } else {
-                let _ = release_unpublished(rel, &mut left);
+                crate::storage::common::or_raise(release_unpublished(rel, &mut left));
             }
             self.blks.truncate(left.len());
         }

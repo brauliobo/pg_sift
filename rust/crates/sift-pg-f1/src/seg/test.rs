@@ -33,10 +33,13 @@ fn test_unit_room(segment: &PgMemCtx<'_>, len: u32) -> Result<usize, SiftError> 
 /// Whether a segment gets a whole buffer for its units after another one failed to get its own.
 pub fn unit_room_after_failure() -> Result<bool, SiftError> {
     let failed = test_segment(c"sift test failed segment")?;
-    let _ = test_unit_room(&failed, 1 << 31);
+    let failed_oom = match test_unit_room(&failed, 1 << 31) {
+        Ok(_) => false,
+        Err(err) => !err.to_string().is_empty(),
+    };
     drop(failed);
     let next = test_segment(c"sift test next segment")?;
-    Ok(test_unit_room(&next, 100_000)? >= 100_000 + SIFT_COL_PAD)
+    Ok(failed_oom && test_unit_room(&next, 100_000)? >= 100_000 + SIFT_COL_PAD)
 }
 /// Ends the backend while it holds a unit buffer, as a stop request during a unit read does.
 pub fn unit_room_at_exit() -> Result<bool, SiftError> {

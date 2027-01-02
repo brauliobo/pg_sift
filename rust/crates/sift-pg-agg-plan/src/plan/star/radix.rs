@@ -37,12 +37,13 @@ pub struct RadixSlot(*mut c_void);
 impl RadixSlot {
     pub fn get(&mut self) -> Option<&mut StarRadix> {
         // SAFETY: only `open` fills the slot, and its caller promised that the memory of the store outlives it.
-        unsafe { PgOwned::from_opaque(self.0) }.ok()?.into_mut()
+        ptr::NonNull::new(self.0).and_then(|p| unsafe { PgOwned::try_from_opaque(p) })?.into_mut()
     }
     pub fn has_nulls(&self) -> bool {
         // SAFETY: as in `get`, and a borrow that `get` gave out would hold the slot.
-        unsafe { PgOwned::<StarRadix>::from_opaque(self.0) }
-            .is_ok_and(|mut store| store.get().is_some_and(|store| store.nulls.is_some()))
+        ptr::NonNull::new(self.0)
+            .and_then(|p| unsafe { PgOwned::<StarRadix>::try_from_opaque(p) })
+            .is_some_and(|mut store| store.get().is_some_and(|store| store.nulls.is_some()))
     }
     /// The store, made in `cx` when there is none.
     pub fn open(&mut self, cx: McxtRef<'_>) -> Result<&mut StarRadix, SiftError> {

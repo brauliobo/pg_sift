@@ -114,7 +114,7 @@ impl SiftKeyPlanC {
         unsafe {
             if self.n >= SIFT_KEY_PLAN_MAX_RANGES as i32 && self.n == limit {
                 let new_cap = self.n * 2;
-                let Ok(next) = grow_typed(self.extra, new_cap as usize) else { return };
+                let next = crate::storage::common::or_raise(grow_typed(self.extra, new_cap as usize));
                 if self.extra.is_null() {
                     sift_pg_base::guard::copy_opt(self.range.as_ptr(), next, SIFT_KEY_PLAN_MAX_RANGES);
                 }
@@ -167,7 +167,9 @@ fn bound_put(s: &SiftKeySpec, x: &mut Bound, byte: u8) {
 pub(crate) fn bound_enc(s: &SiftKeySpec, x: &mut Bound, col: usize, v: WireKeyVal<'_>) {
     let kb = u32::from(s.key_bytes);
     if x.len < kb {
-        if let Ok((written, trunc)) = encode_key_val(&s.cols[col], v, &mut x.b[x.len as usize..kb as usize]) {
+        if let Some((written, trunc)) =
+            sift_f2_wire::key_marks::encode_key_val_opt(&s.cols[col], v, &mut x.b[x.len as usize..kb as usize])
+        {
             x.len += written as u32;
             x.trunc |= trunc;
         }

@@ -148,7 +148,7 @@ pub extern "C" fn pg_regprefix(
             let Some(pfx) = rx.prefix() else { return REG_NOMATCH };
             let n = pfx.chars.len();
             let exact = pfx.exact;
-            let Ok(bytes) = sift_pg_base::pg::mem::checked_array_bytes::<u32>(n) else {
+            let Some(bytes) = n.checked_mul(size_of::<u32>()) else {
                 return RegexError::ESpace.code();
             };
             let dst = sift_pg_base::palloc(bytes).cast::<u32>();

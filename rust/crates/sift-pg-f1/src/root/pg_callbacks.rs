@@ -131,7 +131,7 @@ pub(crate) fn f1_log_string_overflow_rs(id: c_int, attno: c_int, path: Option<&C
         "sift_col: leaf {id} (attribute {attno}{sep}{p_str}) holds strings over {budget} bytes; the rest stay in the heap"
     );
     let hint = "Index an expression that keeps the part of the value that is used, such as left(column, 255).";
-    let _ = pg_notice(&msg, None, Some(hint));
+    crate::common::global_result(|| pg_notice(&msg, None, Some(hint)));
 }
 pub(crate) fn mcxt_create<'p>(
     parent: Option<&'p HostMemCtx>,

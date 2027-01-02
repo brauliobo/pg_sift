@@ -341,7 +341,7 @@ impl SweepAccumulator {
         if let Some(prev) = self.last.take() {
             self.held.push(prev);
         }
-        if let Ok(ext) = ExtentRange::new(BlockNo::new(start), nblocks) {
+        if let Some(ext) = ExtentRange::try_new(BlockNo::new(start), nblocks) {
             self.last = Some(ext);
         }
         self.nheld += 1;

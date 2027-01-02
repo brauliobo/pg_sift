@@ -100,7 +100,7 @@ pub unsafe extern "C" fn sift_fsst_read_table(t: *mut SiftFsst, p: *const u8, av
             return 0;
         }
         let src = sift_pg_base::guard::opt_slice(p, avail as usize);
-        let Ok((table, consumed)) = FsstTable::read_table(src) else {
+        let Some((table, consumed)) = FsstTable::try_read_table(src) else {
             return 0;
         };
         write_rust_table_to_c(&table, &mut *t);

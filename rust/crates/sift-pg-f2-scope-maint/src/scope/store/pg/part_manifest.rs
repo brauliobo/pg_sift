@@ -34,7 +34,7 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_part_read_sec_bytes(rel: Option<&HostRel>, part: *const sift_pg_col::host::types::CSiftPart, sec: *const CSiftSecDirEntry, off: u64, len: u64, dst: *mut u8,) -> Result<(), sift_host::SiftError> => { crate::scope::store::pg::pg_try_copy(|| { crate::host::sift_part_read_section_bytes( rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), part, sec.cast(), off, len, dst.cast(), ); }) };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) sift_pg_part_blocks(part: &sift_pg_col::host::types::CSiftPart,) -> Result<Vec<CSiftExtent>, sift_host::SiftError> => { let view = { sift_pg_col::host::types::OpenPart::borrow(part).ok().map(sift_pg_f2_storage::storage::abi::PartViewRef::from) } .ok_or_else(|| sift_host::SiftError::invariant("The part is not open."))?; Ok(view.blocks()) };
+    pub(crate) sift_pg_part_blocks(part: &sift_pg_col::host::types::CSiftPart,) -> Result<Vec<CSiftExtent>, sift_host::SiftError> => { let view = sift_pg_f2_storage::storage::abi::PartViewRef::from(sift_pg_col::host::types::OpenPart::from_non_null(core::ptr::NonNull::from(part))); Ok(view.blocks()) };
     pub(crate) sift_pg_col_meta_tail_apply(page: &mut [u8], compat_bit: u64, mask: u64, data: Option<&mut [u8]>, crc_off: usize, crc_from: usize,) -> Result<(), sift_host::SiftError> => { let (data_p, len) = data.map_or((ptr::null_mut(), 0), |d| (d.as_mut_ptr().cast(), d.len())); { crate::scope::store::pg::pg_try_copy(|| { crate::host::sift_col_meta_tail_apply( page.as_mut_ptr().cast(), compat_bit, mask, data_p, len, crc_off, crc_from, ); }) } };
 }
 sift_pg_base::pg_plain_fns! {

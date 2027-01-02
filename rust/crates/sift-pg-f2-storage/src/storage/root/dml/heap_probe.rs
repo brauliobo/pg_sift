@@ -319,7 +319,7 @@ impl<'a> HeapVisibilityProbe<'a> {
         let mut vm_buf = PinnedBuf::invalid();
         let mut last_block = INVALID_BLOCK_NUMBER;
         let mut visible = false;
-        let res = (|| -> Result<(), SiftError> {
+        let mut res = (|| -> Result<(), SiftError> {
             loop {
                 let packed = if !self.ordered.is_null() {
                     let mut has = false;
@@ -383,7 +383,11 @@ impl<'a> HeapVisibilityProbe<'a> {
         drop(boundary);
         drop(vm_buf);
         if !self.ordered.is_null() {
-            let _ = unsafe { sift_pg_base::host_result!(sift_f2s3_hp_tuplesort_reset_try(self.ordered.cast())) };
+            let reset_res =
+                unsafe { sift_pg_base::host_result!(sift_f2s3_hp_tuplesort_reset_try(self.ordered.cast())) };
+            if res.is_ok() {
+                res = reset_res;
+            }
         }
         self.packed.clear();
         self.ordered_pending = false;

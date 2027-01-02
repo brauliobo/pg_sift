@@ -225,11 +225,10 @@ fn enc_numeric(e: &mut Emit<'_>, p: &[u8]) -> Result<(), SiftError> {
     Ok(())
 }
 
-/// Encodes one key column value into `out` (`sift_key_enc_val`), returning `(bytes_written, truncated)`.
-pub fn encode_key_val(col: &SiftKeyCol, val: SiftKeyVal<'_>, out: &mut [u8]) -> Result<(usize, bool), SiftError> {
-    let kind =
-        SiftKeyKind::from_u8(col.kind).ok_or_else(|| SiftError::invalid(format!("invalid key kind {}", col.kind)))?;
-    let mut e = Emit::new(out);
+/// Encodes one key column value into `dst`, returning `None` if the column kind or value is unsupported.
+pub fn encode_key_val_opt(col: &SiftKeyCol, val: SiftKeyVal<'_>, dst: &mut [u8]) -> Option<(usize, bool)> {
+    let kind = SiftKeyKind::from_u8(col.kind)?;
+    let mut e = Emit::new(dst);
     match val {
         SiftKeyVal::Null => {
             let null_tag = if (col.flags & SIFT_KEYCOL_NULLS_FIRST) != 0 { 0x00 } else { 0x02 };
@@ -257,13 +256,17 @@ pub fn encode_key_val(col: &SiftKeyCol, val: SiftKeyVal<'_>, out: &mut [u8]) -> 
                 }
                 (SiftKeyKind::Uuid, SiftKeyVal::Bytes(b)) => {
                     if b.len() != 16 {
-                        return Err(SiftError::invalid(format!("a uuid key value is 16 bytes, not {}", b.len())));
+                        return None;
                     }
                     for &byte in b {
                         e.put(byte);
                     }
                 }
-                (SiftKeyKind::Numeric, SiftKeyVal::Bytes(b)) => enc_numeric(&mut e, b)?,
+                (SiftKeyKind::Numeric, SiftKeyVal::Bytes(b)) => {
+                    if enc_numeric(&mut e, b).is_err() {
+                        return None;
+                    }
+                }
                 (SiftKeyKind::Text, SiftKeyVal::Bytes(b)) => {
                     for &byte in b {
                         e.put(byte);
@@ -274,13 +277,24 @@ pub fn encode_key_val(col: &SiftKeyCol, val: SiftKeyVal<'_>, out: &mut [u8]) -> 
                     e.put(0x00);
                     e.put(0x01);
                 }
-                _ => {
-                    return Err(SiftError::invalid(format!("key value variant does not match kind {kind:?}")));
-                }
+                _ => return None,
             }
         }
     }
-    Ok((e.n, e.trunc))
+    Some((e.n, e.trunc))
+}
+
+/// Encodes one key column value into `out` (`sift_key_enc_val`), returning `(bytes_written, truncated)`.
+pub fn encode_key_val(col: &SiftKeyCol, val: SiftKeyVal<'_>, out: &mut [u8]) -> Result<(usize, bool), SiftError> {
+    let kind =
+        SiftKeyKind::from_u8(col.kind).ok_or_else(|| SiftError::invalid(format!("invalid key kind {}", col.kind)))?;
+    if let (SiftKeyKind::Uuid, SiftKeyVal::Bytes(b)) = (kind, val)
+        && b.len() != 16
+    {
+        return Err(SiftError::invalid(format!("a uuid key value is 16 bytes, not {}", b.len())));
+    }
+    encode_key_val_opt(col, val, out)
+        .ok_or_else(|| SiftError::invalid(format!("key value variant does not match kind {kind:?}")))
 }
 
 /// Encodes a key tuple into `out[..spec.key_bytes]` zero-padded (`sift_key_enc_tuple`),

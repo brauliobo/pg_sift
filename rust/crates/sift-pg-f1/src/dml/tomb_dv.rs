@@ -6,7 +6,7 @@ use sift_abi::HostMemCtx;
 pub use sift_abi::ffi::CSiftTomb;
 use sift_f1_store::tomb::{
     SIFT_DV_BITMAP, SIFT_DV_DATA_MAX, SIFT_DV_SLOT_BYTES, SiftDvDesc as RsDvDesc, SiftDvRec as RsDvRec,
-    SiftTomb as RsTomb, dv_count_slots, dv_decode, dv_encode, dv_header_slots, dv_rekey_slots,
+    SiftTomb as RsTomb, dv_count_slots, dv_decode_opt, dv_encode, dv_header_slots, dv_rekey_slots,
 };
 use sift_host::SiftError;
 const _: () = assert!(size_of::<CSiftTomb>() == 32);
@@ -140,7 +140,7 @@ pub(crate) fn dv_decode_slots(slots: &[CSiftTomb], out: &mut CSiftDvRec) {
         return;
     }
     let rs: Vec<RsTomb> = slots.iter().copied().map(RsTomb::from).collect();
-    if let Ok(dec) = dv_decode(&rs) {
+    if let Some(dec) = dv_decode_opt(&rs) {
         out.generation = dec.generation;
         out.xid = dec.xid;
         out.cid = dec.cid;

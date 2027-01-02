@@ -245,7 +245,7 @@ impl L0HeapRef {
 
 /// Validates an L0 slab page checksum matching `sift_l0_slab_sum_ok`.
 pub fn l0_slab_sum_ok(page: &[u8; BLCKSZ], allow_dir: bool) -> bool {
-    let Ok(pr) = PageReader::open(page) else {
+    let Some(pr) = PageReader::try_open(page) else {
         return false;
     };
     let hdr = L0SlabPageHeader::of(page);

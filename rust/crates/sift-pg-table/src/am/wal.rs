@@ -43,7 +43,7 @@ pub fn sift_rs_tbl_wal_action(info: u8) -> c_int {
 fn change_header(info: u8, data: &[u8]) -> Option<TblChangeHeader> {
     TblWalOp::from_info(info)?;
     let (header, rows) = data.split_at_checked(SIFT_TBL_CHANGE_HDR_SIZE)?;
-    let header = TblChangeHeader::decode(header).ok()?;
+    let header = TblChangeHeader::try_decode(header)?;
     (u64::from(header.newlen) + u64::from(header.oldlen) == rows.len() as u64).then_some(header)
 }
 pub fn sift_rs_tbl_wal_validate(info: u8, data: &[u8]) -> bool {

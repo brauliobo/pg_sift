@@ -278,6 +278,24 @@ impl DerivedRecord {
         }
     }
 
+    #[inline]
+    pub fn key_fields_from_raw(raw: &[u8; Self::WIRE_SIZE]) -> (u64, u64, u32, u32) {
+        let src_gen = u64::from_le_bytes([raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], raw[6], raw[7]]);
+        let derived_gen = u64::from_le_bytes([raw[8], raw[9], raw[10], raw[11], raw[12], raw[13], raw[14], raw[15]]);
+        let flags = u32_at(raw, core::mem::offset_of!(SiftDerivedLinkEntry, flags));
+        let ngranules = u32_at(raw, 32 + core::mem::offset_of!(PartDesc, ngranules));
+        let granule = u32_at(raw, 344);
+        let payload_slice = u32_at(raw, 348);
+        let span = if (flags & SIFT_DERIVED_GRANULE_PAYLOAD) != 0 {
+            1
+        } else if (flags & SIFT_DERIVED_PAYLOAD_SLICE) != 0 {
+            payload_slice >> 16
+        } else {
+            ngranules
+        };
+        (src_gen, derived_gen, granule, span)
+    }
+
     pub(crate) fn stamps_nonzero(&self) -> bool {
         self.lookup_stamp[0] != SiftConnStamp::default() || self.lookup_stamp[1] != SiftConnStamp::default()
     }

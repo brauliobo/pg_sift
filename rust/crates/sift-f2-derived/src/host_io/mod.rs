@@ -154,13 +154,7 @@ pub(crate) fn flush_batch<H: DerivedPageHost>(
 /// Extracts `(src_gen, derived_gen, granule, granule_span)` from raw 384-byte `SiftDerivedRecord`.
 #[inline]
 pub(crate) fn rec_key_fields(raw: &[u8; 384]) -> (u64, u64, u32, u32) {
-    if let Ok(r) = crate::record::DerivedRecord::decode(raw) {
-        return (r.link.src_gen, r.link.derived_gen, r.granule, r.granule_span());
-    }
-    let src_gen = u64::from_le_bytes(raw[0..8].try_into().unwrap_or([0; 8]));
-    let derived_gen = u64::from_le_bytes(raw[8..16].try_into().unwrap_or([0; 8]));
-    let granule = u32::from_le_bytes(raw[344..348].try_into().unwrap_or([0; 4]));
-    (src_gen, derived_gen, granule, 1)
+    crate::record::DerivedRecord::key_fields_from_raw(raw)
 }
 
 #[inline]

@@ -126,11 +126,11 @@ pub use crate::meas_mask::get_varint_u64_checked as varint_get;
 
 /// Encodes up to 3 optional byte slices into a canonical composite key
 /// (`sift_rdep_encode_composite`).
-pub fn encode_composite_key(p0: Option<&[u8]>, p1: Option<&[u8]>, p2: Option<&[u8]>) -> Result<Vec<u8>, SiftError> {
+pub fn encode_composite_key_opt(p0: Option<&[u8]>, p1: Option<&[u8]>, p2: Option<&[u8]>) -> Option<Vec<u8>> {
     let parts = [p0, p1, p2];
     let need: usize = 12 + parts.iter().filter_map(|p| p.map(<[u8]>::len)).sum::<usize>();
     if need > RDEP_MAX_CANON_KEY {
-        return Err(invalid("RDEP composite canonical key exceeds 65535 bytes"));
+        return None;
     }
     let mut out = Vec::with_capacity(need);
     for p in parts {
@@ -144,7 +144,11 @@ pub fn encode_composite_key(p0: Option<&[u8]>, p1: Option<&[u8]>, p2: Option<&[u
             }
         }
     }
-    Ok(out)
+    Some(out)
+}
+
+pub fn encode_composite_key(p0: Option<&[u8]>, p1: Option<&[u8]>, p2: Option<&[u8]>) -> Result<Vec<u8>, SiftError> {
+    encode_composite_key_opt(p0, p1, p2).ok_or_else(|| invalid("RDEP composite canonical key exceeds 65535 bytes"))
 }
 
 #[derive(Clone, Debug)]
@@ -193,7 +197,7 @@ impl RdepBuilder {
         p2: Option<&[u8]>,
         slice_id: u32,
     ) {
-        let Ok(canon) = encode_composite_key(p0, p1, p2) else {
+        let Some(canon) = encode_composite_key_opt(p0, p1, p2) else {
             self.overflow = true;
             return;
         };

@@ -73,25 +73,29 @@ pub fn compact_gran_unpack_into<'a>(
 }
 
 /// Counts total cells and byte span across a cube's granule directory.
-pub fn cube_dir_totals(cd: &PreaggCubeDesc, layout: WireLayout, pag_sec: &[u8], ngranules: u32) -> (u64, u64) {
+pub fn cube_dir_totals(
+    cd: &PreaggCubeDesc,
+    layout: WireLayout,
+    pag_sec: &[u8],
+    ngranules: u32,
+) -> Result<(u64, u64), SiftError> {
     let dir_bytes = (u64::from(ngranules) + 1) * 4;
     if u64::from(cd.gran_dir_off) + dir_bytes > pag_sec.len() as u64 {
-        return (0, 0);
+        return Ok((0, 0));
     }
     let last_val = read_gran_dir_u32(pag_sec, cd.gran_dir_off, ngranules);
     if !layout.is_byte_dir() {
         let cells = u64::from(last_val);
-        return (cells, cells * (cd.wire_cell_size(layout) as u64));
+        return Ok((cells, cells * (cd.wire_cell_size(layout) as u64)));
     }
     let mut cell_count = 0u64;
     for g in 0..ngranules {
         let s0 = read_gran_dir_u32(pag_sec, cd.gran_dir_off, g);
         let s1 = read_gran_dir_u32(pag_sec, cd.gran_dir_off, g + 1);
-        if let Ok(gc) = crate::assemble::gran_cell_count(cd, layout, pag_sec, [s0, s1]) {
-            cell_count += u64::from(gc.ncells);
-        }
+        let gc = crate::assemble::gran_cell_count(cd, layout, pag_sec, [s0, s1])?;
+        cell_count += u64::from(gc.ncells);
     }
-    (cell_count, u64::from(last_val))
+    Ok((cell_count, u64::from(last_val)))
 }
 
 impl PreaggCubeDesc {

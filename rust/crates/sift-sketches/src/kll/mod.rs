@@ -149,13 +149,13 @@ impl Kll {
 
     /// Creates an empty KLL sketch with parameter `k` (`64..=1024`) and explicit `seed`
     /// (matching `sift_kll_init_seeded`).
-    pub fn with_seed(k: u16, seed: u64) -> Result<Self, SiftError> {
+    pub fn try_with_seed(k: u16, seed: u64) -> Option<Self> {
         if !(KLL_K_MIN..=KLL_K_MAX).contains(&k) {
-            return Err(invalid_param("KLL k must be between 64 and 1024"));
+            return None;
         }
         let mut rng = KLL_SEED ^ seed ^ u64::from(k);
         let parity_bits = splitmix64_next(&mut rng);
-        Ok(Self {
+        Some(Self {
             k,
             l0_sorted: true,
             n: 0,
@@ -166,6 +166,10 @@ impl Kll {
             tcap: total_cap(u32::from(k), 1),
             levels: vec![Vec::new()],
         })
+    }
+
+    pub fn with_seed(k: u16, seed: u64) -> Result<Self, SiftError> {
+        Self::try_with_seed(k, seed).ok_or_else(|| invalid_param("KLL k must be between 64 and 1024"))
     }
 
     /// Sketch accuracy parameter `k`.
@@ -390,10 +394,13 @@ impl Kll {
         Ok(ps.iter().map(|&p| self.quantile_from_view(&view, p)).collect())
     }
 
-    /// Computes quantiles excluding any values in `excluded`
-    /// (exact parity with `sift_kll_quantiles_without`).
-    pub fn quantiles_without(&self, excluded: &[f64], ps: &[f64]) -> Result<Vec<f64>, SiftError> {
-        let view = self.validated_weighted_view(ps)?;
+    /// Computes quantiles excluding any values in `excluded`, returning `None`
+    /// when `ps` is out of `[0.0, 1.0]` or no values remain after exclusions.
+    pub fn quantiles_without_opt(&self, excluded: &[f64], ps: &[f64]) -> Option<Vec<f64>> {
+        if self.n == 0 || ps.iter().any(|&p| !(0.0..=1.0).contains(&p)) {
+            return None;
+        }
+        let view = self.weighted_view();
         let m = view.len();
         let mut weights = Vec::with_capacity(m);
         let mut left = 0.0_f64;
@@ -407,7 +414,7 @@ impl Kll {
             left += w;
         }
         if left <= 0.0 {
-            return Err(invalid_param("no values remain after exclusions"));
+            return None;
         }
         let mut first = 0usize;
         while weights[first] <= 0.0 {
@@ -438,7 +445,14 @@ impl Kll {
             };
             out.push(v);
         }
-        Ok(out)
+        Some(out)
+    }
+
+    /// Computes quantiles excluding any values in `excluded`
+    /// (exact parity with `sift_kll_quantiles_without`).
+    pub fn quantiles_without(&self, excluded: &[f64], ps: &[f64]) -> Result<Vec<f64>, SiftError> {
+        let _ = self.validated_weighted_view(ps)?;
+        self.quantiles_without_opt(excluded, ps).ok_or_else(|| invalid_param("no values remain after exclusions"))
     }
 }
 

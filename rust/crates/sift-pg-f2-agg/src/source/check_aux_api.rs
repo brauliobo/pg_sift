@@ -106,30 +106,32 @@ impl AuxExternalHooks for AuxHooks {
         }
     }
 
-    fn unpack_byte_dir_gran(&mut self, is_soa: bool, cd_raw: &[u8], raw: &[u8], out: &mut Vec<u8>) -> Option<u32> {
+    fn unpack_byte_dir_gran(
+        &mut self,
+        is_soa: bool,
+        cd_raw: &[u8],
+        raw: &[u8],
+        out: &mut Vec<u8>,
+    ) -> Result<u32, sift_host::SiftError> {
         if cd_raw.len() < size_of::<SiftPreaggCubeDesc>() {
-            return None;
+            return Err(sift_host::SiftError::corrupt_data("truncated preagg cube descriptor"));
         }
         let cd = unsafe { ptr::read_unaligned(cd_raw.as_ptr().cast::<SiftPreaggCubeDesc>()) };
         let mut unpacked: Vec<u8> = Vec::new();
-        let res = if is_soa {
+        let gc = if is_soa {
             soa_gran_unpack_projected_into(&cd, raw, None, |need| {
                 unpacked.resize(need, 0);
                 Some(unpacked.as_mut_slice())
-            })
-            .ok()
-            .map(|r| r.ncells)
+            })?
+            .ncells
         } else {
             compact_gran_unpack_into(&cd, raw, |need| {
                 unpacked.resize(need, 0);
                 Some(unpacked.as_mut_slice())
-            })
-            .ok()
+            })?
         };
-        res.map(|gc| {
-            out.extend_from_slice(&unpacked);
-            gc as u32
-        })
+        out.extend_from_slice(&unpacked);
+        Ok(gc as u32)
     }
 }
 

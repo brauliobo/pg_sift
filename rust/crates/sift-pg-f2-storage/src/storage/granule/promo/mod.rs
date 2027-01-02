@@ -15,7 +15,7 @@ use core::ptr;
 use sift_abi::col::SIFT_COLTAG_UNKNOWN;
 use sift_f2_part::promo_codec::{
     PromoShape, SIFT_PROMO_ARENA_ROW, SIFT_PROMO_FMT_MAX, SIFT_PROMO_GRANULE_PERCENT, SIFT_PROMO_MIN_ROWS,
-    SIFT_PROMO_NSLOTS, SIFT_PROMO_PART_PERMILLE, SIFT_PROMO_SAMPLE, format_non_float_value, key_f64, pick_slot,
+    SIFT_PROMO_NSLOTS, SIFT_PROMO_PART_PERMILLE, SIFT_PROMO_SAMPLE, key_f64, pick_slot,
     promo_valid as promo_shape_valid, promo_value as promo_shape_value, slot_promo_shape, tag_is_text,
 };
 #[inline]
@@ -38,12 +38,12 @@ const fn promo_valid(pm: CPromoSpec) -> bool {
 const fn slot_promo(slot: usize) -> CPromoSpec {
     from_shape(slot_promo_shape(slot))
 }
-fn format_value(pm: CPromoSpec, v: i64, out: &mut [u8]) -> Result<usize, sift_host::SiftError> {
+fn format_value(pm: CPromoSpec, v: i64, out: &mut [u8]) -> Option<usize> {
     if pm.kind == SIFT_PROMO_FLOAT64 {
         let n = unsafe { sift_f2d_gran_double_shortest(key_f64(v), out.as_mut_ptr().cast::<c_char>()) };
-        return Ok(n.max(0) as usize);
+        return Some(n.max(0) as usize);
     }
-    format_non_float_value(to_shape(pm), v, out)
+    sift_f2_part::promo_codec::format_non_float_value_opt(to_shape(pm), v, out)
 }
 fn roundtrip_promo(pm: CPromoSpec, s: &[u8]) -> Option<i64> {
     if s.is_empty() || s.len() >= SIFT_PROMO_FMT_MAX {
@@ -51,7 +51,7 @@ fn roundtrip_promo(pm: CPromoSpec, s: &[u8]) -> Option<i64> {
     }
     let v = promo_value(pm, s)?;
     let mut back = [0u8; SIFT_PROMO_FMT_MAX];
-    let blen = format_value(pm, v, &mut back).ok()?;
+    let blen = format_value(pm, v, &mut back)?;
     (blen == s.len() && &back[..blen] == s).then_some(v)
 }
 fn row_is_typed(pm: CPromoSpec, s: &[u8], tag: u8) -> Option<i64> {

@@ -188,7 +188,7 @@ pub unsafe extern "C" fn sift_kll_init_seeded(s: *mut SiftKll, k: u16, seed: u64
         if s.is_null() {
             return false;
         }
-        let Ok(seed_kll) = Kll::with_seed(k, seed) else {
+        let Some(seed_kll) = Kll::try_with_seed(k, seed) else {
             return false;
         };
         let cap = 64u32;

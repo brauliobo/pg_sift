@@ -217,13 +217,13 @@ pub fn tomb_page_prefix<T: Copy + Into<SiftTomb>>(mut entries: &[T], room: usize
     Ok(count)
 }
 
-/// Decodes a `DVEC` record from `slots`.
-pub fn dv_decode(slots: &[SiftTomb]) -> Result<SiftDvRec, SiftError> {
-    let nslots = dv_slots_of(slots).ok_or_else(|| corrupt_data("malformed DVEC slot sequence"))?;
+/// Decodes a `DVEC` record from `slots`, returning `None` if malformed.
+pub fn dv_decode_opt(slots: &[SiftTomb]) -> Option<SiftDvRec> {
+    let nslots = dv_slots_of(slots)?;
     let key = slots[0].key;
     for (i, s) in slots[1..nslots].iter().enumerate() {
         if s.kind != SiftTombKind::DvecBody as u16 || s.key != key || usize::from(s.flags) != i + 1 {
-            return Err(corrupt_data("corrupt DVEC_BODY slot header"));
+            return None;
         }
     }
     let desc = SiftDvDesc::from_bytes(&slots[1].body_payload());
@@ -231,7 +231,7 @@ pub fn dv_decode(slots: &[SiftTomb]) -> Result<SiftDvRec, SiftError> {
     for s in &slots[2..nslots] {
         data.extend_from_slice(&s.body_payload());
     }
-    Ok(SiftDvRec {
+    Some(SiftDvRec {
         generation: slots[0].succ,
         xid: slots[0].xid,
         cid: slots[0].cid,
@@ -239,6 +239,12 @@ pub fn dv_decode(slots: &[SiftTomb]) -> Result<SiftDvRec, SiftError> {
         bitmap: (slots[0].flags & SIFT_DV_BITMAP) != 0,
         data,
     })
+}
+
+/// Decodes a `DVEC` record from `slots`.
+pub fn dv_decode(slots: &[SiftTomb]) -> Result<SiftDvRec, SiftError> {
+    let _ = dv_slots_of(slots).ok_or_else(|| corrupt_data("malformed DVEC slot sequence"))?;
+    dv_decode_opt(slots).ok_or_else(|| corrupt_data("corrupt DVEC_BODY slot header"))
 }
 
 /// Rekeys a `DVEC` record's slots to `(new_gen, new_part)` (`sift_dv_rekey_slots`).

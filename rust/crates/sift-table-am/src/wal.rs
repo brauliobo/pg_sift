@@ -70,14 +70,11 @@ pub struct TblChangeHeader {
 }
 
 impl TblChangeHeader {
-    pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
+    pub fn try_decode(bytes: &[u8]) -> Option<Self> {
         if bytes.len() < SIFT_TBL_CHANGE_HDR_SIZE {
-            return Err(SiftError::corrupt_other_data(format!(
-                "sift_table WAL header truncated: {} bytes (need {SIFT_TBL_CHANGE_HDR_SIZE})",
-                bytes.len()
-            )));
+            return None;
         }
-        Ok(Self {
+        Some(Self {
             rlocator: WalRelLocator {
                 spc_oid: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
                 db_oid: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
@@ -85,6 +82,15 @@ impl TblChangeHeader {
             },
             newlen: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]),
             oldlen: u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]),
+        })
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
+        Self::try_decode(bytes).ok_or_else(|| {
+            SiftError::corrupt_other_data(format!(
+                "sift_table WAL header truncated: {} bytes (need {SIFT_TBL_CHANGE_HDR_SIZE})",
+                bytes.len()
+            ))
         })
     }
 }

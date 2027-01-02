@@ -160,6 +160,9 @@ pub(in crate::plan::join) fn dim_rels<'a>(d: &'a CSiftAggJoinDim) -> PgSet<'a> {
 pub(in crate::plan::join) fn dim_rel<'a>(d: &CSiftAggJoinDim) -> Result<PgRef<'a, RelOptInfo>, SiftError> {
     unsafe { sift_pg_base::pg::planner::live(d.rel) }
 }
+pub(in crate::plan::join) fn dim_rel_opt<'a>(d: &CSiftAggJoinDim) -> Option<PgRef<'a, RelOptInfo>> {
+    unsafe { PgRef::from_raw(d.rel.cast()) }
+}
 pub(in crate::plan::join) fn dim_path<'a>(d: &CSiftAggJoinDim) -> Option<PgRef<'a, Path>> {
     unsafe { PgRef::from_raw(d.path.cast()) }
 }

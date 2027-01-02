@@ -122,7 +122,13 @@ pub trait AuxExternalHooks {
     fn check_dist_packed(&mut self, ref_bytes: &[u8; 8], set: &[u8]) -> bool;
     fn check_sketch_spec(&mut self, spec_bytes: &[u8; 8], ncols: u16) -> bool;
     fn check_sketch_blob(&mut self, is_hll: bool, blob: &[u8]) -> bool;
-    fn unpack_byte_dir_gran(&mut self, is_soa: bool, cd_raw: &[u8], raw: &[u8], out: &mut Vec<u8>) -> Option<u32>;
+    fn unpack_byte_dir_gran(
+        &mut self,
+        is_soa: bool,
+        cd_raw: &[u8],
+        raw: &[u8],
+        out: &mut Vec<u8>,
+    ) -> Result<u32, sift_host::SiftError>;
 }
 
 pub(super) use sift_abi::bytes::range_within;

@@ -6,7 +6,7 @@ use core::ffi::c_char;
 use sift_abi::HostMemCtx;
 use sift_f2_part::rdep::{
     RdepDirHdr, RdepEntry, SIFT_RDEP_ENC_BITMAP, SIFT_RDEP_ENC_DELTA, SIFT_RDEP_ENC_RUNS, SIFT_RDEP_ENC_SINGLETON,
-    SIFT_RDEP_MAGIC, SIFT_RDEP_VERSION, encode_composite_key, rdep_i64_key, varint_put,
+    SIFT_RDEP_MAGIC, SIFT_RDEP_VERSION, rdep_i64_key, varint_put,
 };
 const RDEP_MAX_CANON_KEY: usize = u16::MAX as usize;
 const RDEP_BITMAP_MAX_BITS: u32 = 1u32 << 24;
@@ -142,7 +142,7 @@ pub fn sift_rdep_add_composite(
         }
         let off = builder.keys_len as u32;
         let [a, b, c] = parts;
-        let Ok(bytes) = encode_composite_key(a, b, c) else {
+        let Some(bytes) = sift_f2_wire::rdep::encode_composite_key_opt(a, b, c) else {
             builder.overflow = true;
             return;
         };

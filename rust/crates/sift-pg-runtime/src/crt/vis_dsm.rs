@@ -347,9 +347,12 @@ pub(crate) fn reap_warm(entries: &[&DsmDirEnt]) -> Result<(), SiftError> {
 pub(crate) fn mapped_bytes_table() -> Option<&'static [DsmDynBytes; DSM_DYN_MAX]> {
     let held = AddinLock::exclusive();
     let size = size_of::<[DsmDynBytes; DSM_DYN_MAX]>();
-    let (at, found) = fixed_memory(&held, c"pg_sift_dsm_dyn_bytes", size).ok().flatten()?;
     // SAFETY: the memory has this size and stays mapped; every field is atomic, and zero is valid.
     unsafe {
+        let (at, found) = sift_pg_base::pg::frame::global::result_out(None, |out| {
+            *out = fixed_memory(&held, c"pg_sift_dsm_dyn_bytes", size)?;
+            Ok(())
+        })?;
         if !found {
             sift_pg_base::zero::zero_slice(at.as_ptr().cast::<u8>(), size);
         }

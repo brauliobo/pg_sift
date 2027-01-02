@@ -314,7 +314,9 @@ pub(crate) unsafe fn sift_preagg_family_meta_serialize(
         };
         let cubes_out: &mut [SiftPreaggCubeMeta] = super::write_pod_and_tail(buf, &mhdr, nc);
         for (k, rcd) in r_cds.iter().enumerate() {
-            let (cell_count, cells_bytes) = sift_f2_preagg::wire::cube::cube_dir_totals(rcd, layout, raw, ng as u32);
+            let (cell_count, cells_bytes) = sift_pg_base::pg::error::callback_result(
+                sift_f2_preagg::wire::cube::cube_dir_totals(rcd, layout, raw, ng as u32),
+            );
             let dist_share = if (rcd.ndistinct > 0 || rcd.nsketches > 0) && total_dist_cubes > 0 {
                 dist_bytes / total_dist_cubes
             } else {

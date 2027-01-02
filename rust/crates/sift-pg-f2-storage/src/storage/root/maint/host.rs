@@ -166,7 +166,7 @@ pub(super) fn insp_pages_exact_rs(rel: &HostRel, nblocks: u32, bytes: &mut [u64]
                 bytes[17] += BLCKSZ as u64;
                 continue;
             }
-            let Ok(pv) = PageReader::open(page) else {
+            let Some(pv) = PageReader::try_open(page) else {
                 bytes[17] += BLCKSZ as u64;
                 continue;
             };
