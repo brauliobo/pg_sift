@@ -25,7 +25,6 @@ pub(crate) use crate::consts::{COL_TEST_NOT_SET, COL_TEST_SET};
 pub(crate) const COL_TEST_STRS: u32 = sift_col_api::ColTestKind::Strs as u32;
 const SIFT_CSTRSET_MIN: usize = 8;
 pub use sift_pg_col::host::types::{SiftCStrSetC, SiftCTestC, SiftColPredC};
-#[inline]
 fn set_has(t: &SiftCTestC, k: i64) -> bool {
     if t.set.is_null() || t.nset == 0 {
         return false;
@@ -116,15 +115,12 @@ fn ctest_keys(t: &mut SiftCTestC, ks: &mut [i64], negate: bool) {
         }
     }
 }
-#[inline]
 fn val_as_i64(v: &SiftColValueC) -> i64 {
     v.v as i64
 }
-#[inline]
 fn val_as_f64(v: &SiftColValueC) -> f64 {
     f64::from_bits(v.v as u64)
 }
-#[inline]
 fn const_span(def: &SiftColDef, v: &SiftColValueC) -> (i64, i64) {
     if def.store == SIFT_COLS_INT {
         let k = val_as_i64(v);

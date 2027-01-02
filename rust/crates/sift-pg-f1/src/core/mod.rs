@@ -1,5 +1,4 @@
 use core::ffi::{CStr, c_int};
-#[inline]
 pub(crate) fn f1_limit(name: &CStr, def: i64) -> i64 {
     #[cfg(feature = "host-pg")]
     {
@@ -11,7 +10,6 @@ pub(crate) fn f1_limit(name: &CStr, def: i64) -> i64 {
         def
     }
 }
-#[inline]
 pub(crate) fn f1_log_string_overflow(id: c_int, attno: c_int, path: &CStr, budget: i64) {
     #[cfg(feature = "host-pg")]
     {
@@ -86,12 +84,10 @@ pub struct SiftCKeyedWalkC {
     pub last: u32,
 }
 sift_pg_base::from_zeros!(SiftCKeyedWalkC);
-#[inline]
 pub(crate) const fn words_of(n: u32) -> usize {
     (n as usize).div_ceil(64)
 }
 pub(crate) use crate::common::bit_test;
-#[inline]
 pub(crate) fn str_prefix(s: &[u8]) -> i64 {
     let mut b = 0u64;
     for i in 0..8 {
@@ -99,14 +95,12 @@ pub(crate) fn str_prefix(s: &[u8]) -> i64 {
     }
     (b ^ 0x8000_0000_0000_0000) as i64
 }
-#[inline]
 pub(crate) fn swar_popcount64(mut x: u64) -> u32 {
     x -= (x >> 1) & 0x5555_5555_5555_5555;
     x = (x & 0x3333_3333_3333_3333) + ((x >> 2) & 0x3333_3333_3333_3333);
     x = (x + (x >> 4)) & 0x0F0F_0F0F_0F0F_0F0F;
     (x.wrapping_mul(0x0101_0101_0101_0101) >> 56) as u32
 }
-#[inline]
 pub(crate) fn reset_cvals_bitmaps(v: &mut SiftCValsC, count: u32, clear_eoff: bool, clear_noted: bool) {
     unsafe {
         v.nulls.clear(count);

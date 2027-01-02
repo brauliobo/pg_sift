@@ -3,21 +3,6 @@ use sift_abi::HostMemCtx;
 use sift_f1_store::conn_keys_probe_records::{KeySet, KeySetBuilder, KeyStats, PROBE_SEEN_MAX};
 use sift_host::SiftError;
 use std::collections::HashMap;
-pub fn sift_conn_keys_sort_unique(a: &mut [i64], n: u32) -> u32 {
-    if n == 0 {
-        return 0;
-    }
-    let sl = a;
-    sl.sort_unstable();
-    let mut k = 0usize;
-    for i in 0..sl.len() {
-        if k == 0 || sl[i] != sl[k - 1] {
-            sl[k] = sl[i];
-            k += 1;
-        }
-    }
-    k as u32
-}
 /// The keys of `parent`, or null when they need more than `limit` bytes.
 pub fn sift_rs_conn_keyset_load<'a>(
     cx: &'a HostMemCtx,

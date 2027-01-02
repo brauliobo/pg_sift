@@ -52,35 +52,27 @@ unsafe extern "C" {
     static sift_test_no_roots: bool;
 }
 pub(crate) use crate::common::{xid_is_normal, xid_precedes_or_equals as xid_precedes_or_eq};
-#[inline]
 pub(crate) fn dv_key(seg_gen: u64, u: u32) -> u64 {
     sift_f1_store::tomb::sift_dv_key(seg_gen, u)
 }
-#[inline]
 pub(crate) fn hf_taken_add(delta: i64) {
     unsafe { sift_col_hf_taken += delta };
 }
-#[inline]
 pub(crate) fn hf_ignore_tombs() -> bool {
-    let q = pg::isolation_flags();
-    q.2
+    pg::isolation_flags().2
 }
-#[inline]
 pub(crate) fn jitter() {
     pg::col_jitter();
 }
-#[inline]
 pub(crate) fn vis_reset_pages(src: &mut SiftColSourceC) {
     src.vis.heap_pages = 0;
 }
-#[inline]
 pub(crate) fn test_no_roots() -> bool {
     unsafe { sift_test_no_roots }
 }
 pub(crate) unsafe fn bits_count(sel: &crate::abi::ws::SiftColSelC) -> u32 {
     sift_simd::bits::bits_count(unsafe { opt_slice(sel.bits, sel.nwords as usize) }) as u32
 }
-#[inline]
 pub(crate) fn gkept_stat_bump(idx: usize) {
     #[cfg(feature = "testing")]
     if idx < 4 {
@@ -89,40 +81,31 @@ pub(crate) fn gkept_stat_bump(idx: usize) {
     #[cfg(not(feature = "testing"))]
     let _ = idx;
 }
-#[inline]
 pub(crate) fn vis_has_heap(src: &SiftColSourceC) -> bool {
     !src.vis.heap.is_null()
 }
-#[inline]
 pub(crate) fn pred_is_bound(p: &SiftColPredC) -> bool {
     matches!(p.op, 3..=6)
 }
-#[inline]
 pub(crate) fn collate_is_c(collid: u32) -> bool {
     pg::collate_is_c(u64::from(collid)) != 0
 }
-#[inline]
 pub(crate) fn cgord_free_cap(is_str: bool) -> u64 {
     pg::cgord_free_cap(is_str)
 }
-#[inline]
 pub(crate) fn cgord_mem_cap(non_c_str: bool, rows: u64) -> u64 {
     pg::cgord_mem_cap(non_c_str, rows)
 }
-#[inline]
 pub(crate) fn dir_bytes(d: &crate::abi::src::SiftDirSnapshotC) -> usize {
     size_of::<CSiftDirSnapshot>() + (d.nsegs.max(0) as usize) * size_of::<SiftSegEntry>()
 }
 pub(crate) use crate::seg::pagg_super::seg_keyed as cseg_keyed;
-#[inline]
 pub(crate) fn cseg_unit_sb(seg: Segment<'_>, u: u32) -> u32 {
     seg.units()[u as usize].id
 }
-#[inline]
 pub(crate) fn cseg_unit_of_block(seg: Segment<'_>, blk: u32) -> u32 {
     crate::seg::core::unit_of_sb(seg, crate::wbuf::block_sb(blk))
 }
-#[inline]
 pub(crate) fn gkept_register() {
     pg::register_kept();
 }
@@ -135,36 +118,35 @@ pub(crate) fn damage_data_try(msg: &CStr, err: &mut SiftErrBuf) -> SiftStatus {
 pub(crate) fn invariant_fail_try(msg: &CStr, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::invariant(msg.as_ptr(), err) }.0
 }
-pub(crate) unsafe fn hf_open_pg_try(src: &mut SiftColSourceC) -> Result<(), SiftError> {
-    src.hflog = ptr::null_mut();
+pub(crate) fn hf_open_pg_try(src: &mut SiftColSourceC) -> Result<(), SiftError> {
+    src.set_hf_log(None);
     src.hf = 0;
     unsafe { sift_pg_base::zero::zero_slice(&raw mut src.hfmemo, 1) };
     let tq = pg::isolation_flags();
-    let is_ser = tq.0 != 0;
-    let skip = tq.1;
-    if skip || (src.flags & COLO_TABLE) != 0 || is_ser {
+    if tq.1 || (src.flags & COLO_TABLE) != 0 || tq.0 != 0 {
         return Ok(());
     }
-    let sq = unsafe { pg::reader_xmin(&*src.snap) };
-    let xmin = sq.0;
-    let snap_type = sq.1;
+    let Some(snap) = src.snapshot() else { return Ok(()) };
+    let (xmin, snap_type) = unsafe { pg::reader_xmin(snap) };
     if snap_type == i64::from(SNAPSHOT_MVCC)
         && xid_is_normal(xmin)
         && unsafe { sift_col_track_on(src.storage().as_ptr()) }
+        && let Some(log) = crate::root::tomblog::col_log_impl(src.storage(), true)?
     {
-        let log = crate::root::tomblog::col_log_impl(src.storage(), true)?
-            .map_or(core::ptr::null_mut(), sift_abi::HostF1Log::as_ptr);
-        src.hflog = log;
-        if !log.is_null() {
-            src.hfgen = unsafe { (*log.cast::<CSiftTombLog>()).generation };
-        }
+        let log_ptr = log.as_ptr();
+        src.set_hf_log(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(log_ptr) });
+        src.hfgen = unsafe { (*log_ptr.cast::<CSiftTombLog>()).generation };
     }
     Ok(())
 }
-unsafe fn tomb_state(src: &mut SiftColSourceC) -> (&mut CSiftTombLog, &sift_abi::HostSnap, &mut CSiftTombMemo) {
-    unsafe { (&mut *src.hflog.cast(), &*src.snap, &mut *(&raw mut src.hfmemo).cast()) }
+fn tomb_state(
+    src: &mut SiftColSourceC,
+) -> Result<(&mut CSiftTombLog, &sift_abi::HostSnap, &mut CSiftTombMemo), SiftError> {
+    let log = src.hf_log().ok_or_else(|| SiftError::invariant("missing tombstone log"))?.as_ptr();
+    let snap = src.snapshot().ok_or_else(|| SiftError::invariant("missing scan snapshot"))?.as_ptr();
+    Ok(unsafe { (&mut *log.cast(), &*snap, &mut *(&raw mut src.hfmemo).cast()) })
 }
-pub(crate) unsafe fn hf_deleted_pg_try(
+pub(crate) fn hf_deleted_pg_try(
     src: &mut SiftColSourceC,
     first: u32,
     nblocks: u32,
@@ -175,13 +157,15 @@ pub(crate) unsafe fn hf_deleted_pg_try(
             return Ok(false);
         }
         sift_col_hf_asked += i64::from(nblocks);
-        let (log, snap, memo) = tomb_state(src);
+        let (log, snap, memo) = tomb_state(src)?;
         log.deleted_blocks(snap, (first, nblocks), mask, Some(memo))
     }
 }
-pub(crate) unsafe fn hf_on_pg_try(src: &mut SiftColSourceC) -> Result<bool, SiftError> {
+pub(crate) fn hf_on_pg_try(src: &mut SiftColSourceC) -> Result<bool, SiftError> {
     unsafe {
-        if src.hflog.is_null() || (!src.dvov.is_null() && (*src.dvov.cast::<ColDvOvC<'_>>()).stale) {
+        let Some(log) = src.hf_log() else { return Ok(false) };
+        let log_ptr = log.as_ptr();
+        if src.dvov_ref().is_some_and(|dv| dv.stale) {
             return Ok(false);
         }
         if src.hf == 0 {
@@ -189,7 +173,7 @@ pub(crate) unsafe fn hf_on_pg_try(src: &mut SiftColSourceC) -> Result<bool, Sift
             sift_pg_base::host_result!(sift_rs_col_track_ok(
                 Some(src.storage()),
                 Some(src.heap()),
-                src.snap.as_ref(),
+                src.snapshot(),
                 &mut ok
             ))?;
             src.hf = if ok { 1 } else { -1 };
@@ -197,22 +181,20 @@ pub(crate) unsafe fn hf_on_pg_try(src: &mut SiftColSourceC) -> Result<bool, Sift
                 sift_pg_base::host_result!(sift_rs_col_track_ask(Some(src.storage()), Some(src.heap())))?;
             }
         }
-        Ok(src.hf > 0 && (*src.hflog.cast::<CSiftTombLog>()).generation == src.hfgen)
+        Ok(src.hf > 0 && (*log_ptr.cast::<CSiftTombLog>()).generation == src.hfgen)
     }
 }
-pub(crate) unsafe fn hf_stamped_pg(src: &SiftColSourceC, stamp: u32) -> bool {
-    unsafe {
-        if src.hflog.is_null() {
-            return false;
-        }
-        let tq = pg::isolation_flags();
-        if tq.3 {
-            return true;
-        }
-        let sq = pg::reader_xmin(&*src.snap);
-        let xmin = sq.0;
-        xid_is_normal(stamp) && xid_precedes_or_eq(stamp, xmin)
+pub(crate) fn hf_stamped_pg(src: &SiftColSourceC, stamp: u32) -> bool {
+    if src.hf_log().is_none() {
+        return false;
     }
+    let tq = pg::isolation_flags();
+    if tq.3 {
+        return true;
+    }
+    let Some(snap) = src.snapshot() else { return false };
+    let xmin = unsafe { pg::reader_xmin(snap) }.0;
+    xid_is_normal(stamp) && xid_precedes_or_eq(stamp, xmin)
 }
 pub(crate) fn vis_sb_mask_try(
     vis: &SiftColVisibilityC,
@@ -221,12 +203,12 @@ pub(crate) fn vis_sb_mask_try(
 ) -> Result<(), SiftError> {
     unsafe { pg::sb_mask(ptr::from_ref(vis).cast(), u64::from(sb), mask.as_mut_ptr()) }
 }
-pub(crate) unsafe fn tomb_deleted_in_try(
+pub(crate) fn tomb_deleted_in_try(
     src: &mut SiftColSourceC,
     sb: u32,
     lacking: &crate::seg::pagg_super::PageMask,
 ) -> Result<bool, SiftError> {
-    let (log, snap, memo) = unsafe { tomb_state(src) };
+    let (log, snap, memo) = tomb_state(src)?;
     log.deleted_in(snap, (sb * sb_pages(), sb_pages()), lacking, Some(memo))
 }
 pub(crate) unsafe fn cseg_gorder_strkeys_try(

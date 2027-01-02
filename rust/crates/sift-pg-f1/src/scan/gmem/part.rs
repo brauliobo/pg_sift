@@ -93,7 +93,7 @@ pub(in crate::scan) unsafe fn store_order(
     collid: u32,
     free: Option<&[GFreeTokC]>,
 ) -> Result<OrderPin, SiftError> {
-    let cache = if free.is_some() { src.dvov.is_null() } else { gkept_named(src) };
+    let cache = if free.is_some() { !src.has_dvov() } else { gkept_named(src) };
     if !cache || mcxt_mem_allocated(cx) as usize > GKEPT_BYTES {
         return Ok(OrderPin::local(order));
     }
@@ -108,7 +108,7 @@ pub(in crate::scan) unsafe fn store_order(
     }
 }
 pub(in crate::scan) fn gkept_find_free_impl(src: &SiftColSourceC, of: MemKey, tok: &[GFreeTokC]) -> Option<OrderPin> {
-    if !src.dvov.is_null() {
+    if src.has_dvov() {
         return None;
     }
     let loc = src.storage().locator();

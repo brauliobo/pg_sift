@@ -44,7 +44,6 @@ struct SiftScopeSpecsHeadC {
     n: c_int,
     s: [Option<core::ptr::NonNull<SiftScopeSpecHeadC>>; crate::abi::bm::SIFT_SCOPE_MAX],
 }
-#[inline]
 fn hyb_vtype(cls: c_int) -> c_int {
     let cu = cls as u32;
     (if cu == SAGG_C_F64 {

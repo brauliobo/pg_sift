@@ -27,13 +27,27 @@ sift_pg_base::from_zeros!(SiftColSelC);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftColUnitC {
-    pub src: *mut u8,
+    src: *mut u8,
     pub sb: u32,
     pub nrows: u32,
     pub in_wbuf: bool,
     pub nsu: u32,
     pub except: c_int,
-    pub priv_ptr: *mut c_void,
+    priv_ptr: *mut c_void,
+}
+#[cfg(feature = "host-pg")]
+impl SiftColUnitC {
+    pub fn src_ref<T>(&self) -> Option<sift_pg_base::pg::borrow::PgRef<'_, T>> {
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(self.src.cast()) }
+    }
+    pub fn priv_ref<T>(&self) -> Option<sift_pg_base::pg::borrow::PgRef<'_, T>> {
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(self.priv_ptr.cast()) }
+    }
+    /// # Safety
+    /// `src` and `priv_ptr` must be valid for the open unit's lifetime.
+    pub unsafe fn set_handles<S, P>(&mut self, src: &mut S, priv_ptr: &mut P) {
+        (self.src, self.priv_ptr) = (ptr::from_mut(src).cast(), ptr::from_mut(priv_ptr).cast());
+    }
 }
 #[cfg(feature = "host-pg")]
 sift_pg_base::from_zeros!(SiftColUnitC);
@@ -397,7 +411,6 @@ pub struct SiftBoundC {
 }
 sift_pg_base::from_zeros!(SiftBoundC);
 impl From<SiftBound> for SiftBoundC {
-    #[inline]
     fn from(b: SiftBound) -> Self {
         Self { len: b.len, ncomp: b.ncomp, bytes: b.bytes }
     }

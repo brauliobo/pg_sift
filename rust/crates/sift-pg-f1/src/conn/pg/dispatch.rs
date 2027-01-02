@@ -177,7 +177,6 @@ pub(crate) fn sift_r3_scope_carry_info(
 pub(crate) fn sift_r3_scope_parent_rows(rel: &HostRel) -> Result<f64, SiftError> {
     Ok(unsafe { pg::table_relation_estimate_size(rel.as_ptr().cast(), true) }?.2)
 }
-#[inline]
 pub(crate) fn sift_r3_scope_maint_work_mem_kb() -> usize {
     unsafe { maintenance_work_mem as usize }
 }

@@ -183,7 +183,7 @@ pub unsafe fn scan_load_mem_impl(src: &mut SiftColSourceC, preds: &[SiftColPredC
 }
 pub use self::scan_load_mem_impl as sift_rs_scan_load_mem;
 pub(crate) unsafe fn col_hf_block_any_impl(src: &mut SiftColSourceC, blk: u32) -> Result<bool, SiftError> {
-    unsafe {
+    {
         let Some(slot) = src.hfblocks.slot(src.hfgen, blk) else { return col_hf_deleted_impl(src, blk, 1, None) };
         if let Some(any) = src.hfblocks.entry(slot).any {
             SIFT_COL_HF_BLOCK_HITS.fetch_add(1, Ordering::Relaxed);
@@ -206,8 +206,10 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
             *gone = offsets;
             return Ok(ok);
         }
-        let (log, memo) =
-            (&mut *src.hflog.cast::<CSiftTombLog>(), (&raw mut src.hfmemo).cast::<CSiftTombMemo>().as_mut());
+        let (log, memo) = (
+            &mut *src.hf_log().unwrap().as_ptr().cast::<CSiftTombLog>(),
+            (&raw mut src.hfmemo).cast::<CSiftTombMemo>().as_mut(),
+        );
         let ok = log.deleted_offsets(src.storage(), &*src.snap, blk, 4096, gone, memo)?;
         if let Some(slot) = slot {
             src.hfblocks.entry(slot).gone = Some((ok, *gone));
@@ -216,5 +218,5 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
     }
 }
 pub unsafe fn sift_rs_col_dv_open(src: &mut SiftColSourceC) -> Result<(), SiftError> {
-    call_host(|eb| unsafe { dvec_open_try(src, eb) })
+    call_host(|eb| dvec_open_try(src, eb))
 }

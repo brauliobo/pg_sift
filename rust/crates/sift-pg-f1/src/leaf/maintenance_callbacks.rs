@@ -24,7 +24,6 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
-#[inline]
 pub(crate) const fn pg_sqlstate(code: &[u8; 5]) -> i64 {
     crate::store::host::make_sqlstate(*code) as i64
 }
@@ -305,15 +304,12 @@ pub extern "C" fn sift_rs_b2_mops_vac_done(index: Option<&HostRel>) {
     let Some(index) = index else { return };
     unsafe { sift_pg_base::pg::frame::pg_result(index.as_ptr(), || maint_buffer_request_rs(index)) };
 }
-#[inline]
 pub(crate) fn seg_xstamp_get(e: &SiftSegEntry) -> Option<u32> {
     if (e.flags & SIFT_SEG_XSTAMP) != 0 { Some(e.reserved) } else { None }
 }
-#[inline]
 pub(crate) fn seg_xstamp_of_entry(e: &SiftSegEntry) -> SiftXStampC {
     crate::store::eng::seg_xstamp_from_fields(e.flags, e.reserved, e.pad, e.sum_dl)
 }
-#[inline]
 pub(crate) fn seg_set_xstamp_entry(e: &mut SiftSegEntry, st: SiftXStampC) {
     e.flags &= !(SIFT_SEG_XSTAMP | SIFT_SEG_XPENDING);
     if st.next == 0 {

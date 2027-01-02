@@ -36,7 +36,7 @@ pub(crate) unsafe fn sift_rs_col_rescan(src: &mut SiftColSourceC) -> Result<bool
         src.release_unit();
         src.gmem = Default::default();
         src.gfmem = Default::default();
-        let gcx = src.gcx;
+        let gcx = src.gcx_ref().map_or(ptr::null_mut(), sift_abi::HostMemCtx::as_ptr);
         if !gcx.is_null() {
             sift_r3_mcxt_reset(gcx);
         }
@@ -208,13 +208,12 @@ pub unsafe fn sift_rs_col_next(src: &mut SiftColSourceC, unit: &mut SiftColUnitC
                 src.cnt.rows_scanned += cu.v.nrows() as u64;
             }
             src.cnt.units += 1;
-            unit.src = ptr::from_mut(src).cast();
+            unit.set_handles(src, cu);
             unit.sb = bsb;
             unit.nrows = cu.v.nrows();
             unit.in_wbuf = mem;
             unit.nsu = cu.nsu;
             unit.except = -1;
-            unit.priv_ptr = ptr::from_mut(cu).cast();
             Ok(true)
         })
     }

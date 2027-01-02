@@ -31,7 +31,6 @@ pub fn selected_indices<'a>(bits: &[u64], out: &'a mut [u32]) -> &'a [u32] {
     &out[..written]
 }
 
-#[inline]
 fn zone_to_c(s: ChunkZoneSummary) -> SiftCZoneC {
     SiftCZoneC {
         nvals: s.nvals,
@@ -402,7 +401,6 @@ fn unit_put_directory(out: &mut Vec<u8>, keys: &[u64], sb: u32) {
     out.extend_from_slice(&sparse);
     pad_vec(out, 4);
 }
-#[inline]
 fn bits_for(v: u32) -> u32 {
     if v == 0 { 0 } else { 32 - v.leading_zeros() }
 }

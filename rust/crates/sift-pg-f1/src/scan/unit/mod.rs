@@ -60,8 +60,8 @@ impl<'a> ScanUnit<'a, 'a> {
     #[inline]
     pub(crate) unsafe fn from_unit(unit: &'a SiftColUnitC) -> Self {
         unsafe {
-            let src = &mut *unit.src.cast::<SiftColSourceC>();
-            let cu = &mut *unit.priv_ptr.cast::<ColUnit<'a>>();
+            let src = &mut *unit.src_ref::<SiftColSourceC>().unwrap_unchecked().as_ptr();
+            let cu = &mut *unit.priv_ref::<ColUnit<'a>>().unwrap_unchecked().as_ptr();
             let arena = src.unit.arena.as_ref();
             Self { src, cu, arena }
         }
@@ -363,7 +363,7 @@ pub(crate) unsafe fn segments_current_impl(src: &mut SiftColSourceC) -> Result<b
     Ok(src.dir_current)
 }
 unsafe fn hf_stamped_impl(src: &mut SiftColSourceC, stamp: u32) -> Result<bool, SiftError> {
-    unsafe {
+    {
         if !hf_stamped_pg(src, stamp) {
             return Ok(false);
         }
@@ -523,7 +523,7 @@ pub(crate) use state::{ColGroup, ColInline, ColRun, ColUnit, GroupElements, Grou
 impl<'u> ColUnit<'u> {
     #[inline]
     pub(in crate::scan) unsafe fn borrow(unit: &'u SiftColUnitC) -> &'u Self {
-        unsafe { &*unit.priv_ptr.cast::<Self>() }
+        unsafe { &*unit.priv_ref::<Self>().unwrap_unchecked().as_ptr() }
     }
 
     pub(in crate::scan) fn visible_pages(&self, vm_only: bool) -> Option<&[u64]> {

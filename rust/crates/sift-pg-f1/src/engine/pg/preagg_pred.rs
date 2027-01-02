@@ -31,11 +31,9 @@ use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::Node;
-#[inline]
 fn pred_int_like(t: u32) -> bool {
     t == INT2OID || t == INT4OID || t == INT8OID
 }
-#[inline]
 fn pred_comparable(vt: u32, ct: u32) -> bool {
     (pred_int_like(vt) && pred_int_like(ct))
         || (vt == ct && matches!(vt, DATEOID | TIMESTAMPOID | TIMESTAMPTZOID | BOOLOID))

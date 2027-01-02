@@ -17,11 +17,7 @@ use sift_pg_base::pg::RelFields;
 
 /// The context of the exact rows of units.
 unsafe fn gexact_cx_impl(src: &mut SiftColSourceC) -> Result<McxtRef<'_>, SiftError> {
-    if src.gxcx.is_null() {
-        src.gxcx = crate::common::allocset_create(unsafe { src.mcxt.as_ref() }, c"sift col unit exactness")?.into_raw();
-    }
-    // SAFETY: the context lives as long as the source.
-    Ok(unsafe { sift_pg_base::pg::context(src.gxcx) })
+    src.ensure_gxcx()
 }
 unsafe fn gorder_clean_impl(src: &mut SiftColSourceC, seg: Segment<'_>) -> Result<bool, SiftError> {
     unsafe {

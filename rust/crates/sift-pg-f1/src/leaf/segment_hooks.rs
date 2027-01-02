@@ -16,14 +16,12 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_f1_store::live_audit::live_start;
 
-#[inline]
 pub(crate) fn sift_r3_sr_point(seg: Segment<'_>) {
     unsafe { sift_sr_point(&mut *seg.sr.get().cast()) };
 }
 pub(crate) fn sift_r3_live_ndead(seg: Segment<'_>) -> Result<u64, sift_host::SiftError> {
     live_ndead(seg.live_pages()).map(u64::from)
 }
-#[inline]
 pub(crate) fn sift_r3_work_mem_kb() -> u64 {
     unsafe { work_mem as u64 }
 }

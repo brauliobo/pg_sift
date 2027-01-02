@@ -39,11 +39,9 @@ use crate::common::{xid_is_normal, xid_precedes};
 use crate::conn::pg::walk::{
     ConnWalkHandle, read_conn_journal_info, sift_r3_conn_tags_fill_cb, sift_r3_conn_xid_aborted,
 };
-#[inline]
 pub(crate) fn conn_key_tag(key: i64) -> u16 {
     (1 + (((key as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15u64) >> 50) % u64::from(SIFT_TOMB_TAG_MAX))) as u16
 }
-#[inline]
 fn journal_tag_set(page_tags: &mut [u64; SIFT_PJ_TAG_WORDS], tag: u16) {
     let bit = (tag as usize) & (SIFT_PJ_TAG_WORDS * 64 - 1);
     page_tags[bit / 64] |= 1u64 << (bit % 64);

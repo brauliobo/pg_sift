@@ -72,7 +72,6 @@ impl TieGroup {
         if is_text { text == self.str_bytes.as_slice() } else { row.key == self.key }
     }
 }
-#[inline]
 fn tid_to_key(tid: CItemPointerData) -> u64 {
     let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
     (u64::from(blk) << 16) | u64::from(tid.ip_posid)

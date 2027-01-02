@@ -21,11 +21,9 @@ const B3_COLT_MACADDR8: u8 = 21;
 const B3_COLT_TIMETZ: u8 = 22;
 const B3_COLD_SHAPE: u16 = 0x0004;
 use crate::table::col::runs::sift_crun_head_counts;
-#[inline]
 pub(crate) fn rel_tuples(rel: &HostRel) -> f64 {
     unsafe { sift_pg_base::sys::pg_pg_class_tuples(sift_pg_base::sys::pg_relation_class(rel.as_ptr().cast())) as f64 }
 }
-#[inline]
 pub(crate) fn dict_full_cb() -> DictFull {
     unsafe {
         let p = pg::a_dict_full_cb() as usize;
@@ -34,8 +32,7 @@ pub(crate) fn dict_full_cb() -> DictFull {
 }
 /// The stored form of the numeric that the text `txt` writes, into `out`.
 pub(crate) unsafe fn text_numeric_try(txt: &core::ffi::CStr, out: &mut [u8]) -> Result<u32, sift_host::SiftError> {
-    let c = unsafe { pg::numeric_input(txt.as_ptr(), out.as_mut_ptr().cast()) }?;
-    Ok(c as u32)
+    Ok(unsafe { pg::numeric_input(txt.as_ptr(), out.as_mut_ptr().cast()) }? as u32)
 }
 pub(crate) unsafe fn ctest_make_try(
     def: &SiftColDef,
@@ -69,8 +66,7 @@ pub(crate) unsafe fn shape_alternatives<'t>(test: &'t SiftColWTestC) -> Result<V
     }
 }
 pub(crate) fn num_class_try(d: usize) -> Result<c_int, sift_host::SiftError> {
-    let c = unsafe { pg::datum_get_numeric(d as u64) }?;
-    Ok(c as i64 as c_int)
+    Ok(unsafe { pg::datum_get_numeric(d as u64) }? as i64 as c_int)
 }
 pub(crate) fn numeric_wide_key_try(
     scale: c_int,
@@ -131,38 +127,25 @@ pub(crate) unsafe fn shape_apply_try(
     let (unit, t, sel) = (ptr::from_ref(unit).cast(), ptr::from_ref(t).cast(), ptr::from_mut(sel).cast());
     Ok(unsafe { pg::col_shape_apply(unit, t, sel) }? != 0)
 }
-#[inline]
 pub(crate) fn def_is_wide(def: &SiftColDef) -> bool {
     def.lanes > 1
 }
-#[inline]
-pub(crate) fn def_is_image(def: &SiftColDef) -> bool {
-    let d = def;
-    d.col_type == B3_COLT_VARLENA
-        || d.col_type == B3_COLT_MACADDR
-        || d.col_type == B3_COLT_MACADDR8
-        || d.col_type == B3_COLT_TIMETZ
-        || (d.store == B3_COLS_STR && (d.col_type == B3_COLT_UUID || d.col_type == B3_COLT_BYTEA))
+pub(crate) fn def_is_image(d: &SiftColDef) -> bool {
+    matches!(d.col_type, B3_COLT_VARLENA | B3_COLT_MACADDR | B3_COLT_MACADDR8 | B3_COLT_TIMETZ)
+        || (d.store == B3_COLS_STR && matches!(d.col_type, B3_COLT_UUID | B3_COLT_BYTEA))
 }
-#[inline]
 pub(crate) fn def_arrlen_head(d: &SiftColDef) -> bool {
     d.col_type == B3_COLT_VARLENA && d.lanes == 3 && (d.flags & B3_COLD_SHAPE) == 0
 }
-#[inline]
-pub(crate) fn def_arrlen_lane(def: &SiftColDef) -> bool {
-    let d = def;
+pub(crate) fn def_arrlen_lane(d: &SiftColDef) -> bool {
     d.col_type == B3_COLT_VARLENA && d.lane > 0 && (d.flags & B3_COLD_SHAPE) == 0
 }
-#[inline]
 pub(crate) fn def_value_lanes(d: &SiftColDef) -> c_int {
     if def_arrlen_head(d) || d.shape() != 0 || d.lanes < 2 { 1 } else { c_int::from(d.lanes) }
 }
-#[inline]
-pub(crate) fn def_lane_tested(def: &SiftColDef) -> bool {
-    let d = def;
-    d.lane == 0 && (d.lanes > 0 || d.col_type == B3_COLT_MONEY || (def_is_image(def) && d.col_type != B3_COLT_TIMETZ))
+pub(crate) fn def_lane_tested(d: &SiftColDef) -> bool {
+    d.lane == 0 && (d.lanes > 0 || d.col_type == B3_COLT_MONEY || (def_is_image(d) && d.col_type != B3_COLT_TIMETZ))
 }
-#[inline]
 pub(crate) fn crun_head_info(rr: &SiftCRunC, nlo: &mut u32, nhi: &mut u32) -> bool {
     if rr.heads == 0 {
         return false;
@@ -170,13 +153,11 @@ pub(crate) fn crun_head_info(rr: &SiftCRunC, nlo: &mut u32, nhi: &mut u32) -> bo
     sift_crun_head_counts(rr.heads, rr.n, nlo, nhi);
     true
 }
-#[inline]
 pub(crate) fn tupdesc_attname(desc: &PgTupleDesc, attno: c_int) -> &[u8] {
     pg::reader_attname(desc, attno).to_bytes()
 }
 pub(crate) fn def_typid_try(desc: &sift_abi::PgTupleDesc, def: &SiftColDef) -> Result<u32, sift_host::SiftError> {
-    let c = unsafe { pg::col_def_typid(desc, ptr::from_ref(def).cast()) };
-    Ok(c as u32)
+    Ok(unsafe { pg::col_def_typid(desc, ptr::from_ref(def).cast()) } as u32)
 }
 /// The table, attributes, columns and tuple descriptor of an index.
 pub(crate) fn index_meta_copy_try(index: &HostRel) -> Result<(u32, c_int, &[SiftColDef], &PgTupleDesc), SiftError> {
@@ -199,7 +180,6 @@ pub(crate) fn col_att_expr_try(
         })?)
     })
 }
-#[inline]
 pub(crate) fn inval_counter() -> u64 {
     unsafe { pg::a_inval_counter() }
 }
@@ -240,9 +220,8 @@ pub(crate) fn srcfold_bounds_try(
     quals: &sift_abi::PgList,
     bound: &mut [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS],
 ) -> Result<c_int, sift_host::SiftError> {
-    let quals = ptr::from_ref(quals).cast();
-    let c = unsafe { pg::srcfold_range(false, quals, 0, 0, bound.as_mut_ptr().cast()) }?;
-    Ok(c as i64 as c_int)
+    Ok(unsafe { pg::srcfold_range(false, ptr::from_ref(quals).cast(), 0, 0, bound.as_mut_ptr().cast()) }? as i64
+        as c_int)
 }
 pub(crate) fn srcfold_range_try(
     quals: &sift_abi::PgList,
@@ -250,7 +229,7 @@ pub(crate) fn srcfold_range_try(
     idx: c_int,
     bound: &mut [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS],
 ) -> Result<c_int, sift_host::SiftError> {
-    let quals = ptr::from_ref(quals).cast();
-    let c = unsafe { pg::srcfold_range(true, quals, i64::from(set), i64::from(idx), bound.as_mut_ptr().cast()) }?;
-    Ok(c as i64 as c_int)
+    Ok(unsafe {
+        pg::srcfold_range(true, ptr::from_ref(quals).cast(), i64::from(set), i64::from(idx), bound.as_mut_ptr().cast())
+    }? as i64 as c_int)
 }

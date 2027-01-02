@@ -27,7 +27,6 @@ use sift_pg_sys::pg::{
     IndexBuildResult, IndexBulkDeleteResult, IndexFetchTableData, IndexPath, IndexTupleData, IndexVacuumInfo, Path,
     RestrictInfo, ScanKeyData, TableScanDescData, Tuplesortstate,
 };
-#[inline]
 pub(crate) fn run<T: Default>(call: impl FnOnce(&mut SiftErrBuf) -> (SiftStatus, T)) -> Result<T, SiftError> {
     crate::common::host_out(T::default(), |out, err| {
         let (status, value) = call(err);
@@ -42,7 +41,6 @@ macro_rules! value_type {
 /// A `safe_` kind has no precondition: any argument values are sound.
 macro_rules! leaves {
     (@fn [$($unsafety:tt)?] $name:ident = $symbol:ident($($arg:ident: $ty:ty),*) -> ($($out:ident: $ret:ty),*)) => {
-        #[inline]
         pub(crate) $($unsafety)? fn $name($($arg:$ty),*) -> Result<value_type!($($ret),*), SiftError> {
             unsafe extern "C" {
                 fn $symbol($($arg:$ty,)* $($out:*mut $ret,)* err: *mut SiftErrBuf) -> SiftStatus;
@@ -56,7 +54,6 @@ macro_rules! leaves {
     (@safe_result $($entry:tt)*) => { leaves!(@fn [] $($entry)*); };
     (@status $($entry:tt)*) => {};
     (@raw status $name:ident = $symbol:ident($($arg:ident: $ty:ty),*) -> ($($out:ident: $ret:ty),*)) => {
-        #[inline]
         pub(crate) unsafe fn $name($($arg:$ty,)* err: *mut SiftErrBuf) -> (SiftStatus, value_type!($($ret),*)) {
             unsafe extern "C" {
                 fn $symbol($($arg:$ty,)* $($out:*mut $ret,)* err: *mut SiftErrBuf) -> SiftStatus;
@@ -79,7 +76,6 @@ macro_rules! queries {
     (@fn [$($unsafety:tt)?] $(#[$attr:meta])* $name:ident = $symbol:ident($($arg:ident: $ty:ty),*)
         -> ($($out:ident: $ret:ty),*)) => {
         $(#[$attr])*
-        #[inline]
         pub(crate) $($unsafety)? fn $name($($arg:$ty),*) -> value_type!($($ret),*) {
             unsafe extern "C" {
                 fn $symbol($($arg:$ty,)* $($out:*mut $ret),*);

@@ -14,11 +14,9 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 pub(crate) const UNIT_HEAD: usize = 16 + SIFT_PAGEMASK_WORDS * 8;
 pub(crate) const SIFT_CKEYED_BATCH: u32 = 64;
-#[inline]
 pub(crate) fn keyed_corrupt_err() -> SiftError {
     SiftError::corrupt_data("invalid column unit: the TID directory of a key-cut unit does not decode")
 }
-#[inline]
 pub(crate) fn page_sparse_len_inner(v: &SiftCUnitViewC, p: u32) -> u32 {
     if v.keyed {
         return 0;
@@ -62,7 +60,6 @@ pub(crate) fn sparse_valid(bm: &[u8], mo: u32, cnt: u32) -> bool {
     let tail_zero = mo.is_multiple_of(8) || (last_byte >> (mo % 8)) == 0;
     pop == cnt && last_bit != 0 && tail_zero
 }
-#[inline]
 pub(crate) fn chunk_fits_leaf(def: &SiftColDef, c: &Chunk<'_>) -> bool {
     let is_str = def.store == SIFT_COLS_STR && def.kind == SIFT_COLK_SCALAR;
     (c.enc == SIFT_COLENC_STRS) == (def.store == SIFT_COLS_VAR) && (c.enc != SIFT_COLENC_ISTR || is_str)
@@ -96,7 +93,6 @@ pub(crate) fn get_packed(p: &[u8], n: u32, bits: u32, out: &mut [u32]) -> bool {
     }
     true
 }
-#[inline]
 pub(crate) fn keyed_dir_bytes(nrows: u32, np: u32, bw: [u32; 3]) -> u64 {
     24 + (u64::from(np.saturating_sub(1)) * u64::from(bw[0])).div_ceil(8)
         + (u64::from(np) * u64::from(bw[1])).div_ceil(8)
@@ -429,7 +425,6 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_begin(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[inline]
 pub(crate) fn keyed_get(p: &[u8], bitpos: u64, bits: u32) -> u32 {
     if bits == 0 {
         return 0;

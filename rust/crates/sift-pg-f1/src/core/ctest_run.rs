@@ -22,7 +22,6 @@ fn bits_fill(bits: &mut [u64], n: u32) {
         *slot = if w == (n / 64) as usize { (1u64 << (n % 64)) - 1 } else { u64::MAX };
     }
 }
-#[inline]
 fn codec_maxval(c: &Chunk<'_>) -> u64 {
     if c.enc == SIFT_COLENC_CONST {
         0

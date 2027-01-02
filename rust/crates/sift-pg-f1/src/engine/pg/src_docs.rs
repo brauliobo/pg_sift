@@ -42,15 +42,12 @@ pub(crate) struct SiftTextQualC {
     pub len: u32,
     pub needle: SiftLikeNeedleC,
 }
-#[inline]
 pub(crate) fn nwords(nrow: c_int) -> usize {
     ((nrow.max(0) as usize) + 63) / 64
 }
-#[inline]
 pub(crate) fn src_bit(bits: &[u64], r: usize) -> bool {
     ((bits[r >> 6] >> (r & 63)) & 1) != 0
 }
-#[inline]
 fn f4_datum_wide(d: u64) -> f64 {
     f64::from(f32::from_bits(d as u32))
 }
@@ -328,7 +325,6 @@ fn exception_member<'a>(s: &'a mut SiftF1SrcC<'_>, i: usize, tag: u64) -> Result
         Ok(Some(opt_slice(member.cast(), len as usize)))
     }
 }
-#[inline]
 fn exception_type(s: &SiftF1SrcC<'_>, i: usize) -> u32 {
     if s.r#in.col[i].r#type == SVEC_STRVIEW as c_int { TEXTOID } else { s.r#in.col[i].typid }
 }

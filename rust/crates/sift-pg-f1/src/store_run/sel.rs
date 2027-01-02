@@ -187,7 +187,10 @@ unsafe fn srcsel_stored(
 ) -> Result<(), SiftError> {
     unsafe {
         let n = stored_rows(a, cu);
-        let mut vs = sift_rs_col_sel_alloc(&*cu.src.cast(), n)?;
+        let src = cu
+            .src_ref::<crate::abi::src::SiftColSourceC>()
+            .ok_or_else(|| SiftError::invariant("missing unit source"))?;
+        let mut vs = sift_rs_col_sel_alloc(&*src.as_ptr(), n)?;
         let nw = vs.nwords as usize;
         let stored = opt_slice_mut(vs.bits, nw);
         let idx = a.compact.then(|| a.idx());

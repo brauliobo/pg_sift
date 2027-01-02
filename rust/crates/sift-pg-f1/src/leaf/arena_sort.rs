@@ -95,11 +95,9 @@ pub(crate) fn cache_create_context_try(name: &'static CStr) -> Result<McxtRef<'s
     // SAFETY: a cache context lives until the cache drops it.
     Ok(unsafe { sift_pg_base::pg::context(pg::cache_create_context(name.as_ptr().cast())? as *mut HostMemCtx) })
 }
-#[inline]
 pub(crate) fn cache_register_lookup() {
     pg::register_lookup();
 }
-#[inline]
 pub(crate) fn cache_register_sets() {
     pg::register_sets();
 }
@@ -119,7 +117,6 @@ pub(crate) fn gen_context_create_try() -> Result<sift_pg_base::pg::PgMemCtx<'sta
     unsafe { sift_pg_base::pg::PgMemCtx::from_owned(pg::generation_context_create()? as *mut HostMemCtx) }
         .ok_or_else(|| sift_host::SiftError::invariant("missing generation context"))
 }
-#[inline]
 pub(crate) fn mcxt_mem_allocated(cx: &HostMemCtx) -> i64 {
     unsafe { MemoryContextMemAllocated(cx.as_ptr(), true) as i64 }
 }
@@ -173,12 +170,10 @@ pub(crate) fn lane_verify_try(
     }
 }
 pub(crate) fn relid_by_filenumber_try(spc: u32, relnum: u32) -> Result<u32, sift_host::SiftError> {
-    let c = pg::relid_by_number(u64::from(spc), u64::from(relnum))?;
-    Ok(c as u32)
+    Ok(pg::relid_by_number(u64::from(spc), u64::from(relnum))? as u32)
 }
 pub(crate) fn reloid_exists_try(oid: u32) -> Result<bool, sift_host::SiftError> {
-    let c = pg::search_sys_cache_exists1(u64::from(oid))?;
-    Ok(c != 0)
+    Ok(pg::search_sys_cache_exists1(u64::from(oid))? != 0)
 }
 pub(crate) fn pend_check_slots_try(index: &HostRel, rows: &[u8]) -> Result<(), sift_host::SiftError> {
     unsafe { pg::check_pending_slots(index.as_ptr().cast(), rows.as_ptr().cast(), rows.len() as u64) }
@@ -217,7 +212,6 @@ pub(crate) fn lane_flag_sealed_try(index: &HostRel, entry: &SiftSegEntryC) -> Re
     // SAFETY: caller passes valid index and entry pointers.
     unsafe { crate::lane::ops::f1lt_flag_chains_rs(index, &*ptr::from_ref(entry).cast(), false) }
 }
-#[inline]
 pub(crate) fn page_lsn(page: &PageBytes) -> u64 {
     unsafe { sift_pg_base::pg::buf::page_lsn(page.as_ptr().cast()) }
 }
@@ -227,14 +221,14 @@ pub(crate) fn read_wbuf_page_try(
     seg_gen: u64,
     page_copy: &mut PageBytes,
 ) -> Result<u64, sift_host::SiftError> {
-    let c = unsafe { pg::lane_read_locked(index, u64::from(blk), seg_gen, page_copy.as_mut_ptr().cast()) }?;
-    Ok(c)
+    unsafe { pg::lane_read_locked(index, u64::from(blk), seg_gen, page_copy.as_mut_ptr().cast()) }
 }
 pub(crate) fn arena_seg_map_try(
     idx: c_int,
 ) -> Result<Option<NonNull<[u8; ARENA_SEG_PAGES * ARENA_PAGE]>>, sift_host::SiftError> {
-    let c = unsafe { pg::arena_segment(i64::from(idx), (ARENA_SEG_PAGES * ARENA_PAGE) as u64) }?;
-    Ok(NonNull::new(core::ptr::with_exposed_provenance_mut(c as usize)))
+    Ok(NonNull::new(core::ptr::with_exposed_provenance_mut(unsafe {
+        pg::arena_segment(i64::from(idx), (ARENA_SEG_PAGES * ARENA_PAGE) as u64)
+    }? as usize)))
 }
 pub(crate) fn arena_seg_unmap(idx: c_int) {
     let name = format!("sift_col_wbuf_arena_4_seg{idx}\0");
@@ -242,20 +236,15 @@ pub(crate) fn arena_seg_unmap(idx: c_int) {
         unsafe { sift_dsm_unmap(name, ARENA_SEG_PAGES * ARENA_PAGE) };
     }
 }
-#[inline]
 pub(crate) fn arena_register_exit() {
     pg::reader_shm_register_before_exit();
 }
-#[inline]
 pub(crate) fn my_proc_number() -> c_int {
-    let env = pg::worker_env();
-    env.2 as c_int
+    pg::worker_env().2 as c_int
 }
-#[inline]
 pub(crate) fn my_database_id() -> u32 {
     pg::worker_env().0 as u32
 }
-#[inline]
 pub(crate) fn ts_diff_exceeds(start: i64, stop: i64, ms: i64) -> bool {
     TimestampDifferenceExceeds(start, stop, ms as i32)
 }
@@ -283,7 +272,6 @@ pub(crate) fn db_exists_try(db: u32) -> Result<bool, SiftError> {
 pub(crate) fn arena_gc_seal_try(indexoid: u32) -> Result<(), sift_host::SiftError> {
     pg::arena_try_open(u64::from(indexoid))
 }
-#[inline]
 pub(crate) fn written_ring_slot() -> u32 {
     pg::ring_slot() as u32
 }

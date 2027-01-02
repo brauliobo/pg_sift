@@ -38,7 +38,6 @@ pub(crate) const GORD_SCAN_MULT: u64 = 64;
 unsafe extern "C" {
     static sift_col_gorder_answered: AtomicI64;
 }
-#[inline]
 pub(crate) fn gord_answered(yes: bool) {
     #[cfg(feature = "testing")]
     if yes {
@@ -196,15 +195,12 @@ pub(crate) struct WalkHost<'a> {
     pub reader: RowReader<'a>,
     pub nblocks: u32,
 }
-#[inline]
 fn oid_is_int(t: u32) -> bool {
     t == INT2OID || t == INT4OID || t == INT8OID
 }
-#[inline]
 pub(crate) fn int_key_type(t: u32) -> bool {
     oid_is_int(t) || t == DATEOID || t == TIMESTAMPOID || t == TIMESTAMPTZOID
 }
-#[inline]
 fn key_of(t: u32, d: u64) -> i64 {
     match t {
         INT2OID => (d as i16) as i64,
@@ -212,7 +208,6 @@ fn key_of(t: u32, d: u64) -> i64 {
         _ => d as i64,
     }
 }
-#[inline]
 fn bt_commute(strat: i32) -> i32 {
     match strat {
         1 => 5,

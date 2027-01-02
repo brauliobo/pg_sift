@@ -56,23 +56,19 @@ pub(crate) fn wbuf_arena_init_cb_rs(storage: &mut core::mem::MaybeUninit<ArenaC>
         s.rebuilder = -1;
     }
 }
-#[inline]
 pub(crate) fn wbuf_key_leaf_pg(index: &sift_abi::HostRel) -> c_int {
     unsafe { pg::write_buffer_key(index) as i64 as c_int }
 }
-#[inline]
 pub(crate) fn rel_tablespace(index: &HostRel) -> u32 {
     unsafe {
         sift_pg_base::sys::pg_pg_class_tablespace(sift_pg_base::sys::pg_relation_class(index.as_ptr().cast())) as u32
     }
 }
-#[inline]
 pub(crate) fn rel_needs_wal(index: &sift_abi::HostRel) -> bool {
     unsafe {
         sift_pg_base::sys::pg_pg_class_persistence(sift_pg_base::sys::pg_relation_class(index.as_ptr().cast())) == b'p'
     }
 }
-#[inline]
 pub(crate) fn rel_uses_local_bufs(index: &sift_abi::HostRel) -> bool {
     unsafe { pg::relation_uses_local_buffers(index) }
 }
@@ -84,7 +80,6 @@ pub(crate) fn rel_schema_and_hint<'a>(
     unsafe { schema.cast::<SiftColSchema>().as_ref() }
         .ok_or_else(|| SiftError::invariant("sift_col: missing relation schema"))
 }
-#[inline]
 pub(crate) fn rel_set_hint(index: &sift_abi::HostRel, hint: &SiftCWbufHintC) {
     unsafe { pg::set_buffer_hint(index, ptr::from_ref(hint).cast()) };
 }
@@ -211,7 +206,6 @@ pub(crate) fn wbuf_write_row_impl(
         }
     }
 }
-#[inline]
 pub(crate) fn pend_page_room(buf: c_int) -> usize {
     unsafe { pg::lane_room(i64::from(buf)) as usize }
 }
@@ -223,7 +217,6 @@ pub(crate) fn write_pieces(
 ) -> Result<u32, SiftError> {
     unsafe { pg::page_edit_begin(index, buf, hs, pieces.as_ptr().cast(), pieces.len()) }
 }
-#[inline]
 pub(crate) fn col_tag_valid(vr: &SiftColValueC) -> bool {
     vr.tag == 8
         || vr.tag == 0

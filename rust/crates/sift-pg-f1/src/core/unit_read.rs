@@ -307,18 +307,16 @@ pub(crate) fn sift_rs_cunit_page_offmask_at(
     if p >= vr.npages {
         return Err(SiftError::corrupt_data(format!("sift_col: page index {p} is outside the unit")));
     }
+    om.fill(0);
     unsafe {
-        om.fill(0);
         if vr.keyed {
-            let ko = keyed_page_offsets_inner(view, p)?;
-            for &o in ko {
+            for &o in keyed_page_offsets_inner(view, p)? {
                 let bit = (o - 1) as usize;
                 om[bit / 64] |= 1u64 << (bit % 64);
             }
         } else {
-            let rs = row_starts(view);
+            let (rs, sl) = (row_starts(view), page_sparse_len_inner(vr, p));
             let cnt = rs[p as usize + 1] - rs[p as usize];
-            let sl = page_sparse_len_inner(vr, p);
             if sl > 0 {
                 if (sl as usize) > core::mem::size_of_val(om) {
                     return Err(SiftError::corrupt_data("sift_col: sparse page bitmap exceeds offset mask"));

@@ -12,7 +12,6 @@ use crate::scan::SiftColVisibilityC;
 use crate::scan::source::ops::sift_rs_col_check_access;
 use crate::scan::view_mem::{ColViewHdrC, scan_view_load_impl, sift_rs_col_dv_open};
 use crate::scan::{COLO_TABLE, ColCursor};
-use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps, context};
 
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
@@ -165,14 +164,15 @@ pub(crate) fn apply_deletions(seg: Segment<'_>, u: u32, live: Option<&mut [u64]>
         o.has_deletions
     }
 }
-pub(crate) unsafe fn dvec_open_try(src: &mut SiftColSourceC, err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn dvec_open_try(src: &mut SiftColSourceC, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let Some(log) = PgRef::from_raw(src.hflog) else { return Ok(()) };
-            if !(*log.as_ptr().cast::<crate::tomb::abi::CSiftTombLog>()).has_deletions() || hf_ignore_tombs() {
+            let Some(log_raw) = src.hf_log().map(sift_pg_base::pg::borrow::PgRef::as_ptr) else { return Ok(()) };
+            let log = sift_pg_base::pg::borrow::PgRef::from_raw(log_raw).unwrap_unchecked();
+            if !(*log_raw.cast::<crate::tomb::abi::CSiftTombLog>()).has_deletions() || hf_ignore_tombs() {
                 return Ok(());
             }
-            let dv_oldest = pg::dv_oldest(src.hflog);
+            let dv_oldest = pg::dv_oldest(log_raw);
             if xid_is_normal(dv_oldest) && sift_cpg_xid_state(dv_oldest) == SIFT_XID_UNKNOWN {
                 src.hf = -1;
                 return Ok(());
@@ -195,11 +195,11 @@ pub(crate) unsafe fn dvec_open_try(src: &mut SiftColSourceC, err: &mut SiftErrBu
                 memo_deletes: false,
             })?;
             pg_mem_init_sub(&mut o.mt, c"col_dv_overlay", cx, sift_cpg_mem_budget(1, 1, 1))?;
-            let raw = ptr::from_mut(o);
+            let raw = ptr::from_mut(o).cast::<c_void>();
             for cur in &src.cursors {
-                cur.segment().dv.set(raw.cast());
+                cur.segment().dv.set(raw);
             }
-            src.dvov = raw.cast();
+            src.set_dvov(raw);
             Ok(())
         })
     }

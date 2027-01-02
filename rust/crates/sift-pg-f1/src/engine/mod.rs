@@ -45,7 +45,6 @@ pub(crate) use sift_abi::col::{
     SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LT, SIFT_COL_CMP_PREFIX,
     SIFT_COL_CMP_SUFFIX,
 };
-#[inline]
 pub(crate) fn sift_agg_col_input_attno(c: &sift_pg_agg_exec::expr_str::CSiftAggCol) -> c_int {
     if c.jmember > 0 {
         return sift_agg_member_vatt(c.jmember, c.jsonb_cast);
@@ -55,7 +54,6 @@ pub(crate) fn sift_agg_col_input_attno(c: &sift_pg_agg_exec::expr_str::CSiftAggC
     }
     sift_agg_jvatt_base(c.jtype, c.jint, c.typid) + c.jleaf - 1
 }
-#[inline]
 pub(crate) fn sift_agg_vatt_col(
     attno: c_int,
     att: c_int,
@@ -78,7 +76,6 @@ pub(crate) fn sift_agg_vatt_col(
         collid: 0,
     }
 }
-#[inline]
 pub(crate) fn sift_agg_key_bin(
     spec: &crate::execution_kernels::agg_abi::CSiftAggSpec,
     key: c_int,

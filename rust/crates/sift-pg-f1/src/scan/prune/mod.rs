@@ -1,5 +1,5 @@
 use crate::abi::src::SiftColSourceC;
-use crate::abi::ws::{cseg_zone, sift_r3_mcxt_reset};
+use crate::abi::ws::cseg_zone;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::core::src_zone::SiftColPruneC;
 use crate::scan::prune_point::{
@@ -94,11 +94,12 @@ pub(super) unsafe fn prune_test(
         if def.store == SIFT_COLS_STR {
             seg_test_impl(src, seg, def, p, &mut t)?;
         } else if let Some(i) = cache.filter(|_| p.nvals >= SIG_TEST_NVALS) {
+            let sigcx = src.sigcx_ref().map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr);
             let slot = &mut src.sig.preds[i].test;
             if let Some(test) = *slot {
                 t = test;
             } else {
-                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(src.sigcx);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sigcx);
                 crate::scan::filter::make_test_impl(&mut src.cnt.tests_made, def, None, p, &mut t)?;
                 *slot = Some(SiftCTestC { pred: ptr::null(), ..t });
             }

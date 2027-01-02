@@ -6,7 +6,6 @@ use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 use sift_abi::format::SIFT_BOUND_COMPS;
 use sift_f1_store::dir_substrate::wire::SiftBound;
 use sift_pg_base::guard::opt_slice;
-#[inline]
 fn crun_key(def: &SiftColDef, key: i64) -> i64 {
     if (def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8) && key == -1 { 0 } else { key }
 }
@@ -24,7 +23,6 @@ pub struct BoundKeyC {
     pub rows: u32,
 }
 pub use sift_pg_col::host::types::SiftBoundC;
-#[inline]
 fn lowest_bound() -> BoundKeyC {
     BoundKeyC { k: [i64::MIN; SIFT_BOUND_COMPS], nul: [false; SIFT_BOUND_COMPS], has_tid: false, tid: 0, rows: 0 }
 }

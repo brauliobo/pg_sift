@@ -206,7 +206,6 @@ pub(crate) struct OrdScan {
     groups: Option<OrderedScanGroups<'static>>,
     bygroup: bool,
 }
-#[inline]
 fn ord_budget() -> usize {
     ord_work_mem_kb().saturating_mul(1024).min(4usize << 30)
 }

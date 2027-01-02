@@ -53,7 +53,12 @@ fn union(dst: &mut SiftColSelC, src: &SiftColSelC) {
     }
 }
 pub(crate) fn sift_rs_colw_sel_copy(unit: &SiftColUnitC, base: &SiftColSelC) -> Result<SiftColSelC, SiftError> {
-    let mut sel = unsafe { sift_rs_col_sel_alloc(&*unit.src.cast(), base.n)? };
+    let mut sel = unsafe {
+        let src = unit
+            .src_ref::<crate::abi::src::SiftColSourceC>()
+            .ok_or_else(|| SiftError::invariant("missing unit source"))?;
+        sift_rs_col_sel_alloc(&*src.as_ptr(), base.n)?
+    };
     unsafe {
         sift_pg_base::guard::copy_opt(base.bits, sel.bits, base.nwords as usize);
     }
@@ -146,7 +151,10 @@ pub(crate) unsafe fn colw_ovf_rows_impl(
 unsafe fn colw_apply(unit: &SiftColUnitC, t: &SiftColWTestC, sel: &mut SiftColSelC) -> Result<bool, SiftError> {
     unsafe {
         let col = t.pred.col;
-        let numw = is_numeric_wide(&*crate::scan::source::ops::sift_col_def(unit.src.cast(), col));
+        let src = unit
+            .src_ref::<crate::abi::src::SiftColSourceC>()
+            .ok_or_else(|| SiftError::invariant("missing unit source"))?;
+        let numw = is_numeric_wide(&*crate::scan::source::ops::sift_col_def(src.as_ptr().cast(), col));
         let mut nanp = t.nan_passes;
         let nw = sel.nwords as usize;
         let mut nan = vec![0u64; nw.max(1)];

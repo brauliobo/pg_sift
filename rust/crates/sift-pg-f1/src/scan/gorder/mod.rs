@@ -1,5 +1,4 @@
 use crate::abi::src::SiftColSourceC;
-use crate::common::allocset_create;
 use crate::consts::SIFT_COL_DICT_MAX_ENTRY;
 use crate::scan::ggroups_gfree::gord_mem_load_impl;
 use crate::scan::gmem::{gord_mem_impl, gord_mem_rows_impl, order_batches};
@@ -80,11 +79,8 @@ pub(super) unsafe fn gord_mem_text_impl(
 }
 /// The context of the orders of buffered rows.
 pub(crate) unsafe fn gorder_cx_impl(src: &mut SiftColSourceC) -> Result<McxtRef<'static>, SiftError> {
-    if src.gcx.is_null() {
-        src.gcx = allocset_create(unsafe { src.mcxt.as_ref() }, c"sift col global order")?.into_raw();
-    }
-    // SAFETY: the context lives until the source closes or rescans, which drops what was made in it.
-    Ok(unsafe { sift_pg_base::pg::context(src.gcx) })
+    let cx = src.ensure_gcx()?.as_ptr();
+    Ok(unsafe { sift_pg_base::pg::context(cx) })
 }
 fn gorder_view(cur: &mut ColCursor, col: c_int, want: Option<&SiftCGOrdWantC>) -> Result<bool, SiftError> {
     let ends = seg_checked(cur.segment(), |seg| core_exports::gorder_ends(seg, col))?;

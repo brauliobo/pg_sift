@@ -218,7 +218,6 @@ pub unsafe extern "C" fn sift_f1_src_bind_tests(s_p: *mut SiftF1SrcC<'_>, scan_p
         });
     }
 }
-#[inline]
 fn text_op(q: &SiftTextQualC) -> c_int {
     (if !q.like || q.shape == SIFT_LIKE_EQUAL {
         SIFT_COL_CMP_EQ
@@ -312,7 +311,6 @@ pub fn sift_f1_src_text_pass(s: &mut SiftF1SrcC<'_>) -> Result<bool, SiftError> 
     }
 }
 /* ---- `f1_jsonb_ops` vtable callbacks ---- */
-#[inline]
 fn typed_leaf(t: u32) -> bool {
     matches!(t, BOOLOID | INT2OID | INT4OID | INT8OID | FLOAT4OID | FLOAT8OID | NUMERICOID | TEXTOID)
 }

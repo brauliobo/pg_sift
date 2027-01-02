@@ -5,7 +5,7 @@ pub(in crate::scan) unsafe fn scan_keep_cached_impl(
     src: &mut SiftColSourceC,
     tree: Pruning<'_>,
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         let (cols, flags) = (src.schema().cols(), src.flags);
         if !tree.preds.is_empty() && flags & SIFT_COLO_POINTS != 0 && flags & SIFT_COLO_POINT_ROWS == 0
             || tree.preds.iter().any(|p| sift_colw_is_wide_pred(&cols[p.col as usize], p))
@@ -16,11 +16,7 @@ pub(in crate::scan) unsafe fn scan_keep_cached_impl(
             return Ok(true);
         }
         let sig = ZoneKey::capture(tree, cols);
-        if src.sigcx.is_null() {
-            src.sigcx = crate::common::allocset_create(src.mcxt.as_ref(), c"sift column keep cache")?.into_raw();
-        } else {
-            sift_r3_mcxt_reset(src.sigcx);
-        }
+        src.ensure_sigcx()?;
         src.sig = sig;
         src.sig_gen += 1;
         Ok(true)
@@ -33,7 +29,7 @@ unsafe fn prune_points_once(
     preds: &[SiftColPredC],
 ) -> Result<(), SiftError> {
     unsafe {
-        let sigcx = src.sigcx;
+        let sigcx = src.sigcx_ref().map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr);
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sigcx);
         let mut keep = core::mem::take(&mut c.cache.keep);
         let res = (|| -> Result<(), SiftError> {

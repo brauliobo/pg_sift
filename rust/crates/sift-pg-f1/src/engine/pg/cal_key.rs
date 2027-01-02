@@ -44,31 +44,24 @@ pub(crate) struct FoldArgs<'a>(&'a SiftSrcFoldArgsC);
 impl<'a> FoldArgs<'a> {
     /// # Safety
     /// All non-null pointers inside `raw` must be valid for `'a`.
-    #[inline]
     pub(crate) const unsafe fn from_raw(raw: &'a SiftSrcFoldArgsC) -> Self {
         Self(raw)
     }
-    #[inline]
     pub(crate) const fn raw(self) -> &'a SiftSrcFoldArgsC {
         self.0
     }
-    #[inline]
     pub(crate) fn spec(self) -> &'a CSiftAggSpec {
         unsafe { self.0.spec.as_ref() }
     }
-    #[inline]
     pub(crate) fn host(self) -> &'a sift_abi::HostRel {
         unsafe { self.0.host.as_ref() }
     }
-    #[inline]
     pub(crate) const fn is_table(self) -> bool {
         self.0.is_table
     }
-    #[inline]
     pub(crate) fn group(self) -> Option<&'a sift_abi::handles::SiftAggGroup> {
         self.0.group.map(|p| unsafe { p.as_ref() })
     }
-    #[inline]
     pub(crate) fn quals(self) -> sift_pg_base::pg::borrow::PgListRef<'a, sift_pg_sys::pg::Node> {
         unsafe {
             sift_pg_base::pg::borrow::PgListRef::from_raw(self.0.quals.map_or(ptr::null_mut(), NonNull::as_ptr).cast())
@@ -108,17 +101,14 @@ pub(crate) struct CalendarKey {
     valid: [u64; SIFT_VEC_WORDS],
     out: Box<SiftVxOutC>,
 }
-#[inline]
 pub(crate) fn leaf_plain(lr: &SiftSrcLeafC) -> bool {
     lr.kind == SCL_SCALAR && lr.parent < 0 && lr.path.is_null() && !lr.wide && !lr.lossy && !lr.scope
 }
-#[inline]
 pub(crate) fn leaf_int(lr: &SiftSrcLeafC) -> bool {
     leaf_plain(lr)
         && (lr.vtype == SCV_I32 || lr.vtype == SCV_I64)
         && matches!(lr.typid, BOOLOID | INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)
 }
-#[inline]
 fn cal_group_value(typid: u32, h: &Groups<'_>, group: usize) -> i64 {
     let k = h.key[group];
     if h.grain == 0 || typid == DATEOID { k } else { k.wrapping_mul(USECS_PER_DAY) }

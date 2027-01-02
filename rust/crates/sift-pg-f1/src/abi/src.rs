@@ -458,16 +458,16 @@ pub struct SiftColSourceC {
     pub dirbuf: c_int,
     pub vis: CSiftVis,
     pub visibility: SiftColVisibilityC,
-    pub hflog: *mut sift_abi::HostF1Log,
+    hflog: *mut sift_abi::HostF1Log,
     pub hfmemo: SiftTombMemoC,
     pub hfgen: u64,
     pub(crate) hfblocks: sift_f1_store::scan_cache::HeapBlocks,
-    pub dvov: *mut c_void,
+    dvov: *mut c_void,
     pub hf: c_int,
     pub begun: bool,
     pub super_flag: bool,
-    pub gxcx: *mut HostMemCtx,
-    pub gcx: *mut HostMemCtx,
+    gxcx: *mut HostMemCtx,
+    gcx: *mut HostMemCtx,
     pub(crate) chunk_units: Vec<u32>,
     pub units_loaded: u32,
     pub(crate) plan_want: Vec<u8>,
@@ -497,7 +497,7 @@ pub struct SiftColSourceC {
     pub ocur: usize,
     pub heap_sbs: u32,
     pub inl_seq: u64,
-    pub sigcx: *mut HostMemCtx,
+    sigcx: *mut HostMemCtx,
     pub(crate) sig: crate::scan::prune::ZoneKey,
     pub sig_gen: u32,
     pub(crate) next_test: usize,
@@ -621,6 +621,53 @@ impl SiftColSourceC {
 
     pub(crate) fn heap(&self) -> &HostRel {
         unsafe { &*self.heap }
+    }
+
+    pub(crate) fn snapshot(&self) -> Option<&sift_abi::HostSnap> {
+        unsafe { self.snap.as_ref() }
+    }
+    pub(crate) fn hf_log(&self) -> Option<PgRef<'_, sift_abi::HostF1Log>> {
+        unsafe { PgRef::from_raw(self.hflog) }
+    }
+    pub(crate) fn set_hf_log(&mut self, log: Option<PgRef<'_, sift_abi::HostF1Log>>) {
+        self.hflog = log.map_or(core::ptr::null_mut(), PgRef::as_ptr);
+    }
+    pub(crate) fn has_dvov(&self) -> bool {
+        !self.dvov.is_null()
+    }
+    pub(crate) fn dvov_ref(&self) -> Option<&crate::leaf::scan_visibility::ColDvOvC<'_>> {
+        unsafe { self.dvov.cast::<crate::leaf::scan_visibility::ColDvOvC<'_>>().as_ref() }
+    }
+    pub(crate) fn set_dvov(&mut self, dvov: *mut c_void) {
+        self.dvov = dvov;
+    }
+    fn ensure_sub_cx(
+        parent: *mut HostMemCtx,
+        slot: &mut *mut HostMemCtx,
+        name: &'static core::ffi::CStr,
+        reset: bool,
+    ) -> Result<McxtRef<'static>, SiftError> {
+        if slot.is_null() {
+            *slot = crate::common::allocset_create(unsafe { parent.as_ref() }, name)?.into_raw();
+        } else if reset {
+            unsafe { crate::abi::ws::sift_r3_mcxt_reset(*slot) };
+        }
+        Ok(unsafe { McxtRef::from_raw(*slot) })
+    }
+    pub(crate) fn ensure_sigcx(&mut self) -> Result<McxtRef<'_>, SiftError> {
+        Self::ensure_sub_cx(self.mcxt, &mut self.sigcx, c"sift column keep cache", true)
+    }
+    pub(crate) fn sigcx_ref(&self) -> Option<McxtRef<'_>> {
+        (!self.sigcx.is_null()).then(|| unsafe { McxtRef::from_raw(self.sigcx) })
+    }
+    pub(crate) fn ensure_gcx(&mut self) -> Result<McxtRef<'_>, SiftError> {
+        Self::ensure_sub_cx(self.mcxt, &mut self.gcx, c"sift col global order", false)
+    }
+    pub(crate) fn gcx_ref(&self) -> Option<McxtRef<'_>> {
+        (!self.gcx.is_null()).then(|| unsafe { McxtRef::from_raw(self.gcx) })
+    }
+    pub(crate) fn ensure_gxcx(&mut self) -> Result<McxtRef<'_>, SiftError> {
+        Self::ensure_sub_cx(self.mcxt, &mut self.gxcx, c"sift col unit exactness", false)
     }
 }
 const _: () = {

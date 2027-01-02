@@ -68,12 +68,10 @@ impl<'a> PruneView<'a> {
             Self { leaf: z.leaf, lo: z.lo, hi: z.hi, any: z.any, nulltest: z.nulltest, vals, kids, strs }
         }
     }
-    #[inline]
     fn npreds(&self) -> usize {
         if self.nulltest != 0 || self.strs.is_some() { 1 } else { 2 }
     }
 }
-#[inline]
 fn leaf_of(col: Option<&[c_int]>, leaf: c_int) -> c_int {
     col.and_then(|c| c.get(leaf as usize)).copied().unwrap_or(leaf)
 }

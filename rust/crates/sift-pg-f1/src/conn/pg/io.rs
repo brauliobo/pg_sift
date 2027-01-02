@@ -45,7 +45,6 @@ pub(crate) struct SiftDependScanC {
     scan: Option<ptr::NonNull<c_void>>,
     pub dependents: bool,
 }
-#[inline]
 pub(crate) fn quote_ident(s: &CStr) -> Result<&str, SiftError> {
     let mut r = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: s.as_ptr().cast_mut());
     unsafe { r.try_call()? };

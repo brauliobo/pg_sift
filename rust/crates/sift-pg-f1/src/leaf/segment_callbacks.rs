@@ -186,7 +186,6 @@ pub(crate) fn pg_mem_assert_within(mt: &mut SiftMemTrackerC) -> Result<(), SiftE
 pub(crate) fn sift_r3_mem_rebase(t: &mut SiftMemTrackerC) -> Result<(), sift_host::SiftError> {
     unsafe { pg::mem_rebase(ptr::from_mut(t).cast()) }
 }
-#[inline]
 pub(crate) fn sift_r3_mem_pressure(t: &mut SiftMemTrackerC, exact: bool) -> c_int {
     unsafe { crate::host::sift_mem_pressure(t, exact) }
 }
@@ -211,8 +210,7 @@ pub(crate) unsafe fn sift_r3_fill_scope_journals(
     fill: &SiftColFillC,
     scope: c_int,
 ) -> Result<c_int, sift_host::SiftError> {
-    let c = unsafe { pg::scope_journals(ptr::from_ref(fill).cast(), i64::from(scope)) }?;
-    Ok(c as i64 as c_int)
+    Ok(unsafe { pg::scope_journals(ptr::from_ref(fill).cast(), i64::from(scope)) }? as i64 as c_int)
 }
 pub(crate) unsafe fn sift_r3_fill_scope_stamp(
     fill: &SiftColFillC,
@@ -225,7 +223,6 @@ pub(crate) unsafe fn sift_r3_fill_scope_stamp(
     }
     .map(|_| ())
 }
-#[inline]
 pub(crate) unsafe fn sift_r3_ord_add_scoped_rows(
     dst: &mut SiftColBatchC,
     refs: &[crate::order::RowRefC],
@@ -256,8 +253,7 @@ pub(crate) fn sift_r3_ord_index_cut(
     index: &HostRel,
     cut_out: &mut [c_int; crate::abi::bm::SIFT_COL_CUT_MAX],
 ) -> Result<c_int, sift_host::SiftError> {
-    let c = unsafe { pg::col_rel(index, cut_out.as_mut_ptr().cast()) }?;
-    Ok(c as c_int)
+    Ok(unsafe { pg::col_rel(index, cut_out.as_mut_ptr().cast()) }? as c_int)
 }
 pub(crate) use crate::leaf::segment_hooks::*;
 pub(crate) unsafe fn seg_result<'s, T: Default>(

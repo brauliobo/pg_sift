@@ -41,7 +41,6 @@ impl<'a> F1SchemaView<'a> {
         self.cols.get(i)
     }
 
-    #[inline]
     #[cfg(feature = "host-pg")]
     pub(crate) fn path(&self, i: usize) -> Option<&'a core::ffi::CStr> {
         // SAFETY: a non-null column path belongs to this schema.
@@ -116,7 +115,6 @@ impl<'a> F1BatchView<'a> {
         self.cols
     }
 
-    #[inline]
     #[cfg(feature = "host-pg")]
     pub(crate) fn column_keys(&self, col: usize) -> &'a [i64] {
         let values = &self.cols[col];
@@ -125,7 +123,6 @@ impl<'a> F1BatchView<'a> {
     }
 
     #[cfg(feature = "host-pg")]
-    #[inline]
     pub(crate) fn dead(&self, row: u32) -> bool {
         let b = self.raw;
         b.ndead > 0
