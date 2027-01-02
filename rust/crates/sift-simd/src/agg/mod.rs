@@ -544,76 +544,25 @@ pub fn ht_next_occupied_scalar(ctrl: &[u8], pos: usize) -> usize {
 // Public dispatched wrappers
 // ---------------------------------------------------------------------------
 
-pub fn cmp_i32(out: &mut [u64], v: &[i32], op: CmpOp, c: i32) {
-    dispatch!(
-        cmp_i32_scalar(out, v, op, c),
-        x86 use_avx512 => cmp_i32_avx512,
-        x86 use_avx2 => cmp_i32_avx2
-    )
-}
-
-pub fn cmp_i64(out: &mut [u64], v: &[i64], op: CmpOp, c: i64) {
-    dispatch!(
-        cmp_i64_scalar(out, v, op, c),
-        x86 use_avx512 => cmp_i64_avx512,
-        x86 use_avx2 => cmp_i64_avx2
-    )
-}
-
-pub fn cmp_f64(out: &mut [u64], v: &[f64], op: CmpOp, c: f64) {
-    dispatch!(
-        cmp_f64_scalar(out, v, op, c),
-        x86 use_avx512 => cmp_f64_avx512,
-        x86 use_avx2 => cmp_f64_avx2
-    )
-}
-
-pub fn in_set_i64(out: &mut [u64], v: &[i64], set: &[i64]) {
-    dispatch!(
-        in_set_i64_scalar(out, v, set),
-        x86 use_avx512 => in_set_i64_avx512,
-        x86 use_avx2 => in_set_i64_avx2
-    )
-}
-
-pub fn sum_i64(v: &[i64], mask: Option<&[u64]>) -> i128 {
-    dispatch!(
-        sum_i64_scalar(v, mask),
-        x86 use_avx512 => sum_i64_avx512,
-        x86 use_avx2 => sum_i64_avx2
-    )
-}
-
-pub fn sum_i64_checked(v: &[i64], mask: Option<&[u64]>) -> Option<i64> {
-    i64::try_from(sum_i64(v, mask)).ok()
-}
-
-pub fn sum_f64(v: &[f64], mask: Option<&[u64]>, init: f64) -> f64 {
-    dispatch!(
-        sum_f64_scalar(v, mask, init),
-        x86 use_avx512 => sum_f64_avx512,
-        x86 use_avx2 => sum_f64_avx2
-    )
-}
-
-pub fn minmax_i64(v: &[i64], mask: Option<&[u64]>) -> Option<(i64, i64)> {
-    dispatch!(
-        minmax_i64_scalar(v, mask),
-        x86 use_avx512 => minmax_i64_avx512,
-        x86 use_avx2 => minmax_i64_avx2
-    )
-}
-
-pub fn minmax_f64(v: &[f64], mask: Option<&[u64]>) -> Option<(f64, f64)> {
-    dispatch!(minmax_f64_scalar(v, mask), x86 use_avx2 => minmax_f64_avx2)
-}
-
-pub fn hash_i64(h: &mut [u64], v: &[i64], sel: Option<&[u16]>, mix: bool) {
-    dispatch!(
-        hash_i64_scalar(h, v, sel, mix),
-        x86 use_avx512 => hash_i64_avx512,
-        x86 use_avx2 => hash_i64_avx2
-    )
+dispatch_fns! {
+    pub fn cmp_i32(out: &mut [u64], v: &[i32], op: CmpOp, c: i32)
+        => cmp_i32_scalar, x86 use_avx512 => cmp_i32_avx512, x86 use_avx2 => cmp_i32_avx2;
+    pub fn cmp_i64(out: &mut [u64], v: &[i64], op: CmpOp, c: i64)
+        => cmp_i64_scalar, x86 use_avx512 => cmp_i64_avx512, x86 use_avx2 => cmp_i64_avx2;
+    pub fn cmp_f64(out: &mut [u64], v: &[f64], op: CmpOp, c: f64)
+        => cmp_f64_scalar, x86 use_avx512 => cmp_f64_avx512, x86 use_avx2 => cmp_f64_avx2;
+    pub fn in_set_i64(out: &mut [u64], v: &[i64], set: &[i64])
+        => in_set_i64_scalar, x86 use_avx512 => in_set_i64_avx512, x86 use_avx2 => in_set_i64_avx2;
+    pub fn sum_i64(v: &[i64], mask: Option<&[u64]>) -> i128
+        => sum_i64_scalar, x86 use_avx512 => sum_i64_avx512, x86 use_avx2 => sum_i64_avx2;
+    pub fn sum_f64(v: &[f64], mask: Option<&[u64]>, init: f64) -> f64
+        => sum_f64_scalar, x86 use_avx512 => sum_f64_avx512, x86 use_avx2 => sum_f64_avx2;
+    pub fn minmax_i64(v: &[i64], mask: Option<&[u64]>) -> Option<(i64, i64)>
+        => minmax_i64_scalar, x86 use_avx512 => minmax_i64_avx512, x86 use_avx2 => minmax_i64_avx2;
+    pub fn minmax_f64(v: &[f64], mask: Option<&[u64]>) -> Option<(f64, f64)>
+        => minmax_f64_scalar, x86 use_avx2 => minmax_f64_avx2;
+    pub fn hash_i64(h: &mut [u64], v: &[i64], sel: Option<&[u16]>, mix: bool)
+        => hash_i64_scalar, x86 use_avx512 => hash_i64_avx512, x86 use_avx2 => hash_i64_avx2;
 }
 
 #[inline(always)]
@@ -706,19 +655,9 @@ pub fn wide_batch_hash_hw(buf: &[u8], off: &[u32], len: &[u32], nulls: &[u64], h
     false
 }
 
-pub fn ht_match16(ctrl: &[u8; 16], byte: u8) -> u32 {
-    dispatch!(
-        ht_match16_scalar(ctrl, byte),
-        x86 use_avx2 => ht_match16_avx2,
-        neon use_neon => ht_match16_neon
-    )
-}
-
-pub fn ht_next_occupied(ctrl: &[u8], pos: usize) -> usize {
-    dispatch!(
-        ht_next_occupied_scalar(ctrl, pos),
-        x86 use_avx512 => ht_next_occupied_avx512,
-        x86 use_avx2 => ht_next_occupied_avx2,
-        neon use_neon => ht_next_occupied_neon
-    )
+dispatch_fns! {
+    pub fn ht_match16(ctrl: &[u8; 16], byte: u8) -> u32
+        => ht_match16_scalar, x86 use_avx2 => ht_match16_avx2, neon use_neon => ht_match16_neon;
+    pub fn ht_next_occupied(ctrl: &[u8], pos: usize) -> usize
+        => ht_next_occupied_scalar, x86 use_avx512 => ht_next_occupied_avx512, x86 use_avx2 => ht_next_occupied_avx2, neon use_neon => ht_next_occupied_neon;
 }

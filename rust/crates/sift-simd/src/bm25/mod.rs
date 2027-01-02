@@ -151,49 +151,19 @@ pub fn and_wide_scalar(dst: &mut [u8], a: &[u8], b: &[u8]) -> bool {
     acc != 0
 }
 
-pub fn bmw128_ub(arr: &[[u8; Bmw128::WIRE_SIZE]], k1_1mb: f32, k1_b_inv: f32, w_scale: f32) -> f32 {
-    dispatch!(
-        bmw128_ub_scalar(arr, k1_1mb, k1_b_inv, w_scale),
-        x86 use_avx2 => bmw128_ub_avx2,
-        neon use_neon => bmw128_ub_neon
-    )
-}
-
-pub fn tids_below(tids: &[u64], lim: u64) -> u32 {
-    dispatch!(
-        tids_below_scalar(tids, lim),
-        x86 use_avx512 => tids_below_avx512,
-        x86 use_avx2 => tids_below_avx2,
-        neon use_neon => tids_below_neon
-    )
-}
-
-pub fn om_scan(om: &[u64]) -> (u32, u32) {
-    dispatch!(
-        om_scan_scalar(om),
-        x86 use_avx512_vpopcnt => om_scan_avx512,
-        x86 use_avx2 => om_scan_avx2
-    )
-}
-
-pub fn ub_accum(ub: &mut [f32], bounds: &[u8], w: f32) {
-    dispatch!(
-        ub_accum_scalar(ub, bounds, w),
-        x86 use_avx512 => ub_accum_avx512,
-        x86 use_avx2 => ub_accum_avx2,
-        neon use_neon => ub_accum_neon
-    )
-}
-
-pub fn expand_pdep(dst: &mut [u64], input: &ExpandPdep<'_>) -> u32 {
-    dispatch!(
-        expand_pdep_scalar(dst, input),
-        x86 use_avx2_bmi2_fast => expand_pdep_avx2
-    )
-}
-
-pub fn and_wide(dst: &mut [u8], a: &[u8], b: &[u8]) -> bool {
-    dispatch!(and_wide_scalar(dst, a, b), x86 use_avx2 => and_wide_avx2)
+dispatch_fns! {
+    pub fn bmw128_ub(arr: &[[u8; Bmw128::WIRE_SIZE]], k1_1mb: f32, k1_b_inv: f32, w_scale: f32) -> f32
+        => bmw128_ub_scalar, x86 use_avx2 => bmw128_ub_avx2, neon use_neon => bmw128_ub_neon;
+    pub fn tids_below(tids: &[u64], lim: u64) -> u32
+        => tids_below_scalar, x86 use_avx512 => tids_below_avx512, x86 use_avx2 => tids_below_avx2, neon use_neon => tids_below_neon;
+    pub fn om_scan(om: &[u64]) -> (u32, u32)
+        => om_scan_scalar, x86 use_avx512_vpopcnt => om_scan_avx512, x86 use_avx2 => om_scan_avx2;
+    pub fn ub_accum(ub: &mut [f32], bounds: &[u8], w: f32)
+        => ub_accum_scalar, x86 use_avx512 => ub_accum_avx512, x86 use_avx2 => ub_accum_avx2, neon use_neon => ub_accum_neon;
+    pub fn expand_pdep(dst: &mut [u64], input: &ExpandPdep<'_>) -> u32
+        => expand_pdep_scalar, x86 use_avx2_bmi2_fast => expand_pdep_avx2;
+    pub fn and_wide(dst: &mut [u8], a: &[u8], b: &[u8]) -> bool
+        => and_wide_scalar, x86 use_avx2 => and_wide_avx2;
 }
 
 type TfKernel = unsafe fn(TfRun);

@@ -368,87 +368,29 @@ pub fn bitscatter_valid_scalar(row_bits: &mut [u64], dense_bits: &[u64], valid_b
 // Public dispatched wrappers
 // ---------------------------------------------------------------------------
 
-pub fn bits_count(words: &[u64]) -> u64 {
-    dispatch!(
-        bits_count_scalar(words),
-        x86 use_avx512_vpopcnt => bits_count_avx512,
-        x86 use_avx2 => bits_count_avx2,
-        neon use_neon => bits_count_neon
-    )
-}
-
-pub fn bits_count_bytes(bytes: &[u8]) -> u64 {
-    dispatch!(
-        bits_count_bytes_scalar(bytes),
-        x86 use_avx512_vpopcnt => bits_count_bytes_avx512,
-        x86 use_avx2 => bits_count_bytes_avx2,
-        neon use_neon => bits_count_bytes_neon
-    )
-}
-
-pub fn bits_and_count(a: &[u64], b: &[u64]) -> u64 {
-    dispatch!(
-        bits_and_count_scalar(a, b),
-        x86 use_avx512_vpopcnt => bits_and_count_avx512,
-        x86 use_avx2 => bits_and_count_avx2,
-        neon use_neon => bits_and_count_neon
-    )
-}
-
-pub fn bits_to_idx(bits: &[u64], base: u32, out: &mut [u32]) -> usize {
-    dispatch!(
-        bits_to_idx_scalar(bits, base, out),
-        x86 use_avx512 => bits_to_idx_avx512,
-        x86 use_avx2 => bits_to_idx_avx2,
-        neon use_neon => bits_to_idx_neon
-    )
-}
-
-pub fn bits_to_flags(bits: &[u64], n: usize, flags: &mut [u8]) {
-    dispatch!(
-        bits_to_flags_scalar(bits, n, flags),
-        x86 use_avx512 => bits_to_flags_avx512,
-        x86 use_avx2 => bits_to_flags_avx2,
-        neon use_neon => bits_to_flags_neon
-    )
-}
-
-pub fn bytes_to_bits(flags: &[u8], invert: bool, out: &mut [u8]) {
-    dispatch!(
-        bytes_to_bits_scalar(flags, invert, out),
-        x86 use_avx512 => bytes_to_bits_avx512,
-        x86 use_avx2 => bytes_to_bits_avx2,
-        neon use_neon => bytes_to_bits_neon
-    )
-}
-
-pub fn count_nonzero_u8(a: &[u8]) -> u32 {
-    dispatch!(
-        count_nonzero_u8_scalar(a),
-        x86 use_avx512 => count_nonzero_u8_avx512,
-        x86 use_avx2 => count_nonzero_u8_avx2,
-        neon use_neon => count_nonzero_u8_neon
-    )
-}
-
-pub fn mask_to_sel16(sel: &mut [u16], mask: &[u64], n: u16) -> u16 {
-    dispatch!(
-        mask_to_sel16_scalar(sel, mask, n),
-        x86 use_avx512_vbmi2 => mask_to_sel16_avx512,
-        x86 use_avx2 => mask_to_sel16_avx2,
-        neon use_neon => mask_to_sel16_neon
-    )
-}
-
-/// Scatters dense match bits into row positions indicated by `valid_bits`.
-///
-/// Uses BMI2 `_pdep_u64` only when `active >= SIFT_SIMD_AVX2` AND
-/// `SIFT_CPU_BMI2_FAST` is set (avoiding microcoded PDEP on AMD Zen 1/2).
-pub fn bitscatter_valid(row_bits: &mut [u64], dense_bits: &[u64], valid_bits: &[u64], nrows: u32) {
-    dispatch!(
-        bitscatter_valid_scalar(row_bits, dense_bits, valid_bits, nrows),
-        x86 use_avx2_bmi2_fast => bitscatter_valid_avx2
-    )
+dispatch_fns! {
+    pub fn bits_count(words: &[u64]) -> u64
+        => bits_count_scalar, x86 use_avx512_vpopcnt => bits_count_avx512, x86 use_avx2 => bits_count_avx2, neon use_neon => bits_count_neon;
+    pub fn bits_count_bytes(bytes: &[u8]) -> u64
+        => bits_count_bytes_scalar, x86 use_avx512_vpopcnt => bits_count_bytes_avx512, x86 use_avx2 => bits_count_bytes_avx2, neon use_neon => bits_count_bytes_neon;
+    pub fn bits_and_count(a: &[u64], b: &[u64]) -> u64
+        => bits_and_count_scalar, x86 use_avx512_vpopcnt => bits_and_count_avx512, x86 use_avx2 => bits_and_count_avx2, neon use_neon => bits_and_count_neon;
+    pub fn bits_to_idx(bits: &[u64], base: u32, out: &mut [u32]) -> usize
+        => bits_to_idx_scalar, x86 use_avx512 => bits_to_idx_avx512, x86 use_avx2 => bits_to_idx_avx2, neon use_neon => bits_to_idx_neon;
+    pub fn bits_to_flags(bits: &[u64], n: usize, flags: &mut [u8])
+        => bits_to_flags_scalar, x86 use_avx512 => bits_to_flags_avx512, x86 use_avx2 => bits_to_flags_avx2, neon use_neon => bits_to_flags_neon;
+    pub fn bytes_to_bits(flags: &[u8], invert: bool, out: &mut [u8])
+        => bytes_to_bits_scalar, x86 use_avx512 => bytes_to_bits_avx512, x86 use_avx2 => bytes_to_bits_avx2, neon use_neon => bytes_to_bits_neon;
+    pub fn count_nonzero_u8(a: &[u8]) -> u32
+        => count_nonzero_u8_scalar, x86 use_avx512 => count_nonzero_u8_avx512, x86 use_avx2 => count_nonzero_u8_avx2, neon use_neon => count_nonzero_u8_neon;
+    pub fn mask_to_sel16(sel: &mut [u16], mask: &[u64], n: u16) -> u16
+        => mask_to_sel16_scalar, x86 use_avx512_vbmi2 => mask_to_sel16_avx512, x86 use_avx2 => mask_to_sel16_avx2, neon use_neon => mask_to_sel16_neon;
+    /// Scatters dense match bits into row positions indicated by `valid_bits`.
+    ///
+    /// Uses BMI2 `_pdep_u64` only when `active >= SIFT_SIMD_AVX2` AND
+    /// `SIFT_CPU_BMI2_FAST` is set (avoiding microcoded PDEP on AMD Zen 1/2).
+    pub fn bitscatter_valid(row_bits: &mut [u64], dense_bits: &[u64], valid_bits: &[u64], nrows: u32)
+        => bitscatter_valid_scalar, x86 use_avx2_bmi2_fast => bitscatter_valid_avx2;
 }
 
 /// Keeps the bits of `dst` that `src` has too among the first `rows`, clears the rest of that range, and counts them.

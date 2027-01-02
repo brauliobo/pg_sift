@@ -425,115 +425,42 @@ pub fn zone_set_scalar(sets: &[[u64; 4]], probe: &[u64; 4], keep: &mut [u64]) {
 // Public dispatched wrappers
 // ---------------------------------------------------------------------------
 
-pub fn unpack32(src: &[u32], width: u32, rows: u32, base: u32, dst: &mut [u32]) {
-    dispatch!(
-        unpack32_scalar(src, width, rows, base, dst),
-        x86 use_avx512 => unpack32_avx512,
-        x86 use_avx2 => unpack32_avx2
-    )
-}
-
-pub fn pack32(src: &[u32], width: u32, rows: u32, dst: &mut [u32]) {
-    dispatch!(
-        pack32_scalar(src, width, rows, dst),
-        x86 use_avx512 => pack32_avx512,
-        x86 use_avx2 => pack32_avx2
-    )
-}
-
-pub fn prefix32(a: &[u32], dst: &mut [u32], first: u32, add: u32) {
-    dispatch!(prefix32_scalar(a, dst, first, add), x86 use_avx2 => prefix32_avx2)
-}
-
-pub fn prefix64(a: &[u32], dst: &mut [i64], first: i64, add: i64) {
-    dispatch!(prefix64_scalar(a, dst, first, add), x86 use_avx2 => prefix64_avx2)
-}
-
-pub fn max32(a: &[u32]) -> u32 {
-    dispatch!(
-        max32_scalar(a),
-        x86 use_avx512 => max32_avx512,
-        x86 use_avx2 => max32_avx2,
-        neon use_neon => max32_neon
-    )
-}
-
-pub fn i64_stats_delta(v: &[i64]) -> I64StatsDelta {
-    dispatch!(i64_stats_delta_scalar(v), x86 use_avx2 => i64_stats_delta_avx2)
-}
-
-pub fn sub_base_u32(v: &[i64], base: i64, dst: &mut [u32]) {
-    dispatch!(sub_base_u32_scalar(v, base, dst), x86 use_avx2 => sub_base_u32_avx2)
-}
-
-pub fn delta_u32(v: &[i64], dmin: i64, dst: &mut [u32]) {
-    dispatch!(delta_u32_scalar(v, dmin, dst), x86 use_avx2 => delta_u32_avx2)
-}
-
-pub fn bss_encode_f8(vals: &[f64], planes: &mut [u8]) {
-    dispatch!(bss_encode_f8_scalar(vals, planes), x86 use_avx2 => bss_encode_f8_avx2)
-}
-
-pub fn bss_decode_f8(planes: &[u8], nvals: usize, k0: usize, out: &mut [f64]) {
-    dispatch!(bss_decode_f8_scalar(planes, nvals, k0, out), x86 use_avx2 => bss_decode_f8_avx2)
-}
-
-pub fn alprd_decode_f8(
-    codes: &[u8],
-    rights: &[u8],
-    dict: &[u16; 8],
-    nd: u8,
-    rb: u8,
-    tz: u8,
-    k0: usize,
-    out: &mut [f64],
-) -> bool {
-    dispatch!(
-        alprd_decode_f8_scalar(codes, rights, dict, nd, rb, tz, k0, out),
-        x86 use_avx2 => alprd_decode_f8_avx2
-    )
-}
-
-pub fn range_u8(a: &[u8], lo: u8, span: u8, bits: &mut [u64]) {
-    dispatch!(
-        range_u8_scalar(a, lo, span, bits),
-        x86 use_avx512 => range_u8_avx512,
-        x86 use_avx2 => range_u8_avx2,
-        neon use_neon => range_u8_neon
-    )
-}
-
-pub fn range_u32(a: &[u32], lo: u32, span: u32, bits: &mut [u64]) {
-    dispatch!(
-        range_u32_scalar(a, lo, span, bits),
-        x86 use_avx512 => range_u32_avx512,
-        x86 use_avx2 => range_u32_avx2
-    )
-}
-
-pub fn lut_u32(a: &[u32], lutbits: &[u64], bits: &mut [u64]) {
-    dispatch!(lut_u32_scalar(a, lutbits, bits), x86 use_avx2 => lut_u32_avx2)
-}
-
-pub fn zone_range(mn: &[i64], mx: &[i64], lo: i64, hi: i64, keep: &mut [u64]) {
-    dispatch!(
-        zone_range_scalar(mn, mx, lo, hi, keep),
-        x86 use_avx512 => zone_range_avx512,
-        x86 use_avx2 => zone_range_avx2
-    )
-}
-
-pub fn zone_notnull(nnull: &[u32], nvals: &[u32], keep: &mut [u64]) {
-    dispatch!(
-        zone_notnull_scalar(nnull, nvals, keep),
-        x86 use_avx512 => zone_notnull_avx512,
-        x86 use_avx2 => zone_notnull_avx2
-    )
-}
-
-/// Clears bit `i` of `keep` when `sets[i]` and `probe` have no bit in common.
-pub fn zone_set(sets: &[[u64; 4]], probe: &[u64; 4], keep: &mut [u64]) {
-    dispatch!(zone_set_scalar(sets, probe, keep), x86 use_avx2 => zone_set_avx2)
+dispatch_fns! {
+    pub fn unpack32(src: &[u32], width: u32, rows: u32, base: u32, dst: &mut [u32])
+        => unpack32_scalar, x86 use_avx512 => unpack32_avx512, x86 use_avx2 => unpack32_avx2;
+    pub fn pack32(src: &[u32], width: u32, rows: u32, dst: &mut [u32])
+        => pack32_scalar, x86 use_avx512 => pack32_avx512, x86 use_avx2 => pack32_avx2;
+    pub fn prefix32(a: &[u32], dst: &mut [u32], first: u32, add: u32)
+        => prefix32_scalar, x86 use_avx2 => prefix32_avx2;
+    pub fn prefix64(a: &[u32], dst: &mut [i64], first: i64, add: i64)
+        => prefix64_scalar, x86 use_avx2 => prefix64_avx2;
+    pub fn max32(a: &[u32]) -> u32
+        => max32_scalar, x86 use_avx512 => max32_avx512, x86 use_avx2 => max32_avx2, neon use_neon => max32_neon;
+    pub fn i64_stats_delta(v: &[i64]) -> I64StatsDelta
+        => i64_stats_delta_scalar, x86 use_avx2 => i64_stats_delta_avx2;
+    pub fn sub_base_u32(v: &[i64], base: i64, dst: &mut [u32])
+        => sub_base_u32_scalar, x86 use_avx2 => sub_base_u32_avx2;
+    pub fn delta_u32(v: &[i64], dmin: i64, dst: &mut [u32])
+        => delta_u32_scalar, x86 use_avx2 => delta_u32_avx2;
+    pub fn bss_encode_f8(vals: &[f64], planes: &mut [u8])
+        => bss_encode_f8_scalar, x86 use_avx2 => bss_encode_f8_avx2;
+    pub fn bss_decode_f8(planes: &[u8], nvals: usize, k0: usize, out: &mut [f64])
+        => bss_decode_f8_scalar, x86 use_avx2 => bss_decode_f8_avx2;
+    pub fn alprd_decode_f8(codes: &[u8], rights: &[u8], dict: &[u16; 8], nd: u8, rb: u8, tz: u8, k0: usize, out: &mut [f64]) -> bool
+        => alprd_decode_f8_scalar, x86 use_avx2 => alprd_decode_f8_avx2;
+    pub fn range_u8(a: &[u8], lo: u8, span: u8, bits: &mut [u64])
+        => range_u8_scalar, x86 use_avx512 => range_u8_avx512, x86 use_avx2 => range_u8_avx2, neon use_neon => range_u8_neon;
+    pub fn range_u32(a: &[u32], lo: u32, span: u32, bits: &mut [u64])
+        => range_u32_scalar, x86 use_avx512 => range_u32_avx512, x86 use_avx2 => range_u32_avx2;
+    pub fn lut_u32(a: &[u32], lutbits: &[u64], bits: &mut [u64])
+        => lut_u32_scalar, x86 use_avx2 => lut_u32_avx2;
+    pub fn zone_range(mn: &[i64], mx: &[i64], lo: i64, hi: i64, keep: &mut [u64])
+        => zone_range_scalar, x86 use_avx512 => zone_range_avx512, x86 use_avx2 => zone_range_avx2;
+    pub fn zone_notnull(nnull: &[u32], nvals: &[u32], keep: &mut [u64])
+        => zone_notnull_scalar, x86 use_avx512 => zone_notnull_avx512, x86 use_avx2 => zone_notnull_avx2;
+    /// Clears bit `i` of `keep` when `sets[i]` and `probe` have no bit in common.
+    pub fn zone_set(sets: &[[u64; 4]], probe: &[u64; 4], keep: &mut [u64])
+        => zone_set_scalar, x86 use_avx2 => zone_set_avx2;
 }
 
 #[inline]

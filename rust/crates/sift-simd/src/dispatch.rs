@@ -22,3 +22,19 @@ macro_rules! dispatch {
         $scalar $args
     }};
 }
+
+/// Defines public functions that dispatch to the first supported SIMD kernel via [`dispatch!`].
+macro_rules! dispatch_fns {
+    ($(
+        $(#[$meta:meta])*
+        pub fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) $(-> $ret:ty)?
+            => $scalar:ident $(, x86 $x86_check:ident => $x86:ident)* $(, neon $neon_check:ident => $neon:ident)*;
+    )*) => {
+        $(
+            $(#[$meta])*
+            pub fn $name($($arg: $ty),*) $(-> $ret)? {
+                dispatch!($scalar($($arg),*) $(, x86 $x86_check => $x86)* $(, neon $neon_check => $neon)*)
+            }
+        )*
+    };
+}

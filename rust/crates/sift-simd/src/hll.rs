@@ -355,36 +355,13 @@ pub fn hll_merge_packed6_neon(dst: &mut [u8], packed: &[u8]) {
 // Public dispatched wrappers
 // ---------------------------------------------------------------------------
 
-pub fn hll_merge_max(dst: &mut [u8], src: &[u8]) {
-    dispatch!(
-        hll_merge_max_scalar(dst, src),
-        x86 use_avx512 => hll_merge_max_avx512,
-        x86 use_avx2 => hll_merge_max_avx2,
-        neon use_neon => hll_merge_max_neon
-    )
-}
-
-pub fn hll_count_zeros(regs: &[u8]) -> u32 {
-    dispatch!(
-        hll_count_zeros_scalar(regs),
-        x86 use_avx512 => hll_count_zeros_avx512,
-        x86 use_avx2 => hll_count_zeros_avx2,
-        neon use_neon => hll_count_zeros_neon
-    )
-}
-
-pub fn hll_pack_6bit(dst: &mut [u8], src: &[u8]) {
-    dispatch!(
-        hll_pack_6bit_scalar(dst, src),
-        x86 use_avx2 => hll_pack_6bit_avx2,
-        neon use_neon => hll_pack_6bit_neon
-    )
-}
-
-pub fn hll_merge_packed6(dst: &mut [u8], packed: &[u8]) {
-    dispatch!(
-        hll_merge_packed6_scalar(dst, packed),
-        x86 use_avx2 => hll_merge_packed6_avx2,
-        neon use_neon => hll_merge_packed6_neon
-    )
+dispatch_fns! {
+    pub fn hll_merge_max(dst: &mut [u8], src: &[u8])
+        => hll_merge_max_scalar, x86 use_avx512 => hll_merge_max_avx512, x86 use_avx2 => hll_merge_max_avx2, neon use_neon => hll_merge_max_neon;
+    pub fn hll_count_zeros(regs: &[u8]) -> u32
+        => hll_count_zeros_scalar, x86 use_avx512 => hll_count_zeros_avx512, x86 use_avx2 => hll_count_zeros_avx2, neon use_neon => hll_count_zeros_neon;
+    pub fn hll_pack_6bit(dst: &mut [u8], src: &[u8])
+        => hll_pack_6bit_scalar, x86 use_avx2 => hll_pack_6bit_avx2, neon use_neon => hll_pack_6bit_neon;
+    pub fn hll_merge_packed6(dst: &mut [u8], packed: &[u8])
+        => hll_merge_packed6_scalar, x86 use_avx2 => hll_merge_packed6_avx2, neon use_neon => hll_merge_packed6_neon;
 }
