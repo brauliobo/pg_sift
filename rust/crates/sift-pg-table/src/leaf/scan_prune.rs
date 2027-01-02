@@ -463,28 +463,26 @@ pub fn sp_freeze_parts(
     v: &CSiftPlanSnapshot,
     mut end: usize,
 ) -> Result<(), sift_host::SiftError> {
-    let par_raw = pscan.as_ptr();
-    let par = unsafe { &mut *par_raw };
-    par.lock.lock().root = CScanRoot { version: v.manifest_version, block: INVALID_BLOCK_NUMBER, level: 0 };
-    let frozen = unsafe { (&raw mut (*par_raw).frozen).cast::<CScanPartRef>() };
-    let nparts = v.npartitions();
-    let tails = v.tails();
-    let partitions = v.partitions();
-    for i in 0..nparts {
-        let mut tv = tails[i];
-        let bytes = (tv.ncd_entries as usize) * size_of::<CSiftColDeltaDirEntry>();
-        if bytes > 0 {
-            end -= bytes;
-            unsafe {
+    unsafe {
+        let par_raw = pscan.as_ptr();
+        let par = &mut *par_raw;
+        par.lock.lock().root = CScanRoot { version: v.manifest_version, block: INVALID_BLOCK_NUMBER, level: 0 };
+        let frozen = (&raw mut (*par_raw).frozen).cast::<CScanPartRef>();
+        let nparts = v.npartitions();
+        let tails = v.tails();
+        let partitions = v.partitions();
+        for i in 0..nparts {
+            let mut tv = tails[i];
+            let bytes = (tv.ncd_entries as usize) * size_of::<CSiftColDeltaDirEntry>();
+            if bytes > 0 {
+                end -= bytes;
                 sift_pg_base::guard::copy_opt(tv.cd_entries.cast::<u8>(), par_raw.cast::<u8>().byte_add(end), bytes);
+                tv.cd_entries = ptr::null_mut();
             }
-            tv.cd_entries = ptr::null_mut();
-        }
-        let ent = partitions[i];
-        let _ = v.visit_parts(rel, i, |&desc| {
-            let idx = par.nfrozen as usize;
-            par.nfrozen += 1;
-            unsafe {
+            let ent = partitions[i];
+            let _ = v.visit_parts(rel, i, |&desc| {
+                let idx = par.nfrozen as usize;
+                par.nfrozen += 1;
                 frozen.add(idx).write(CScanPartRef {
                     entry: ent,
                     desc,
@@ -492,9 +490,9 @@ pub fn sp_freeze_parts(
                     manifest_ver: v.manifest_version,
                     cd_off: if bytes > 0 { end } else { 0 },
                 });
-            }
-            core::ops::ControlFlow::Continue::<()>(())
-        })?;
+                core::ops::ControlFlow::Continue::<()>(())
+            })?;
+        }
     }
     Ok(())
 }

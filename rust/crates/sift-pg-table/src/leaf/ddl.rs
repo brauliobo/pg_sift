@@ -334,22 +334,23 @@ pub unsafe fn ddl_build_col_map_try<'a>(
     }
 }
 pub unsafe fn ddl_flush_all_slabs_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_stage_flush(rel) }?;
-    let pk = upg_peek_try(rel)?;
-    if pk.status == SIFT_FMT_EMPTY as i32 {
-        return Ok(());
-    }
-    let mr = crate::leaf::partitions(rel, None, None)?;
-    let mut store: *mut CSiftF2Store = ptr::null_mut();
-    for e in &mr {
-        let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
-        unsafe { part_tail_read_inner(rel, e, &mut *ptr::from_mut(&mut tv)) }?;
-        if tv.l0_head != INVALID_BLOCK_NUMBER {
-            if store.is_null() {
-                store = store_open_impl(rel)?.as_ptr();
+    unsafe {
+        sift_r3_stage_flush(rel)?;
+        let pk = upg_peek_try(rel)?;
+        if pk.status == SIFT_FMT_EMPTY as i32 {
+            return Ok(());
+        }
+        let mr = crate::leaf::partitions(rel, None, None)?;
+        let mut store: *mut CSiftF2Store = ptr::null_mut();
+        for e in &mr {
+            let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
+            part_tail_read_inner(rel, e, &mut *ptr::from_mut(&mut tv))?;
+            if tv.l0_head != INVALID_BLOCK_NUMBER {
+                if store.is_null() {
+                    store = store_open_impl(rel)?.as_ptr();
+                }
+                sift_l0_slab_flush(rel, e.part_id, &e.key_lo, &(*store).spec);
             }
-            let spec = unsafe { &(*store).spec };
-            unsafe { sift_l0_slab_flush(rel, e.part_id, &e.key_lo, spec) };
         }
     }
     Ok(())

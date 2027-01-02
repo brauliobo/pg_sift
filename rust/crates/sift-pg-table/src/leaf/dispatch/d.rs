@@ -129,15 +129,13 @@ pub(crate) fn scan_shell_alloc<'a>(
     parallel: Option<PgRef<'_, CSiftTblF2Parallel>>,
     rs: PgRef<'_, crate::leaf::scan::ScanStateRs>,
 ) -> Result<(PgRef<'a, HostScan>, &'a HostSnap), SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let raw =
-        unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), pg_layout().size_siftscanshell, 8, true, &mut eb) };
-    let shell =
-        unsafe { PgRef::from_raw(raw.cast()) }.ok_or_else(|| crate::guard::err_from_buf(SiftStatus::ErrOom, &eb))?;
-    let snap_p = crate::f2::pg::scan_begin_rel(rel.as_ptr(), snap.map_or(ptr::null_mut(), |s| s.as_ptr()), flags)?;
-    let sn = unsafe { snap_p.as_ref() }.ok_or_else(|| SiftError::invariant("missing scan snapshot"))?;
-    let p = raw.cast::<u8>();
     unsafe {
+        let mut eb = SiftErrBuf::default();
+        let raw = sift_host_alloc(ptr::null_mut(), ptr::null_mut(), pg_layout().size_siftscanshell, 8, true, &mut eb);
+        let shell = PgRef::from_raw(raw.cast()).ok_or_else(|| crate::guard::err_from_buf(SiftStatus::ErrOom, &eb))?;
+        let snap_p = crate::f2::pg::scan_begin_rel(rel.as_ptr(), snap.map_or(ptr::null_mut(), |s| s.as_ptr()), flags)?;
+        let sn = snap_p.as_ref().ok_or_else(|| SiftError::invariant("missing scan snapshot"))?;
+        let p = raw.cast::<u8>();
         wr_at(p, pg_layout().scan_rel, rel.as_ptr().cast::<c_void>());
         wr_at(p, pg_layout().scan_snapshot, sn.as_ptr());
         p.add(pg_layout().scan_nkeys).cast::<c_int>().write_unaligned(nkeys);
@@ -146,8 +144,8 @@ pub(crate) fn scan_shell_alloc<'a>(
         wr_at(p, pg_layout().scan_rs_parallel, parallel.map_or(ptr::null_mut(), PgRef::as_ptr));
         wr_at(p, pg_layout().f2_scan_ops, &raw const crate::f2::ops_vtable::sift_tbl_v2_ops);
         wr_at(p, pg_layout().f2_scan_rs, rs.as_ptr());
+        Ok((shell, sn))
     }
-    Ok((shell, sn))
 }
 pub fn scan_shell_set_snap(sc: &sift_abi::HostScan, snap: &sift_abi::HostSnap) {
     unsafe { wr_at(sc.as_ptr(), pg_layout().scan_snapshot, snap.as_ptr()) };
@@ -187,15 +185,16 @@ pub fn fill_slot_missing_attrs(
         return Ok(());
     }
     let lim = (chk.natts as i32).min(store.natts);
-    for a in 1..=lim {
-        let lf = unsafe { *store.att_first.add(a as usize) };
-        if lf >= 0
-            && unsafe { *map.phys_col.add(lf as usize) } < 0
-            && unsafe { sift_col_delta_find_row(gm.map_or(ptr::null(), ptr::from_ref), a as i16, row) }.is_null()
-        {
-            if crate::f2::pg::has_missing(slot_p, a)? {
+    unsafe {
+        for a in 1..=lim {
+            let lf = *store.att_first.add(a as usize);
+            if lf >= 0
+                && *map.phys_col.add(lf as usize) < 0
+                && sift_col_delta_find_row(gm.map_or(ptr::null(), ptr::from_ref), a as i16, row).is_null()
+                && crate::f2::pg::has_missing(slot_p, a)?
+            {
                 let mut isn = false;
-                let _ = unsafe { sift_f2_slot_getattr_single(slot_p.cast(), a, &mut isn) };
+                let _ = sift_f2_slot_getattr_single(slot_p.cast(), a, &mut isn);
                 crate::f2::pg::fill_missing(slot_p, a)?;
             }
         }

@@ -284,11 +284,11 @@ pub unsafe fn vis_inserts_try(
     g: &CSiftF2GranuleBuf,
     sel: &mut [u64; SIFT_DV_MASK_WORDS],
 ) -> Result<u16, SiftError> {
-    let dirty = unsafe { snap_type_of(&*vr.snap) } == SNAPSHOT_DIRTY;
-    let ds = if dirty { unsafe { dsave(&*vr.snap) } } else { (0, 0, 0) };
-    let nrows = g.nrows as usize;
-    let res = (|| -> Result<u16, SiftError> {
-        unsafe {
+    unsafe {
+        let dirty = snap_type_of(&*vr.snap) == SNAPSHOT_DIRTY;
+        let ds = if dirty { dsave(&*vr.snap) } else { (0, 0, 0) };
+        let nrows = g.nrows as usize;
+        let res = (|| -> Result<u16, SiftError> {
             let (full, rem) = (nrows / 64, nrows & 63);
             *sel = core::array::from_fn(|w| {
                 if w < full {
@@ -314,10 +314,10 @@ pub unsafe fn vis_inserts_try(
                 }
             }
             Ok(cnt_sel(sel))
+        })();
+        if dirty {
+            drest(&*vr.snap, ds);
         }
-    })();
-    if dirty {
-        unsafe { drest(&*vr.snap, ds) };
+        res
     }
-    res
 }

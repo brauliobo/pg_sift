@@ -367,17 +367,17 @@ pub(super) fn dml_stage_ver(
     cm: u32,
     key: &mut [u8; SIFT_BOUND_BYTES],
 ) -> Result<u64, SiftError> {
-    let rel_p = rel.as_ptr();
-    let store_p = ptr::from_ref(s).cast_mut();
-    let ncols = s.ncols.max(1) as usize;
-    let mut cells = vec![<CSiftCell as FromZeros>::new_zeroed(); ncols];
-    let mut elems = if s.has_groups { vec![None::<&CSiftCell>; ncols] } else { Vec::new() };
-    let attrs = slot_get_all_attrs(sl, s.natts)?;
-    let tid = unsafe { TidAllocator::new(rel, s)? }.next()?;
-    let pk = tid.to_u64();
-    let by = stage_by(xm, cm)?;
-    let add_res = (|| -> Result<(), SiftError> {
-        unsafe {
+    unsafe {
+        let rel_p = rel.as_ptr();
+        let store_p = ptr::from_ref(s).cast_mut();
+        let ncols = s.ncols.max(1) as usize;
+        let mut cells = vec![<CSiftCell as FromZeros>::new_zeroed(); ncols];
+        let mut elems = if s.has_groups { vec![None::<&CSiftCell>; ncols] } else { Vec::new() };
+        let attrs = slot_get_all_attrs(sl, s.natts)?;
+        let tid = TidAllocator::new(rel, s)?.next()?;
+        let pk = tid.to_u64();
+        let by = stage_by(xm, cm)?;
+        let add_res = (|| -> Result<(), SiftError> {
             sift_f2_store_pack_row(
                 rel,
                 store_p,
@@ -390,14 +390,14 @@ pub(super) fn dml_stage_ver(
                 if elems.is_empty() { ptr::null_mut() } else { elems.as_mut_ptr().cast() },
                 key.as_mut_ptr(),
             );
-        }
-        let ts = unsafe { sift_r3_stage_get(sift_pg_base::pg::held(rel_p), &s.spec) }?.as_ptr();
-        unsafe { crate::leaf::stage_add_packed(rel, &mut *ts, key, pk, by, &cells, &elems) }
-    })();
-    unsafe { pg_mcxt_reset(s.row_cx) };
-    add_res?;
-    crate::leaf::set_slot_tid_for_rel(sl, rel, pk)?;
-    Ok(pk)
+            let ts = sift_r3_stage_get(sift_pg_base::pg::held(rel_p), &s.spec)?.as_ptr();
+            crate::leaf::stage_add_packed(rel, &mut *ts, key, pk, by, &cells, &elems)
+        })();
+        pg_mcxt_reset(s.row_cx);
+        add_res?;
+        crate::leaf::set_slot_tid_for_rel(sl, rel, pk)?;
+        Ok(pk)
+    }
 }
 fn dml_key_slot(
     s: &crate::types::CSiftF2Store,
@@ -459,20 +459,21 @@ pub unsafe fn dml_tuple_insert_try(
     cid: u32,
     opts: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let s = store_open_impl(rel)?.as_ptr();
-    let mut k = [0u8; SIFT_BOUND_BYTES];
-    let fr = (opts & TABLE_INSERT_FROZEN) != 0;
-    crate::leaf::ser_insert_check(rel)?;
-    let (cur_x, _, _) = cur_xid_sub_trigs(None)?;
-    let t =
-        dml_stage_ver(rel, unsafe { &*s }, sl, if fr { FROZEN_XID } else { cur_x }, if fr { 0 } else { cid }, &mut k)?;
-    let by = stage_by(cur_x, 0)?;
-    unsafe { crate::leaf::dml::dml_publish_staged_try(rel, &*s, t, &by, 0) }?;
-    if unsafe { sift_tbl_check_publication(rel.as_ptr()) } {
-        tbl_log_key(rel, RowChange::Insert(sl))?;
+    unsafe {
+        let s = store_open_impl(rel)?.as_ptr();
+        let mut k = [0u8; SIFT_BOUND_BYTES];
+        let fr = (opts & TABLE_INSERT_FROZEN) != 0;
+        crate::leaf::ser_insert_check(rel)?;
+        let (cur_x, _, _) = cur_xid_sub_trigs(None)?;
+        let t = dml_stage_ver(rel, &*s, sl, if fr { FROZEN_XID } else { cur_x }, if fr { 0 } else { cid }, &mut k)?;
+        let by = stage_by(cur_x, 0)?;
+        crate::leaf::dml::dml_publish_staged_try(rel, &*s, t, &by, 0)?;
+        if sift_tbl_check_publication(rel.as_ptr()) {
+            tbl_log_key(rel, RowChange::Insert(sl))?;
+        }
+        pgstat_count_insert(rel, 1)?;
+        Ok(())
     }
-    pgstat_count_insert(rel, 1)?;
-    Ok(())
 }
 pub unsafe fn dml_multi_insert_try(
     rel: &HostRel,

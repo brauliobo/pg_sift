@@ -70,11 +70,11 @@ unsafe extern "C" fn disk_dir_add_cb(
     parts: *const CSiftColDeltaBatch,
     n: c_int,
 ) -> u32 {
-    let d = unsafe { &mut *ctx.cast::<DiskChainRs>() };
-    let rel = d.rel;
-    let pid = unsafe { (*d.entry).part_id as u32 };
-    let is_idx = crate::leaf::rel_is_index(unsafe { &*rel });
     unsafe {
+        let d = &mut *ctx.cast::<DiskChainRs>();
+        let rel = d.rel;
+        let pid = (*d.entry).part_id as u32;
+        let is_idx = crate::leaf::rel_is_index(&*rel);
         crate::common::tbl_pg_val(rel, || {
             crate::leaf::cd_visit_id(11);
             flush_new_pages(d)?;
@@ -118,13 +118,13 @@ unsafe extern "C" fn disk_new_page_cb(
     depth: u16,
     gen_id: u64,
 ) -> u32 {
-    let d = unsafe { &mut *ctx.cast::<DiskChainRs>() };
-    let rel = d.rel;
-    let e = unsafe { &*d.entry };
-    let pid = e.part_id as u32;
-    let flags = crate::leaf::rel_flags(unsafe { &*rel });
-    let is_idx = (flags & (1 << 4)) != 0;
     unsafe {
+        let d = &mut *ctx.cast::<DiskChainRs>();
+        let rel = d.rel;
+        let e = &*d.entry;
+        let pid = e.part_id as u32;
+        let flags = crate::leaf::rel_flags(&*rel);
+        let is_idx = (flags & (1 << 4)) != 0;
         crate::common::tbl_pg_val(rel, || {
             let dp = sift_rs_disk_new_page_data_alloc(is_idx, e.total_bytes, depth, sift_fsm_meta_has_spare(&*rel));
             let blk = if dp { sift_fsm_alloc(&*rel, 1).start } else { sift_fsm_alloc_meta_page(&*rel) };
