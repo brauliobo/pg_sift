@@ -10,6 +10,18 @@ publish.workspace = true
 name = "sift_udf"
 crate-type = ["staticlib", "rlib"]
 
+[[bin]]
+name = "mdbq"
+path = "tests/tools/mdbq.rs"
+
+[[bin]]
+name = "stress"
+path = "tests/tools/stress.rs"
+
+[[bin]]
+name = "regex_test"
+path = "tests/tools/regex_test.rs"
+
 [features]
 # The symbols the server looks for: what `make -C mariadb` builds.
 plugin = []

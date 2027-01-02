@@ -16,7 +16,6 @@ SIFT_RUST_ARCHIVE := libsift_udf.a
 include $(ROOT)/scripts/build/rust.mk
 .DEFAULT_GOAL := all
 MDB_INC ?= $(shell for c in mariadb_config mysql_config; do d=$$($$c --variable=pkgincludedir 2>/dev/null) && [ -f "$$d/server/mysql_version.h" ] && echo "$$d/server" && exit; done; echo /usr/include/mysql/server)
-MDB_CLI ?= $(patsubst %/server,%,$(MDB_INC))
 # The release version: the repository tag without the "v" (scripts/package/mariadb.sh checks that VERSION matches the tag)
 SIFT_VERSION ?= $(shell cat $(HERE)/VERSION)
 MDB_VER := $(shell sed -n 's/^\#define MYSQL_SERVER_VERSION[[:space:]]*"\(.*\)"/\1/p' $(MDB_INC)/mysql_version.h)
@@ -56,13 +55,12 @@ $(OUT)/libsift_udf.so: $(SIFT_RS_LIB) $(OUT)/abi.ok $(OUT)/exports.map
 $(OUT)/sift_cli: $(SIFT_RS_LIB)
 	$(CC) -no-pie -o $@ $(SIFT_RS_LIB) $(SIFT_RS_RUNTIME_FLAGS) $(LIBS) -Wl,--gc-sections $(SERVER_SYMBOLS:%=-Wl,--defsym,%=0)
 
-# the statement runner of the tests and the benchmark (libmariadb client)
-$(OUT)/mdbq: $(HERE)/bench/mdbq.c | $(OUT)
-	$(CC) -O2 -Wall -Werror -I$(MDB_CLI) -o $@ $< -lmariadb
-
-# the client threads of tests/stress.sh
-$(OUT)/stress: $(HERE)/tests/stress.c | $(OUT)
-	$(CC) -O2 -Wall -Werror -pthread -I$(MDB_CLI) -o $@ $< -lmariadb
+# the statement runner and the client threads of the tests (safe Rust, no libmariadb)
+$(OUT)/mdbq $(OUT)/stress: $(SIFT_RS_LIB) | $(OUT)
+	@mkdir -p $(SIFT_CARGO_TARGET)
+	CARGO_NET_OFFLINE=true CARGO_TARGET_DIR=$(SIFT_CARGO_TARGET) RUSTFLAGS="$(SIFT_RUSTFLAGS) $(RUSTFLAGS)" \
+		$(CARGO) build --manifest-path $(SIFT_RUST_DIR)/Cargo.toml -p sift-mariadb --bin $(notdir $@) --locked --profile $(SIFT_CARGO_PROFILE) --no-default-features
+	cp $(SIFT_CARGO_OUT)/$(notdir $@) $@
 
 mdb-inc:
 	@echo $(MDB_INC)
