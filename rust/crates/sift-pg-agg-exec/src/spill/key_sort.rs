@@ -28,7 +28,7 @@ impl SpillKeySort {
     /// # Safety
     /// The current memory context after `switch(cx)` must be live, and stay so for as long as the value is used. What
     /// a value that is not ended still holds goes away with `cx`.
-    pub unsafe fn begin(cx: McxtRef<'_>, work_kb: i32) -> Result<Self, SiftError> {
+    pub fn begin(cx: McxtRef<'_>, work_kb: i32) -> Result<Self, SiftError> {
         // SAFETY: `cx` is live, and the operator orders values of this type.
         let state = cx.switch(|| {
             guard(|| unsafe {

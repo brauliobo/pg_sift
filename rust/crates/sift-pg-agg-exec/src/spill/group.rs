@@ -32,12 +32,12 @@ impl SetIndex {
 
     /// # Safety
     /// The same group is still open.
-    pub(crate) unsafe fn get(self, g: &CSiftAggGroup) -> &CAggSet {
+    pub(crate) fn get(self, g: &CSiftAggGroup) -> &CAggSet {
         unsafe { &*g.set_ptr(self.0 as usize) }
     }
 }
 
-pub unsafe fn group_group_bytes(g: &CSiftAggGroup) -> u64 {
+pub fn group_group_bytes(g: &CSiftAggGroup) -> u64 {
     unsafe {
         let chunk = batch_chunk_cap_impl(g) as u32;
         let mut bytes = g.tx.cap
@@ -85,7 +85,7 @@ pub unsafe fn sift_rs_group_dist_live_bytes(g: &CSiftAggGroup) -> u64 {
         bytes
     }
 }
-pub unsafe fn sift_rs_group_dist_bytes(g: &CSiftAggGroup) -> u64 {
+pub fn sift_rs_group_dist_bytes(g: &CSiftAggGroup) -> u64 {
     unsafe { g.dist_peak_bytes.max(sift_rs_group_dist_live_bytes(g)) }
 }
 pub unsafe fn group_slot_keys(
@@ -477,7 +477,7 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
     })();
     unsafe { crate::common::status(res, err) }
 }
-pub(crate) unsafe fn recycle_sets(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
+pub(crate) fn recycle_sets(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
     unsafe {
         if g.spilled {
             return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::Invariant {
@@ -554,7 +554,7 @@ pub(crate) unsafe fn reset_state(g: &mut CSiftAggGroup, mode: c_int) -> Result<(
         }
     }
 }
-pub(crate) unsafe fn native_values_reset(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
+pub(crate) fn native_values_reset(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
     unsafe {
         if g.sets().iter().any(|set| set.is_compact() || (set.nk > 0 && set.ht.count() > 0)) {
             return Ok(());

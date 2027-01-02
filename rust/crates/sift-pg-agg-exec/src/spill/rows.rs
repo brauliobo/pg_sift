@@ -131,14 +131,14 @@ impl SpilledRows {
 }
 /// # Safety
 /// Nothing else borrows `g`'s spilled rows.
-unsafe fn rows_of(g: &CSiftAggGroup) -> Option<&SpilledRows> {
+fn rows_of(g: &CSiftAggGroup) -> Option<&SpilledRows> {
     // SAFETY: only `ensure_rows` sets the pointer, to a value that lives as long as the group.
     unsafe { g.rows.cast::<SpilledRows>().as_ref() }
 }
-pub(super) unsafe fn rows_mut(g: &mut CSiftAggGroup) -> Option<&mut SpilledRows> {
+pub(super) fn rows_mut(g: &mut CSiftAggGroup) -> Option<&mut SpilledRows> {
     unsafe { g.rows.cast::<SpilledRows>().as_mut() }
 }
-unsafe fn ensure_rows(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
+fn ensure_rows(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
     unsafe {
         if !g.rows.is_null() {
             return Ok(());
@@ -157,7 +157,7 @@ unsafe fn ensure_rows(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
 }
 /// # Safety
 /// The vector has a value for `row`.
-unsafe fn put_cell(to: &mut RowWriter, column: Option<&CSiftVec>, row: usize) -> Result<(), SiftError> {
+fn put_cell(to: &mut RowWriter, column: Option<&CSiftVec>, row: usize) -> Result<(), SiftError> {
     let Some(v) = column else { return to.put(None) };
     // SAFETY: the vector has `row + 1` values.
     let values = unsafe { VecView::with_len(v, row + 1) };
@@ -187,7 +187,7 @@ unsafe fn put_cell(to: &mut RowWriter, column: Option<&CSiftVec>, row: usize) ->
 ///
 /// # Safety
 /// `datum` is a live value of the type in `cell`.
-unsafe fn put_stored(to: &mut RowWriter, cell: Cell<'_>, datum: usize) -> Result<(), SiftError> {
+fn put_stored(to: &mut RowWriter, cell: Cell<'_>, datum: usize) -> Result<(), SiftError> {
     let stored = DatumGetPointer::<varlena>(datum);
     let typlen = cell.kind.typlen;
     // SAFETY: the value is live, and `typlen` tells how long it is.
@@ -206,8 +206,8 @@ unsafe fn put_stored(to: &mut RowWriter, cell: Cell<'_>, datum: usize) -> Result
         put
     }
 }
-pub unsafe fn sift_rs_group_rows_stats(g: &CSiftAggGroup, puts: &mut u64, bytes: &mut u64) {
-    let Some(rows) = (unsafe { rows_of(g) }) else { return };
+pub fn sift_rs_group_rows_stats(g: &CSiftAggGroup, puts: &mut u64, bytes: &mut u64) {
+    let Some(rows) = rows_of(g) else { return };
     let (records, size) = rows.out.as_ref().map_or((0, 0), |out| (out.total_records(), out.total_bytes()));
     *puts += rows.puts + records;
     *bytes += rows.bytes + size;
@@ -288,7 +288,7 @@ pub unsafe fn sift_rs_group_rows_split(
 pub fn group_can_freeze(g: &CSiftAggGroup) -> bool {
     g.sets().iter().any(|s| s.nk > 0)
 }
-pub unsafe fn group_rows_cheaper(g: &CSiftAggGroup) -> bool {
+pub fn group_rows_cheaper(g: &CSiftAggGroup) -> bool {
     unsafe {
         let mut slots = g.r#gen.is_null()
             && g.gkeys.is_null()
@@ -313,7 +313,7 @@ pub unsafe fn group_rows_cheaper(g: &CSiftAggGroup) -> bool {
         slots && !g.merge_cells && rows_only && group_can_freeze(g)
     }
 }
-pub(crate) unsafe fn native_group_freeze(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
+pub(crate) fn native_group_freeze(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
     unsafe {
         crate::leaf::grp_compact::group_sets_unfold_rs(g)?;
         ensure_rows(g)?;
@@ -338,17 +338,15 @@ pub(super) fn rows_unlock(g: &mut CSiftAggGroup) {
     }
     g.frozen = false;
 }
-pub(super) unsafe fn rows_spill_if_grown(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
-    unsafe {
-        if g.own_recs && rows_of(g).is_some_and(|rows| g.tx.cap > rows.frozen_text_cap) {
-            rows_unlock(g);
-            sift_rs_group_spill_all(g)?;
-        }
-        Ok(())
+pub(super) fn rows_spill_if_grown(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
+    if g.own_recs && rows_of(g).is_some_and(|rows| g.tx.cap > rows.frozen_text_cap) {
+        rows_unlock(g);
+        sift_rs_group_spill_all(g)?;
     }
+    Ok(())
 }
-pub unsafe fn group_rows_sorting(g: &CSiftAggGroup) -> bool {
-    unsafe { rows_of(g) }.is_some_and(|rows| rows.sorting)
+pub fn group_rows_sorting(g: &CSiftAggGroup) -> bool {
+    rows_of(g).is_some_and(|rows| rows.sorting)
 }
 /// Whether the groups are held back. The first call decides, and holds them.
 pub unsafe fn sift_rs_group_rows_hold(
@@ -411,7 +409,7 @@ pub unsafe fn sift_rs_group_rows_held_next(
         Ok(found != 0)
     }
 }
-pub unsafe fn sift_rs_group_rows_free(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
+pub fn sift_rs_group_rows_free(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
     unsafe {
         let Some(rows) = rows_mut(g).map(core::mem::take) else { return Ok(()) };
         g.rows = ptr::null_mut();

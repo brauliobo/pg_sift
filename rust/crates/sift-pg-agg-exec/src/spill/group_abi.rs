@@ -105,7 +105,7 @@ pub unsafe fn budget_room(b: *const CSiftAggBudget, self_bytes: u64) -> u64 {
     unsafe { b.as_ref() }.map_or(u64::MAX, |sb| sb.room(self_bytes))
 }
 #[inline]
-pub unsafe fn spill_avail(g: &CSiftAggGroup) -> u64 {
+pub fn spill_avail(g: &CSiftAggGroup) -> u64 {
     unsafe {
         let (budget, dist_budget) = (g.budget, g.dist_budget);
         let local = budget.saturating_sub(dist_budget);
@@ -120,45 +120,39 @@ pub fn spill_active_sets(g: &CSiftAggGroup) -> i32 {
     if fold_owed && !fold_off { 1 } else { g.nsets() }
 }
 #[inline]
-pub unsafe fn spill_io_budget(g: &CSiftAggGroup) -> u64 {
-    unsafe { spill_avail(g) / 2 / (spill_active_sets(g) as u64) }
+pub fn spill_io_budget(g: &CSiftAggGroup) -> u64 {
+    spill_avail(g) / 2 / (spill_active_sets(g) as u64)
 }
 #[inline]
-pub unsafe fn spill_cache_budget(g: &CSiftAggGroup) -> u64 {
-    unsafe {
-        let avail = spill_avail(g);
-        let total_io = sift_gspill_buffer_bytes(spill_io_budget(g)) * (spill_active_sets(g) as u64);
-        if avail > total_io + (avail / 4) { avail - total_io } else { avail / 2 }
-    }
+pub fn spill_cache_budget(g: &CSiftAggGroup) -> u64 {
+    let avail = spill_avail(g);
+    let total_io = sift_gspill_buffer_bytes(spill_io_budget(g)) * (spill_active_sets(g) as u64);
+    if avail > total_io + (avail / 4) { avail - total_io } else { avail / 2 }
 }
 #[inline]
-pub unsafe fn spill_local_cap(g: &CSiftAggGroup) -> u32 {
-    unsafe {
-        let active = spill_active_sets(g) as u64;
-        let stride = g.stride;
-        let per_slot = SIZEOF_SLOT64 + 1 + stride as u64;
-        let avail = spill_avail(g);
-        let total_io = sift_gspill_buffer_bytes(spill_io_budget(g)) * active;
-        let bytes = if avail > total_io + (avail / 4) { (avail - total_io) / active } else { avail / active / 4 };
-        let floor =
-            if (active == 1 && avail < SIFT_MEM_MIN_QUERY_BYTES as u64) || bytes / per_slot >= SIFT_SPILL_LOCAL_CAP {
-                SIFT_SPILL_LOCAL_CAP
-            } else {
-                SIFT_HT_MIN_SLOTS as u64
-            };
-        let target = floor.max((bytes / per_slot).min(1u64 << 30)) as u32;
-        prevpower2_32(target)
-    }
+pub fn spill_local_cap(g: &CSiftAggGroup) -> u32 {
+    let active = spill_active_sets(g) as u64;
+    let stride = g.stride;
+    let per_slot = SIZEOF_SLOT64 + 1 + stride as u64;
+    let avail = spill_avail(g);
+    let total_io = sift_gspill_buffer_bytes(spill_io_budget(g)) * active;
+    let bytes = if avail > total_io + (avail / 4) { (avail - total_io) / active } else { avail / active / 4 };
+    let floor = if (active == 1 && avail < SIFT_MEM_MIN_QUERY_BYTES as u64) || bytes / per_slot >= SIFT_SPILL_LOCAL_CAP
+    {
+        SIFT_SPILL_LOCAL_CAP
+    } else {
+        SIFT_HT_MIN_SLOTS as u64
+    };
+    let target = floor.max((bytes / per_slot).min(1u64 << 30)) as u32;
+    prevpower2_32(target)
 }
 #[inline]
-pub unsafe fn batch_chunk_cap_impl(g: &CSiftAggGroup) -> u16 {
-    unsafe {
-        let cap = spill_local_cap(g);
-        (SIFT_VEC_LEN as u32).min((cap / 2).max(SIFT_HT_MIN_SLOTS / 2)) as u16
-    }
+pub fn batch_chunk_cap_impl(g: &CSiftAggGroup) -> u16 {
+    let cap = spill_local_cap(g);
+    (SIFT_VEC_LEN as u32).min((cap / 2).max(SIFT_HT_MIN_SLOTS / 2)) as u16
 }
 #[inline]
-pub unsafe fn is_generic(g: &CSiftAggGroup, k: i32) -> bool {
+pub fn is_generic(g: &CSiftAggGroup, k: i32) -> bool {
     unsafe {
         let gkeys = g.gkeys;
         !gkeys.is_null() && sift_agg_genkeys_is(gkeys, k)
@@ -169,7 +163,7 @@ pub(super) fn tx_external(ts: &SiftTextSlot) -> bool {
     ts.n > 0 && (ts.pad & SIFT_TSLOT_INLINE as i64) == 0
 }
 #[inline]
-pub unsafe fn values_held(g: &CSiftAggGroup) -> u64 {
+pub fn values_held(g: &CSiftAggGroup) -> u64 {
     unsafe {
         let (tx_cap, gkeys) = (g.tx.cap, g.gkeys);
         let agen = g.r#gen;
@@ -183,7 +177,7 @@ pub fn all_keyed(g: &CSiftAggGroup) -> bool {
     g.sets().iter().all(|set| set.nk != 0 && set.ht.lock_at() == 0)
 }
 #[inline]
-pub unsafe fn states_spill_impl(g: &CSiftAggGroup) -> bool {
+pub fn states_spill_impl(g: &CSiftAggGroup) -> bool {
     unsafe {
         if !all_keyed(g) {
             return false;

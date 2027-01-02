@@ -59,7 +59,7 @@ struct DrainCtx<'a> {
     fg: &'a CAggFusedGroup,
 }
 
-unsafe fn add_count(set: &CAggSet, slots: Option<&GroupSlots<'_>>, gid: u32, offset: usize, n: u64) {
+fn add_count(set: &CAggSet, slots: Option<&GroupSlots<'_>>, gid: u32, offset: usize, n: u64) {
     unsafe {
         let base = if set.nk == 0 {
             set.plain.cast::<u8>()
@@ -85,7 +85,7 @@ unsafe extern "C" fn fused_finish_cb(arg: *mut c_void, gid: u32, _val: u64, mut 
         }
     })
 }
-pub(crate) unsafe fn with_fused_spill(
+pub(crate) fn with_fused_spill(
     g: &mut CSiftAggGroup,
     set: SetIndex,
     f: i32,
@@ -122,7 +122,7 @@ pub(crate) unsafe fn with_fused_spill(
         result
     }
 }
-unsafe fn drain_fused(
+fn drain_fused(
     fd: ptr::NonNull<crate::hash::fused::CSiftFusedDistinct>,
     mut emit: impl FnMut(u32, u64, u64) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
@@ -142,14 +142,14 @@ unsafe fn drain_fused(
         })?
     }
 }
-pub unsafe fn sift_r3_dt_tiered_drain_slot(
+pub fn sift_r3_dt_tiered_drain_slot(
     g: &mut CSiftAggGroup,
     set: SetIndex,
     slot: u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { dt_tiered_drain_slot(g, set, slot) }
+    dt_tiered_drain_slot(g, set, slot)
 }
-pub(crate) unsafe fn dt_tiered_drain_slot(
+pub(crate) fn dt_tiered_drain_slot(
     g: &mut CSiftAggGroup,
     set: SetIndex,
     slot: u32,
@@ -219,7 +219,7 @@ pub(crate) unsafe fn dt_tiered_drain_slot(
         Ok(())
     }
 }
-pub(crate) unsafe fn dt_gflat_emit(
+pub(crate) fn dt_gflat_emit(
     g: &mut CSiftAggGroup,
     set: SetIndex,
     k: i32,
@@ -243,7 +243,7 @@ pub(crate) unsafe fn dt_gflat_emit(
         })
     }
 }
-pub(crate) unsafe fn dt_fused_finish_one(
+pub(crate) fn dt_fused_finish_one(
     g: &mut CSiftAggGroup,
     set: SetIndex,
     f: i32,
@@ -267,7 +267,7 @@ pub(crate) unsafe fn dt_fused_finish_one(
         })
     }
 }
-pub(crate) unsafe fn dt_fused_spill_finish(
+pub(crate) fn dt_fused_spill_finish(
     g: &mut CSiftAggGroup,
     set: SetIndex,
     f: i32,
@@ -292,11 +292,7 @@ pub(crate) unsafe fn dt_fused_spill_finish(
         Ok(())
     }
 }
-pub(crate) unsafe fn dt_fused_flush_to_dist(
-    g: &mut CSiftAggGroup,
-    set: SetIndex,
-    f: i32,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn dt_fused_flush_to_dist(g: &mut CSiftAggGroup, set: SetIndex, f: i32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let Some(fd) = ptr::NonNull::new((*set.get(g).dstate.fused.add(f as usize)).cast()) else { return Ok(()) };
         group_dist_note_peak(g);
@@ -365,7 +361,7 @@ pub(crate) unsafe fn dt_fused_flush_to_dist(
         result
     }
 }
-pub(crate) unsafe fn dt_fused_create(
+pub(crate) fn dt_fused_create(
     cx: &HostMemCtx,
     avail: u64,
 ) -> Result<ptr::NonNull<sift_abi::handles::SiftFusedDistinct>, sift_host::SiftError> {
@@ -375,7 +371,7 @@ pub(crate) unsafe fn dt_fused_create(
     }
     ptr::NonNull::new(value).ok_or_else(|| sift_host::SiftError::invariant("missing fused distinct table"))
 }
-pub unsafe fn sift_r3_dt_fused_emit_mask_to_dist(
+pub fn sift_r3_dt_fused_emit_mask_to_dist(
     g: &mut CSiftAggGroup,
     set: SetIndex,
     f: i32,

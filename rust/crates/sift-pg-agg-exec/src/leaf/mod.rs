@@ -21,7 +21,7 @@ pub use spill_stream::*;
 pub use win_topk::*;
 type GroupAccFn = unsafe extern "C" fn(*const sift_abi::handles::SiftAggGroup, u32, *const sift_abi::acc::Acc) -> bool;
 #[inline]
-pub unsafe fn resolve_genkeys_if_any(
+pub fn resolve_genkeys_if_any(
     g: &CSiftAggGroup,
     values: &mut [u64],
     isnull: &mut [bool],

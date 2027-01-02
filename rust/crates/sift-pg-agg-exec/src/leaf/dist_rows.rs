@@ -18,7 +18,7 @@ use core::ptr;
 
 use sift_host::SiftError;
 use sift_pg_base::pg::PgSlice;
-unsafe fn put_group_key(key: &mut CSiftBytes, nulls: u64, bytes: &[u8]) -> Result<(), SiftError> {
+fn put_group_key(key: &mut CSiftBytes, nulls: u64, bytes: &[u8]) -> Result<(), SiftError> {
     let plen = size_of::<u64>() as u32 + bytes.len() as u32;
     unsafe {
         append(key, &plen.to_ne_bytes())?;
@@ -26,7 +26,7 @@ unsafe fn put_group_key(key: &mut CSiftBytes, nulls: u64, bytes: &[u8]) -> Resul
         append(key, bytes)
     }
 }
-pub unsafe fn sift_r3_dist_plain_row(
+pub fn sift_r3_dist_plain_row(
     g: &mut CSiftAggGroup,
     set: SetIndex,
     input: DistinctInput<'_>,
@@ -126,7 +126,7 @@ pub struct GroupSlots<'a>(PgSlice<'a, u32>);
 impl GroupSlots<'_> {
     /// # Safety
     /// The current context must outlive the drain. The table must not grow during it.
-    pub(super) unsafe fn new(ht: &CSiftSaltedHT) -> Result<Self, SiftError> {
+    pub(super) fn new(ht: &CSiftSaltedHT) -> Result<Self, SiftError> {
         let n = ht.ext_used().max(1) as usize;
         // SAFETY: the zeroed huge allocation is uniquely owned until the drain ends.
         let mut slots = unsafe {
@@ -145,13 +145,13 @@ impl GroupSlots<'_> {
     /// # Safety
     /// The drain emits only group numbers from this unchanged table.
     #[inline]
-    pub(super) unsafe fn slot<'a>(&self, ht: &'a CSiftSaltedHT, gid: u32) -> &'a CSiftAggSlot64 {
+    pub(super) fn slot<'a>(&self, ht: &'a CSiftSaltedHT, gid: u32) -> &'a CSiftAggSlot64 {
         // SAFETY: each emitted group was indexed once before the drain.
         unsafe { &*ht.slot_ptr(*self.0.as_ptr().add(gid as usize)) }
     }
 }
 
-pub(crate) unsafe fn try_drain_gflat_slot(
+pub(crate) fn try_drain_gflat_slot(
     g: &mut CSiftAggGroup,
     set: SetIndex,
     slot: u32,
@@ -185,18 +185,10 @@ pub(crate) unsafe fn try_drain_gflat_slot(
         st
     }
 }
-pub unsafe fn sift_r3_dist_gflat_move(
-    g: &mut CSiftAggGroup,
-    set: SetIndex,
-    slot: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { dist_gflat_move(g, set, slot) }
+pub fn sift_r3_dist_gflat_move(g: &mut CSiftAggGroup, set: SetIndex, slot: u32) -> Result<(), sift_host::SiftError> {
+    dist_gflat_move(g, set, slot)
 }
-pub(crate) unsafe fn dist_gflat_move(
-    g: &mut CSiftAggGroup,
-    set: SetIndex,
-    slot: u32,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn dist_gflat_move(g: &mut CSiftAggGroup, set: SetIndex, slot: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut k = CSiftBytes { cx: ptr::null_mut(), buf: ptr::null_mut(), len: 0, cap: 0 };
         sift_dkey_init(&raw mut k, g.cx);
@@ -208,7 +200,7 @@ pub(crate) unsafe fn dist_gflat_move(
         st
     }
 }
-pub unsafe fn sift_r3_dist_fold_value_pg(
+pub fn sift_r3_dist_fold_value_pg(
     g: &mut CSiftAggGroup,
     slot: u32,
     key: &[i64],
@@ -254,6 +246,6 @@ pub unsafe fn sift_r3_dist_fold_value_pg(
         group_dist_dist_of(g, SetIndex::at(0))?.add_key(slot, key)
     }
 }
-pub(crate) unsafe fn finish_add(g: &mut CSiftAggGroup, index: u32, slot: u32, key: &[u8]) -> Result<(), SiftError> {
+pub(crate) fn finish_add(g: &mut CSiftAggGroup, index: u32, slot: u32, key: &[u8]) -> Result<(), SiftError> {
     unsafe { group_dist_dist_of(g, SetIndex::at(index))?.add_key(slot, key) }
 }

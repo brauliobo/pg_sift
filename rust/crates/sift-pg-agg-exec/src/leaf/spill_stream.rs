@@ -7,19 +7,17 @@ use crate::scan::vet::CSiftAggVet;
 use core::ffi::c_int;
 use core::ptr;
 
-pub unsafe fn sift_r3_sp_arena_limit() -> u64 {
+pub fn sift_r3_sp_arena_limit() -> u64 {
     unsafe { super::direct::sift_leaf_spill_limit() }
 }
-pub(crate) unsafe fn append_bytes(hb: &mut CSiftHugeBytes, bytes: &[u8]) -> Result<(), sift_host::SiftError> {
+pub(crate) fn append_bytes(hb: &mut CSiftHugeBytes, bytes: &[u8]) -> Result<(), sift_host::SiftError> {
     super::direct::try_pg(|| unsafe { crate::abi::inline::sift_hbytes_put(hb, bytes) })
 }
-pub(crate) unsafe fn append_text_key(buf: &mut CSiftHugeBytes, text: &[u8]) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        append_bytes(buf, &(text.len() as u32).to_ne_bytes())?;
-        append_bytes(buf, text)
-    }
+pub(crate) fn append_text_key(buf: &mut CSiftHugeBytes, text: &[u8]) -> Result<(), sift_host::SiftError> {
+    append_bytes(buf, &(text.len() as u32).to_ne_bytes())?;
+    append_bytes(buf, text)
 }
-pub(crate) unsafe fn sift_r3_sp_tx_reset(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_r3_sp_tx_reset(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::leaf::direct::try_pg(|| {
             use crate::abi::pg_sys::MemoryContextAlloc;
@@ -97,22 +95,22 @@ pub(crate) unsafe fn sift_r3_sp_tx_reset(g: &mut CSiftAggGroup) -> Result<(), si
         })
     }
 }
-pub unsafe fn sift_r3_sp_mem_begin(g: &mut CSiftAggGroup, spills: bool) -> Result<(), sift_host::SiftError> {
+pub fn sift_r3_sp_mem_begin(g: &mut CSiftAggGroup, spills: bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::guard::call_host(|eb| {
             super::leaves::sift_pg_mem(core::ptr::from_mut(g).cast(), 0, u64::from(spills), eb)
         })
     }
 }
-pub(crate) unsafe fn sift_r3_sp_mem_check(mt: &mut CSiftMemTracker, exact: bool) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_r3_sp_mem_check(mt: &mut CSiftMemTracker, exact: bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::guard::call_host(|eb| super::leaves::sift_pg_mem(ptr::from_mut(mt).cast(), 1, u64::from(exact), eb))
     }
 }
-pub unsafe fn sift_r3_sp_install_own_cbs(set: &mut CAggSet) {
+pub fn sift_r3_sp_install_own_cbs(set: &mut CAggSet) {
     unsafe { super::direct::sift_leaf_install(ptr::from_mut(set).cast()) };
 }
-pub(crate) unsafe fn sift_r3_sp_tlht_promote(g: &CSiftAggGroup, set: &mut CAggSet) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_r3_sp_tlht_promote(g: &CSiftAggGroup, set: &mut CAggSet) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::leaf::direct::try_pg(|| {
             crate::pg::externs::CurrentMemoryContext = g.cx;
@@ -125,7 +123,7 @@ pub(crate) unsafe fn sift_r3_sp_tlht_promote(g: &CSiftAggGroup, set: &mut CAggSe
         })
     }
 }
-pub(crate) unsafe fn sift_r3_sp_gspill_ensure(
+pub(crate) fn sift_r3_sp_gspill_ensure(
     g: &CSiftAggGroup,
     set: &mut CAggSet,
     io_budget: u64,
@@ -137,21 +135,21 @@ pub(crate) unsafe fn sift_r3_sp_gspill_ensure(
         })
     }
 }
-pub(crate) unsafe fn sift_r3_sp_tlht_evict(set: &CAggSet, target: u64) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_r3_sp_tlht_evict(set: &CAggSet, target: u64) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::leaf::direct::try_pg(|| {
             let _ = crate::vexpr::host::sift_tlht_evict_coldest(set.tlht.cast(), set.spill.cast(), target);
         })
     }
 }
-pub(crate) unsafe fn sift_r3_sp_tlht_flush(set: &CAggSet) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_r3_sp_tlht_flush(set: &CAggSet) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::leaf::direct::try_pg(|| {
             crate::vexpr::host::sift_tlht_flush_to_spill(set.tlht.cast(), set.spill.cast(), false);
         })
     }
 }
-pub unsafe fn sift_r3_sp_tlht_free(set: &mut CAggSet) -> Result<(), sift_host::SiftError> {
+pub fn sift_r3_sp_tlht_free(set: &mut CAggSet) -> Result<(), sift_host::SiftError> {
     unsafe {
         super::direct::try_pg(|| {
             crate::hash::twolevel::sift_tlht_destroy(set.tlht.cast());
@@ -160,30 +158,30 @@ pub unsafe fn sift_r3_sp_tlht_free(set: &mut CAggSet) -> Result<(), sift_host::S
         })
     }
 }
-pub(crate) unsafe fn sift_r3_sp_ht_any_overflow(
+pub(crate) fn sift_r3_sp_ht_any_overflow(
     g: &CSiftAggGroup,
     mask: u32,
     ht: &crate::abi::vec::CSiftSaltedHT,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe { crate::leaf::grp_rec_out::native_group_ht_any(g, mask, ht, crate::group::out::group_acc_may_overflow) }
+    crate::leaf::grp_rec_out::native_group_ht_any(g, mask, ht, crate::group::out::group_acc_may_overflow)
 }
-pub(crate) unsafe fn sift_r3_sp_gspill_put_ht(set: &CAggSet) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_r3_sp_gspill_put_ht(set: &CAggSet) -> Result<(), sift_host::SiftError> {
     unsafe { super::direct::try_pg(|| crate::host::sift_gspill_put_ht(set.spill.cast(), &set.ht)) }
 }
-pub unsafe fn sift_r3_sp_gspill_iter_begin(set: &mut CAggSet, budget: u64) -> Result<(), sift_host::SiftError> {
+pub fn sift_r3_sp_gspill_iter_begin(set: &mut CAggSet, budget: u64) -> Result<(), sift_host::SiftError> {
     set.it = unsafe { super::direct::try_pg(|| crate::host::sift_gspill_iter_begin(set.spill.cast(), budget, true))? }
         .cast();
     Ok(())
 }
-pub unsafe fn sift_r3_sp_datum_size(d: usize, typlen: i16) -> Result<u64, sift_host::SiftError> {
+pub fn sift_r3_sp_datum_size(d: usize, typlen: i16) -> Result<u64, sift_host::SiftError> {
     unsafe {
         super::direct::try_pg(|| crate::abi::pg_sys::datumGetSize(d as u64, false, typlen as core::ffi::c_int) as u64)
     }
 }
-pub unsafe fn sift_r3_rw_spec_nvec(spec: &crate::abi::spec::CSiftAggSpec) -> usize {
+pub fn sift_r3_rw_spec_nvec(spec: &crate::abi::spec::CSiftAggSpec) -> usize {
     unsafe { super::direct::sift_leaf_nvec(ptr::from_ref(spec).cast()).max(0) as usize }
 }
-pub unsafe fn sift_r3_rw_update_set(
+pub fn sift_r3_rw_update_set(
     g: &mut CSiftAggGroup,
     set_idx: c_int,
     n: u16,
@@ -197,14 +195,14 @@ pub unsafe fn sift_r3_rw_update_set(
         })
     }
 }
-pub unsafe fn sift_r3_rw_group_finish(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
+pub fn sift_r3_rw_group_finish(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
     unsafe {
         super::direct::try_pg(|| {
             crate::host::sift_agg_group_finish(g);
         })
     }
 }
-pub unsafe fn sift_r3_rw_free_held(
+pub fn sift_r3_rw_free_held(
     held_slot: &sift_abi::HostSlot,
     held: &mut CSiftAggFifo,
 ) -> Result<(), sift_host::SiftError> {
@@ -215,7 +213,7 @@ pub unsafe fn sift_r3_rw_free_held(
         crate::host::sift_agg_fifo_close(held)
     }
 }
-pub unsafe fn sift_r3_vet_is_mvcc(v: &CSiftAggVet) -> bool {
+pub fn sift_r3_vet_is_mvcc(v: &CSiftAggVet) -> bool {
     unsafe { super::direct::sift_leaf_mvcc(v.snap) }
 }
 pub unsafe fn sift_r3_vet_vm_all_visible(v: &mut CSiftAggVet, blk: u32) -> Result<bool, sift_host::SiftError> {
@@ -227,13 +225,13 @@ pub unsafe fn sift_r3_vet_vm_all_visible(v: &mut CSiftAggVet, blk: u32) -> Resul
     }
     Ok(visible != 0)
 }
-pub unsafe fn sift_r3_vet_vm_trusted(v: &CSiftAggVet) -> Result<bool, sift_host::SiftError> {
+pub fn sift_r3_vet_vm_trusted(v: &CSiftAggVet) -> Result<bool, sift_host::SiftError> {
     match v.vm_trusted {
         Some(trusted) => super::direct::try_pg(|| unsafe { trusted(v.vm_arg) }),
         None => Ok(true),
     }
 }
-pub unsafe fn sift_r3_vet_prefetch_dist(v: &CSiftAggVet, max_dist: i32) -> i32 {
+pub fn sift_r3_vet_prefetch_dist(v: &CSiftAggVet, max_dist: i32) -> i32 {
     unsafe { super::direct::sift_leaf_prefetch(v.heap.cast(), max_dist) }
 }
 pub unsafe fn sift_r3_vet_prefetch_block(v: &CSiftAggVet, blk: u32) -> Result<(), sift_host::SiftError> {
@@ -243,7 +241,7 @@ pub unsafe fn sift_r3_vet_prefetch_block(v: &CSiftAggVet, blk: u32) -> Result<()
         })
     }
 }
-pub unsafe fn sift_r3_vet_fetch_blkoff(v: &mut CSiftAggVet, blk: u32, off: u16) -> Result<bool, sift_host::SiftError> {
+pub fn sift_r3_vet_fetch_blkoff(v: &mut CSiftAggVet, blk: u32, off: u16) -> Result<bool, sift_host::SiftError> {
     let mut offset = u64::from(off);
     let mut found = 0;
     unsafe {

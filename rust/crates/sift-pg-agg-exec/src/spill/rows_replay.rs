@@ -33,7 +33,7 @@ fn vector(rows: u16, ColumnValues { kind, words, valid, nan }: ColumnValues<'_>)
     }
 }
 /// Gives the rows of the batch to the groups, as rows of the input.
-unsafe fn use_batch(g: &mut CSiftAggGroup, batch: &mut RowBatch) -> Result<(), SiftError> {
+fn use_batch(g: &mut CSiftAggGroup, batch: &mut RowBatch) -> Result<(), SiftError> {
     let (set, rows) = (i32::from(batch.set()), batch.rows());
     if rows == 0 {
         return Ok(());
@@ -52,23 +52,21 @@ unsafe fn use_batch(g: &mut CSiftAggGroup, batch: &mut RowBatch) -> Result<(), S
     batch.clear();
     Ok(())
 }
-unsafe fn use_row(g: &mut CSiftAggGroup, batch: &mut RowBatch, row: &[u8]) -> Result<(), SiftError> {
+fn use_row(g: &mut CSiftAggGroup, batch: &mut RowBatch, row: &[u8]) -> Result<(), SiftError> {
     if !batch.push(row)? {
-        unsafe { use_batch(g, batch)? };
+        use_batch(g, batch)?;
         batch.push(row)?;
     }
     Ok(())
 }
-unsafe fn use_file(g: &mut CSiftAggGroup, batch: &mut RowBatch, file: &mut RowFile) -> Result<(), SiftError> {
+fn use_file(g: &mut CSiftAggGroup, batch: &mut RowBatch, file: &mut RowFile) -> Result<(), SiftError> {
     let rows = file.open()?;
-    unsafe {
-        while let Some((_, row)) = rows.next()? {
-            use_row(g, batch, row)?;
-        }
-        use_batch(g, batch)
+    while let Some((_, row)) = rows.next()? {
+        use_row(g, batch, row)?;
     }
+    use_batch(g, batch)
 }
-unsafe fn sort_file(g: &CSiftAggGroup, file: &mut RowFile) -> Result<SpillKeySort, SiftError> {
+fn sort_file(g: &CSiftAggGroup, file: &mut RowFile) -> Result<SpillKeySort, SiftError> {
     // SAFETY: the group ends the sort before its memory goes.
     let mut sort =
         unsafe { SpillKeySort::begin(McxtRef::from_raw(g.cx), (g.budget / 1024).clamp(64, i32::MAX as u64) as i32)? };
@@ -80,37 +78,35 @@ unsafe fn sort_file(g: &CSiftAggGroup, file: &mut RowFile) -> Result<SpillKeySor
     Ok(sort)
 }
 /// Uses the rows with the next hash.
-unsafe fn use_next_key(g: &mut CSiftAggGroup, batch: &mut RowBatch, sort: &mut SpillKeySort) -> Result<(), SiftError> {
+fn use_next_key(g: &mut CSiftAggGroup, batch: &mut RowBatch, sort: &mut SpillKeySort) -> Result<(), SiftError> {
     let mut key = None;
     while let Some((hash, row)) = sort.next()? {
         if *key.get_or_insert(hash) != hash {
             sort.unread();
             break;
         }
-        unsafe { use_row(g, batch, row)? };
+        use_row(g, batch, row)?;
         check_interrupts()?;
     }
-    unsafe { use_batch(g, batch) }
+    use_batch(g, batch)
 }
 /// Reads all rows that wait, for a group whose tables spill.
-pub unsafe fn sift_rs_group_rows_drain(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
-    unsafe {
-        if !g.spilled {
-            return Ok(());
-        }
-        let Some(rows) = rows_mut(g) else { return Ok(()) };
-        rows.seal()?;
-        let mut batch = core::mem::take(&mut rows.batch);
-        while let Some(mut file) = rows_mut(g).and_then(|rows| rows.next_file()) {
-            use_file(g, &mut batch, &mut file)?;
-            rows_mut(g).ok_or_else(gone)?.finish_file(file);
-        }
-        rows_mut(g).ok_or_else(gone)?.batch = batch;
-        Ok(())
+pub fn sift_rs_group_rows_drain(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
+    if !g.spilled {
+        return Ok(());
     }
+    let Some(rows) = rows_mut(g) else { return Ok(()) };
+    rows.seal()?;
+    let mut batch = core::mem::take(&mut rows.batch);
+    while let Some(mut file) = rows_mut(g).and_then(|rows| rows.next_file()) {
+        use_file(g, &mut batch, &mut file)?;
+        rows_mut(g).ok_or_else(gone)?.finish_file(file);
+    }
+    rows_mut(g).ok_or_else(gone)?.batch = batch;
+    Ok(())
 }
 /// Fills the tables from the next file, or with the next key of a sorted file. False when no rows are left.
-pub unsafe fn sift_rs_group_rows_replay(g: &mut CSiftAggGroup) -> Result<bool, SiftError> {
+pub fn sift_rs_group_rows_replay(g: &mut CSiftAggGroup) -> Result<bool, SiftError> {
     unsafe {
         let Some(rows) = rows_mut(g) else { return Ok(false) };
         rows.seal()?;

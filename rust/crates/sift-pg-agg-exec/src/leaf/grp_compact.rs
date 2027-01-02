@@ -30,7 +30,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 use sift_vec::VEC_LEN;
-pub unsafe fn group_dist_dict_rows_rs(
+pub fn group_dist_dict_rows_rs(
     g: &mut CSiftAggGroup,
     set: SetIndex,
     j: i32,
@@ -48,7 +48,7 @@ pub unsafe fn group_dist_dict_rows_rs(
         Ok(())
     }
 }
-pub(crate) unsafe fn sets_fold_spill_rs(g: &mut CSiftAggGroup, set: SetIndex) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sets_fold_spill_rs(g: &mut CSiftAggGroup, set: SetIndex) -> Result<(), sift_host::SiftError> {
     unsafe {
         if set.get(g).nk == 0 {
             return Ok(());
@@ -63,7 +63,7 @@ pub(crate) unsafe fn sets_fold_spill_rs(g: &mut CSiftAggGroup, set: SetIndex) ->
         Ok(())
     }
 }
-pub(crate) unsafe fn sets_fold_into_rs(
+pub(crate) fn sets_fold_into_rs(
     g: &mut CSiftAggGroup,
     from: &CAggSet,
     ht: &CSiftSaltedHT,
@@ -189,14 +189,14 @@ pub(crate) unsafe fn group_sets_settle_rs(g: &mut CSiftAggGroup) -> Result<(), s
         })
     }
 }
-pub(crate) unsafe fn group_sets_unfold_rs(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
+pub(crate) fn group_sets_unfold_rs(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
     unsafe {
         group_sets_settle_rs(g)?;
         g.fold_off = true;
     }
     Ok(())
 }
-pub(crate) unsafe fn native_group_compact_flush(
+pub(crate) fn native_group_compact_flush(
     g: &mut CSiftAggGroup,
     set: SetIndex,
     spill: bool,
@@ -231,7 +231,7 @@ pub(crate) unsafe fn native_group_compact_flush(
         })
     }
 }
-unsafe fn compact_state_fold_rs(
+fn compact_state_fold_rs(
     g: &mut CSiftAggGroup,
     input: CompactInput<'_>,
     state: &mut [u64],
@@ -261,7 +261,7 @@ unsafe fn compact_state_fold_rs(
         Ok(())
     }
 }
-unsafe fn fold_two_word_acc(
+fn fold_two_word_acc(
     g: &mut CSiftAggGroup,
     a: &CSiftAggCall,
     st_p: &mut [u64],
@@ -276,7 +276,7 @@ unsafe fn fold_two_word_acc(
         Ok(())
     }
 }
-unsafe fn compact_gid_fold_rs(
+fn compact_gid_fold_rs(
     c: &mut CompactGroups,
     g: &mut CSiftAggGroup,
     slots: &[usize],
@@ -306,7 +306,7 @@ unsafe fn compact_gid_fold_rs(
         Ok(())
     }
 }
-pub unsafe fn group_compact_key_datums_rs(
+pub fn group_compact_key_datums_rs(
     g: &CSiftAggGroup,
     set: &CAggSet,
     slot: usize,
@@ -337,13 +337,10 @@ pub unsafe fn group_compact_key_datums_rs(
         crate::leaf::resolve_genkeys_if_any(g, values, isnull, want)
     }
 }
-pub(crate) unsafe fn sift_rs_group_compact_flush(
-    g: &mut CSiftAggGroup,
-    set: SetIndex,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { native_group_compact_flush(g, set, false) }
+pub(crate) fn sift_rs_group_compact_flush(g: &mut CSiftAggGroup, set: SetIndex) -> Result<(), sift_host::SiftError> {
+    native_group_compact_flush(g, set, false)
 }
-pub unsafe fn sift_rs_group_compact_batch_run(
+pub fn sift_rs_group_compact_batch_run(
     g: &mut CSiftAggGroup,
     set: SetIndex,
     bs: &CSiftBatchSel,
@@ -394,7 +391,7 @@ pub unsafe fn sift_rs_group_compact_batch_run(
         }
     }
 }
-pub unsafe fn sift_rs_group_gid_fold_slice_run(
+pub fn sift_rs_group_gid_fold_slice_run(
     g: &mut CSiftAggGroup,
     set: &mut CAggSet,
     n: u16,
@@ -439,7 +436,7 @@ pub unsafe fn sift_rs_group_gid_fold_slice_run(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_group_compact_any(
+pub fn sift_rs_group_compact_any(
     g: &CSiftAggGroup,
     set: &CAggSet,
     callback: super::GroupAccFn,
@@ -457,7 +454,7 @@ pub unsafe fn sift_rs_group_compact_any(
         Ok(false)
     }
 }
-pub unsafe fn sift_rs_group_compact_next<'a>(
+pub fn sift_rs_group_compact_next<'a>(
     g: &CSiftAggGroup,
     set: &'a mut CAggSet,
     values: &mut [u64],

@@ -42,7 +42,7 @@ pub(crate) struct GroupOwned<T>(ptr::NonNull<u8>, core::marker::PhantomData<T>);
 impl<T: 'static> GroupOwned<T> {
     /// # Safety
     /// Keep this owner inside the executor whose context registers its cleanup.
-    pub(crate) unsafe fn new(cx: McxtRef<'_>, value: T) -> Result<Self, sift_host::SiftError> {
+    pub(crate) fn new(cx: McxtRef<'_>, value: T) -> Result<Self, sift_host::SiftError> {
         unsafe {
             let (wrap, own) = pg_own_box(cx.as_ptr(), GroupBox { own: ptr::null_mut(), value })?;
             (*wrap).own = own;
@@ -91,7 +91,7 @@ impl<'a> DistinctInput<'a> {
     /// # Safety
     /// The batch supplies the primary lane for this call and the extra columns after
     /// both argument banks. Their headers and data stay shared for the batch.
-    pub(crate) unsafe fn from_batch(
+    pub(crate) fn from_batch(
         spec: &'a CSiftAggSpec,
         j: usize,
         vectors: &[Option<&'a CSiftVec>],
@@ -115,7 +115,7 @@ impl<'a> DistinctInput<'a> {
         }
     }
 
-    pub(crate) unsafe fn append(self, key: &mut CSiftBytes, row: u16) -> Result<(), sift_host::SiftError> {
+    pub(crate) fn append(self, key: &mut CSiftBytes, row: u16) -> Result<(), sift_host::SiftError> {
         unsafe {
             for v in core::iter::once(self.first).chain(self.extra.iter().copied()) {
                 crate::vexpr::dkey::sift_dkey_vec(key, v, row)?;
@@ -124,7 +124,7 @@ impl<'a> DistinctInput<'a> {
         }
     }
 }
-pub(crate) unsafe fn call_dist_put(
+pub(crate) fn call_dist_put(
     g: &mut CSiftAggGroup,
     set: SetIndex,
     slot: u32,
@@ -144,7 +144,7 @@ pub(crate) unsafe fn call_dist_put(
 pub fn sift_r3_dist_hash_budget() -> u64 {
     sift_mem_raw_bytes(SIFT_BUDGET_HASH_MEM) as u64
 }
-pub(crate) unsafe fn dist_group_state(
+pub(crate) fn dist_group_state(
     g: &mut CSiftAggGroup,
     set: &mut CAggSet,
     bytes: &[u8],
@@ -184,7 +184,7 @@ pub(crate) unsafe fn dist_group_state(
     }
 }
 pub(crate) use crate::spill::group_ops::sift_rs_group_spill_if_over as dist_spill_if_over;
-pub(crate) unsafe fn dist_create_for_set(
+pub(crate) fn dist_create_for_set(
     g: &CSiftAggGroup,
     set: &CAggSet,
     budget: u64,
@@ -200,14 +200,14 @@ pub(crate) unsafe fn dist_create_for_set(
     }
 }
 impl DistinctWrap {
-    pub(crate) unsafe fn add_key(&mut self, slot: u32, key: &[u8]) -> Result<(), sift_host::SiftError> {
+    pub(crate) fn add_key(&mut self, slot: u32, key: &[u8]) -> Result<(), sift_host::SiftError> {
         unsafe { self.cx.switch(|| self.rs.add_key(slot, key)) }
     }
-    pub(crate) unsafe fn add_dkey(&mut self, slot: u32, key: &CSiftBytes) -> Result<(), sift_host::SiftError> {
+    pub(crate) fn add_dkey(&mut self, slot: u32, key: &CSiftBytes) -> Result<(), sift_host::SiftError> {
         unsafe { self.add_key(slot, opt_slice(key.buf.cast(), key.len as usize)) }
     }
 }
-pub(crate) unsafe fn dist_finish_d(
+pub(crate) fn dist_finish_d(
     g: &mut CSiftAggGroup,
     index: SetIndex,
     refresh_budget: bool,
@@ -242,7 +242,7 @@ pub(crate) unsafe fn dist_finish_d(
         result
     }
 }
-unsafe fn try_value_visit_one(
+fn try_value_visit_one(
     g: &mut CSiftAggGroup,
     index: SetIndex,
     slot: u32,
@@ -287,11 +287,7 @@ unsafe fn try_value_visit_one(
         Ok(())
     }
 }
-pub unsafe fn sift_r3_dist_flat_move(
-    g: &mut CSiftAggGroup,
-    set: SetIndex,
-    slot: u32,
-) -> Result<(), sift_host::SiftError> {
+pub fn sift_r3_dist_flat_move(g: &mut CSiftAggGroup, set: SetIndex, slot: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let flat_p = set.get(g).dstate.flat.add(slot as usize);
         let d = group_dist_dist_of(g, set)?;

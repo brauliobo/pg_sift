@@ -339,15 +339,13 @@ pub struct SiftRsTwoFoldMergeVecsArgs<'a> {
 pub fn sift_rs_two_fold_merge_vecs(args: SiftRsTwoFoldMergeVecsArgs<'_>) -> SiftStatus {
     let SiftRsTwoFoldMergeVecsArgs { n, cells, err, .. } = args;
     let res = (|| -> Result<(), sift_host::SiftError> {
-        unsafe {
-            if n == 0 {
-                return Ok(());
-            }
-            flush_fold(args.f)?;
-            sift_r3_tf_merge_cells(&args)?;
-            args.f.cells += cells;
-            Ok(())
+        if n == 0 {
+            return Ok(());
         }
+        flush_fold(args.f)?;
+        sift_r3_tf_merge_cells(&args)?;
+        args.f.cells += cells;
+        Ok(())
     })();
     unsafe { crate::common::status(res, err) }
 }
@@ -430,11 +428,9 @@ pub unsafe fn sift_rs_two_fold_cell(
     unsafe { two_fold_cell(f, cell.cast(), spine.cast()) }
 }
 pub fn sift_rs_two_fold_finish(f: &mut TwoFold) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        flush_fold(f)?;
-        sift_r3_tf_group_finish(f)?;
-        Ok(())
-    }
+    flush_fold(f)?;
+    sift_r3_tf_group_finish(f)?;
+    Ok(())
 }
 pub unsafe extern "C" fn sift_two_fold_group(f: *mut TwoFold) -> *mut SiftAggGroup {
     unsafe { (*f).group.cast() }

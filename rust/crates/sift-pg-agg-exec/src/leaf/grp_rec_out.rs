@@ -30,7 +30,7 @@ use sift_pg_base::abi::consts::{
     FSUM_BITS, FSUM_COUNT_MASK, FSUM_FLAG_SHIFT, FSUM_HI_SHIFT, FSUM_NAN, FSUM_NINF, FSUM_PINF, FSUM_POS_ZERO,
 };
 use sift_pg_base::guard::opt_slice;
-pub unsafe fn group_key_datums_rs(
+pub fn group_key_datums_rs(
     g: &CSiftAggGroup,
     set: &CAggSet,
     s: &CSiftAggSlot64,
@@ -192,7 +192,7 @@ fn try_scalar_agg_datum(a: &CSiftAggCall, acc: &Acc) -> ScalarAggFast {
     }
 }
 
-unsafe fn finish_scalar_agg_datum(g: &CSiftAggGroup, a: &CSiftAggCall, acc: &Acc) -> Result<(u64, bool), SiftError> {
+fn finish_scalar_agg_datum(g: &CSiftAggGroup, a: &CSiftAggCall, acc: &Acc) -> Result<(u64, bool), SiftError> {
     unsafe {
         match try_scalar_agg_datum(a, acc) {
             ScalarAggFast::Datum(v, isnull) => Ok((v, isnull)),
@@ -246,7 +246,7 @@ pub unsafe fn agg_datum(g: &CSiftAggGroup, a: &CSiftAggCall, acc: &Acc, mask: u3
         Ok((datum, false))
     }
 }
-pub unsafe fn sift_rs_group_tlht_next<'a>(
+pub fn sift_rs_group_tlht_next<'a>(
     g: &CSiftAggGroup,
     set: &'a mut CAggSet,
     values: &mut [u64],
@@ -262,7 +262,7 @@ pub unsafe fn sift_rs_group_tlht_next<'a>(
         Ok(Some(opt_slice(states, (&*g.spec).calls.len())))
     }
 }
-pub unsafe fn sift_rs_group_bulk_settle(g: &mut CSiftAggGroup, err: &mut SiftErrBuf) -> SiftStatus {
+pub fn sift_rs_group_bulk_settle(g: &mut CSiftAggGroup, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         if !sift_rs_group_bulk_needs_flush(g) {
             return SiftStatus::Ok;
@@ -295,7 +295,7 @@ pub unsafe fn sift_rs_group_bulk_settle(g: &mut CSiftAggGroup, err: &mut SiftErr
         crate::common::status(result, err)
     }
 }
-pub unsafe fn sift_rs_group_bulk_next(
+pub fn sift_rs_group_bulk_next(
     g: &mut CSiftAggGroup,
     values: &mut [usize],
     isnull: &mut [bool],
@@ -325,7 +325,7 @@ pub unsafe fn sift_rs_group_bulk_next(
         Ok(true)
     }
 }
-pub unsafe fn sift_rs_group_bulk_any(g: &CSiftAggGroup, callback: super::GroupAccFn) -> Result<bool, SiftError> {
+pub fn sift_rs_group_bulk_any(g: &CSiftAggGroup, callback: super::GroupAccFn) -> Result<bool, SiftError> {
     unsafe {
         let mut accs = ptr::null();
         let n = sift_rs_group_bulk_view(g, ptr::null_mut(), ptr::null_mut(), &mut accs);
@@ -339,7 +339,7 @@ pub unsafe fn sift_rs_group_bulk_any(g: &CSiftAggGroup, callback: super::GroupAc
         Ok(false)
     }
 }
-pub unsafe fn sift_rs_group_fold_rec(
+pub fn sift_rs_group_fold_rec(
     g: &mut CSiftAggGroup,
     key: &[i64],
     str_in: Option<&[CSiftAggStrIn]>,
@@ -404,7 +404,7 @@ pub unsafe fn sift_rs_group_fold_rec(
         crate::common::status(sift_rs_group_spill_if_over(g), err)
     }
 }
-pub unsafe fn sift_rs_group_raise_overflow(g: &CSiftAggGroup, mask: u32, acc: &[Acc]) -> Result<(), SiftError> {
+pub fn sift_rs_group_raise_overflow(g: &CSiftAggGroup, mask: u32, acc: &[Acc]) -> Result<(), SiftError> {
     unsafe {
         for (a, state) in (&*g.spec).calls.iter().zip(acc) {
             if group_call_may_overflow(core::ptr::from_ref(a).cast()) {
@@ -414,7 +414,7 @@ pub unsafe fn sift_rs_group_raise_overflow(g: &CSiftAggGroup, mask: u32, acc: &[
         Ok(())
     }
 }
-pub(crate) unsafe fn native_group_ht_any(
+pub(crate) fn native_group_ht_any(
     g: &CSiftAggGroup,
     mask: u32,
     ht: &CSiftSaltedHT,
