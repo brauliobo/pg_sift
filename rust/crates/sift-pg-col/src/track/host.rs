@@ -294,18 +294,11 @@ sift_pg_base::pg_try_status_fns! {
         *out_list = if unique { sift_pg_sys::pg::list_append_unique_ptr(list.cast(), p.cast()).cast() } else { sift_pg_base::pg::server::lappend(list, p.cast()) };
     };
 }
+pub use crate::am::pg_port::{
+    sift_r3_th_create_trigger, sift_r3_th_find_trigs, sift_r3_th_swap_pre_commit_one, sift_r3_th_track_function,
+};
 sift_pg_base::pg_status! {
-    pub fn sift_r3_th_find_trigs(index: *mut HostRel, row: bool, out_list: *mut *mut sift_abi::PgList);
-    pub fn sift_r3_th_create_trigger(relid: u32, index: *mut HostRel, events: c_int);
     pub fn sift_r3_th_enable_trigger(heap: *mut HostRel, relid: u32, name: *const c_char);
-    pub fn sift_r3_th_swap_pre_commit_one(
-        origin: u32,
-        copy: u32,
-        triggers: *const u32,
-        ntriggers: c_int,
-        done_out: *mut bool,
-    );
-    pub fn sift_r3_th_track_function(missing_ok: bool, out: *mut u32);
     pub fn sift_r3_th_subscribed(relid: u32, out: *mut bool);
 }
 sift_pg_base::pg_status! {

@@ -127,10 +127,10 @@ struct SiftScanCacheStats {
 unsafe extern "C" {
     fn sift_shm_register_before_exit(cb: unsafe extern "C-unwind" fn(c_int, pg::Datum), arg: pg::Datum);
     #[link_name = "sift_cache_create_context"]
-    fn cache_create_context(name: *const c_char) -> Handle;
+    pub(crate) fn cache_create_context(name: *const c_char) -> Handle;
     #[link_name = "sift_cache_register"]
     fn cache_register(kind: *const SiftCacheKind);
-    fn sift_syscache_register(cacheid: c_int, cb: unsafe extern "C" fn(pg::Datum, c_int, u32), arg: pg::Datum);
+    pub(crate) fn sift_syscache_register(cacheid: c_int, cb: extern "C" fn(pg::Datum, c_int, u32), arg: pg::Datum);
     fn sift_col_numeric_exception(xp: *const c_char, xplen: u32) -> usize;
     static sift_vtbl_f1_leaf: [*const core::ffi::c_void; 8];
     static sift_vtbl_runtime_root_col: [*const core::ffi::c_void; 32];

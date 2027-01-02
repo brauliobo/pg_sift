@@ -746,6 +746,10 @@ impl NodeTag {
     pub const T_SortGroupClause: NodeTag = NodeTag(106);
     pub const T_WindowClause: NodeTag = NodeTag(108);
     pub const T_CommonTableExpr: NodeTag = NodeTag(115);
+    pub const T_ColumnRef: NodeTag = NodeTag(69);
+    pub const T_TriggerTransition: NodeTag = NodeTag(119);
+    pub const T_SelectStmt: NodeTag = NodeTag(141);
+    pub const T_TriggerData: NodeTag = NodeTag(442);
     pub const T_RawStmt: NodeTag = NodeTag(136);
     pub const T_SetOperationStmt: NodeTag = NodeTag(142);
     pub const T_AlterTableStmt: NodeTag = NodeTag(146);
@@ -6848,8 +6852,55 @@ pub struct GenericCosts {
     pub spc_random_page_cost: f64,
     pub num_sa_scans: f64,
 }
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct ParseNamespaceItem {
+    _unused: [u8; 0],
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct EventTriggerData {
+    pub type_: NodeTag,
+    pub event: *const ::core::ffi::c_char,
+    pub parsetree: *mut Node,
+    pub tag: ::core::ffi::c_int,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct relopt_enum_elt_def {
+    pub string_val: *const ::core::ffi::c_char,
+    pub symbol_val: ::core::ffi::c_int,
+}
+pub type validate_string_relopt =
+    ::core::option::Option<unsafe extern "C-unwind" fn(value: *const ::core::ffi::c_char)>;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct TriggerTransition {
+    pub type_: NodeTag,
+    pub name: *mut ::core::ffi::c_char,
+    pub isNew: bool,
+    pub isTable: bool,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct FormData_pg_inherits {
+    pub inhrelid: Oid,
+    pub inhparent: Oid,
+    pub inhseqno: int32,
+    pub inhdetachpending: bool,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct ColumnRef {
+    pub type_: NodeTag,
+    pub fields: *mut List,
+    pub location: ::core::ffi::c_int,
+}
 impl SysCacheIdentifier {
     pub const AGGFNOID: SysCacheIdentifier = SysCacheIdentifier(0);
+    pub const AMOID: SysCacheIdentifier = SysCacheIdentifier(2);
+    pub const CLAOID: SysCacheIdentifier = SysCacheIdentifier(14);
+    pub const PROCNAMEARGSNSP: SysCacheIdentifier = SysCacheIdentifier(46);
     pub const ATTNUM: SysCacheIdentifier = SysCacheIdentifier(7);
     pub const INDEXRELID: SysCacheIdentifier = SysCacheIdentifier(34);
     pub const OPEROID: SysCacheIdentifier = SysCacheIdentifier(40);
@@ -9045,6 +9096,87 @@ unsafe extern "C-unwind" {
     pub fn type_is_rowtype(typid: Oid) -> bool;
     pub fn type_is_enum(typid: Oid) -> bool;
     pub fn type_is_range(typid: Oid) -> bool;
+    pub fn add_reloption_kind() -> relopt_kind;
+    pub fn add_bool_reloption(
+        kinds: bits32,
+        name: *const ::core::ffi::c_char,
+        desc: *const ::core::ffi::c_char,
+        default_val: bool,
+        lockmode: LOCKMODE,
+    );
+    pub fn add_int_reloption(
+        kinds: bits32,
+        name: *const ::core::ffi::c_char,
+        desc: *const ::core::ffi::c_char,
+        default_val: ::core::ffi::c_int,
+        min_val: ::core::ffi::c_int,
+        max_val: ::core::ffi::c_int,
+        lockmode: LOCKMODE,
+    );
+    pub fn add_real_reloption(
+        kinds: bits32,
+        name: *const ::core::ffi::c_char,
+        desc: *const ::core::ffi::c_char,
+        default_val: f64,
+        min_val: f64,
+        max_val: f64,
+        lockmode: LOCKMODE,
+    );
+    pub fn add_enum_reloption(
+        kinds: bits32,
+        name: *const ::core::ffi::c_char,
+        desc: *const ::core::ffi::c_char,
+        members: *mut relopt_enum_elt_def,
+        default_val: ::core::ffi::c_int,
+        detailmsg: *const ::core::ffi::c_char,
+        lockmode: LOCKMODE,
+    );
+    pub fn add_string_reloption(
+        kinds: bits32,
+        name: *const ::core::ffi::c_char,
+        desc: *const ::core::ffi::c_char,
+        default_val: *const ::core::ffi::c_char,
+        validator: validate_string_relopt,
+        lockmode: LOCKMODE,
+    );
+    pub fn addRangeTableEntryForRelation(
+        pstate: *mut ParseState,
+        rel: Relation,
+        lockmode: ::core::ffi::c_int,
+        alias: *mut Alias,
+        inh: bool,
+        inFromCl: bool,
+    ) -> *mut ParseNamespaceItem;
+    pub fn addNSItemToQuery(
+        pstate: *mut ParseState,
+        nsitem: *mut ParseNamespaceItem,
+        addToJoinList: bool,
+        addToRelNameSpace: bool,
+        addToVarNameSpace: bool,
+    );
+    pub fn buildoidvector(oids: *const Oid, n: ::core::ffi::c_int) -> *mut oidvector;
+    pub fn free_parsestate(pstate: *mut ParseState);
+    pub fn get_index_isvalid(index_oid: Oid) -> bool;
+    pub fn GetSysCacheOid(
+        cacheId: ::core::ffi::c_int,
+        oidcol: AttrNumber,
+        key1: Datum,
+        key2: Datum,
+        key3: Datum,
+        key4: Datum,
+    ) -> Oid;
+    pub fn raw_expression_tree_walker_impl(
+        node: *mut Node,
+        walker: tree_walker_callback,
+        context: *mut ::core::ffi::c_void,
+    ) -> bool;
+    pub fn raw_parser(str_: *const ::core::ffi::c_char, mode: ::core::ffi::c_int) -> *mut List;
+    pub fn transformWhereClause(
+        pstate: *mut ParseState,
+        clause: *mut Node,
+        exprKind: ::core::ffi::c_int,
+        constructName: *const ::core::ffi::c_char,
+    ) -> *mut Node;
     pub fn type_is_multirange(typid: Oid) -> bool;
     pub fn get_element_type(typid: Oid) -> Oid;
     pub fn get_array_type(typid: Oid) -> Oid;
@@ -9336,6 +9468,25 @@ pub const F_RANGE_AFTER: Oid = 3864;
 pub const F_RANGE_BEFORE: Oid = 3863;
 pub const F_RANGE_CONTAINED_BY: Oid = 3861;
 pub const F_RANGE_CONTAINS: Oid = 3859;
+pub const ACLCHECK_NO_PRIV: AclResult = AclResult(1);
+pub const Anum_pg_inherits_inhrelid: i32 = 1;
+pub const Anum_pg_proc_oid: i32 = 1;
+pub const Anum_pg_trigger_oid: i32 = 1;
+pub const EXPR_KIND_INDEX_PREDICATE: i32 = 33;
+pub const INVALID_PROC_NUMBER: i32 = -1;
+pub const InheritsRelationId: Oid = 2611;
+pub const InheritsRelidSeqnoIndexId: Oid = 2680;
+pub const OBJECT_TABLE: ObjectType = ObjectType(41);
+pub const PG_UTF8: i32 = 6;
+pub const RAW_PARSE_DEFAULT: i32 = 0;
+pub const TRIGGER_FIRES_ALWAYS: u8 = 65;
+pub const TRIGGER_FIRES_ON_ORIGIN: u8 = 79;
+pub const TRIGGER_TYPE_AFTER: i32 = 0;
+pub const TRIGGER_TYPE_DELETE: i32 = 8;
+pub const TRIGGER_TYPE_INSTEAD: i32 = 64;
+pub const TRIGGER_TYPE_UPDATE: i32 = 16;
+pub const TYPECACHE_DOMAIN_BASE_INFO: i32 = 4096;
+pub const TriggerOidIndexId: Oid = 2702;
 pub const F_RANGE_CONTAINS_ELEM: Oid = 3858;
 pub const F_RANGE_EQ: Oid = 3855;
 pub const F_RANGE_OVERLAPS: Oid = 3857;

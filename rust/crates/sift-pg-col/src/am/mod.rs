@@ -4,6 +4,7 @@ pub mod index_api;
 pub mod index_maintenance;
 pub mod index_options;
 pub mod orchestration;
+pub mod pg_port;
 pub mod predicate_values;
 pub mod relation_access;
 pub mod relation_schema;

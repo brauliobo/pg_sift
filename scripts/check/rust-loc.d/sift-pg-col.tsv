@@ -1,4 +1,4 @@
-23945
+25331
 +70	unsafe removal, pass A
 +35	col: shred: replace raw JSONB walker and shredder pointers with safe handles
 +2	test hook for a stop during a unit read
@@ -10,3 +10,4 @@
 +183	ported postgres/am/col C files to Rust
 +9	postgres: exec/store: port filter.c leaves to Rust and delete C file
 +1361	col: am: port remaining granule.c functions to sift-pg-col and delete granule.c
++1386	col: am: port predicates.c to sift-pg-col and delete predicates.c

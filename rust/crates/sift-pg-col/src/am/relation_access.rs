@@ -1,7 +1,7 @@
 pub use crate::abi::consts::{
     ACCESS_SHARE_LOCK, NO_LOCK, SHARE_LOCK, SIFT_CONN_NO_JOURNAL, SIFT_CONN_OK, SIFT_FMT_KNOWN, SIFT_META_QUARANTINED,
 };
-use crate::admin::{CR3ShmNote, CSiftIxScan};
+use crate::admin::CSiftIxScan;
 pub use crate::am::connection_journal::{
     cm_col_ops, cm_in_service_major, sift_r3_conn_collect_serving_cands_try, sift_r3_conn_format_major_try,
     sift_r3_conn_journal_alter_try, sift_r3_conn_jrnl_changed_try, sift_r3_conn_jrnl_covers_info_try,
@@ -68,9 +68,9 @@ pub(crate) struct RelationInfo {
     pub cache: *mut c_void,
     pub index_context: *mut HostMemCtx,
 }
-unsafe extern "C" {
-    pub(crate) fn cm_rel_info(rel: *mut HostRel) -> RelationInfo;
-}
+pub(crate) use crate::am::pg_port::{
+    attribute_info, cm_rel_info, sift_r3_ix_rel_can_ios, sift_r3_proj_validate_stmt, sift_r3_shm_notes_copy,
+};
 pub(crate) fn rel_info(rel: &HostRel) -> RelationInfo {
     // SAFETY: `rel` is a live open PostgreSQL relation handle.
     unsafe { cm_rel_info(rel.as_ptr()) }
@@ -85,9 +85,6 @@ pub(crate) struct AttributeInfo {
     pub typmod: i32,
     pub by_value: bool,
     pub not_null: bool,
-}
-unsafe extern "C" {
-    pub(crate) fn attribute_info(desc: *mut sift_abi::PgTupleDesc, attno: i16) -> AttributeInfo;
 }
 #[inline]
 pub fn cm_opt_str_raw(index: &HostRel, field_id: i64) -> (*const c_char, i64) {
@@ -357,12 +354,7 @@ sift_pg_base::pg_try_status_fns! {
 }
 sift_pg_base::pg_status! {
     pub fn sift_r3_require_stats_reader(what: *const c_char);
-    pub fn sift_r3_proj_validate_stmt(sql: *const c_char, nleaves: c_int, with: bool, filtered: bool);
     pub fn sift_r3_col_ambuild_run_try(ops: *const SiftColFormatOps, heap: *mut HostRel, index: *mut HostRel, info: *mut sift_abi::PgIndexInfo, out_res: *mut *mut IndexBuildResult);
-}
-unsafe extern "C" {
-    pub fn sift_r3_shm_notes_copy(copy: *mut CR3ShmNote) -> c_int;
-    pub fn sift_r3_ix_rel_can_ios(rel: *mut HostRel, snap: *mut sift_abi::HostSnap) -> bool;
 }
 sift_pg_base::pg_status! {
     pub fn sift_r3_ixscan_open_and_rescan(s: *mut CSiftIxScan, keys: *mut ScanKeyData);

@@ -1185,3 +1185,38 @@ pub unsafe fn planned_stmt_result_rel_collect(ps: *const pg::PlannedStmt, out: &
     }
     n
 }
+
+/// Constructs a `relopt_parse_elt` across PG 17/19 (no `isset_offset`) and PG 18 (`isset_offset`).
+pub const fn relopt_parse_elt(
+    optname: *const core::ffi::c_char,
+    opttype: pg::relopt_type,
+    offset: c_int,
+) -> pg::relopt_parse_elt {
+    pg::relopt_parse_elt {
+        optname,
+        opttype,
+        offset,
+        #[cfg(not(any(feature = "pg17", feature = "pg19")))]
+        isset_offset: 0,
+    }
+}
+
+/// Sets `amcanorder` and (on PG 18+) `amconsistentordering` / strategy translation callbacks.
+pub unsafe fn set_am_ordering(
+    am: *mut pg::IndexAmRoutine,
+    offers: bool,
+    translate_strategy: Option<unsafe extern "C-unwind" fn(pg::StrategyNumber, pg::Oid) -> c_int>,
+    translate_cmptype: Option<unsafe extern "C-unwind" fn(c_int, pg::Oid) -> pg::StrategyNumber>,
+) {
+    unsafe {
+        (*am).amcanorder = offers;
+        #[cfg(not(feature = "pg17"))]
+        {
+            (*am).amconsistentordering = offers;
+            (*am).amtranslatestrategy = *(&raw const translate_strategy).cast();
+            (*am).amtranslatecmptype = *(&raw const translate_cmptype).cast();
+        }
+        #[cfg(feature = "pg17")]
+        let _ = (translate_strategy, translate_cmptype);
+    }
+}

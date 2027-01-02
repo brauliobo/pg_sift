@@ -32,24 +32,24 @@ use sift_pg_base::pg::{CallArgs, LockMode, OpenRel, RelFields, TableRel};
 use sift_shred::suggest::{SUGGEST_MAX_SPEC_BYTES, SuggestTree};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
-struct CListLookupItem {
-    list_path: *const c_char,
-    fk: *const c_char,
-    schema0: *const c_char,
-    rel0: *const c_char,
-    entity_pk: *const c_char,
-    entity_attr: *const c_char,
-    schema1: *const c_char,
-    rel1: *const c_char,
-    lk_attr: *const c_char,
-    key0: *const c_char,
-    key1: *const c_char,
-    raw0: *const c_char,
-    raw1: *const c_char,
-    out0: *const c_char,
-    out1: *const c_char,
-    where_sql: *const c_char,
-    bypass: *const c_char,
+pub(crate) struct CListLookupItem {
+    pub(crate) list_path: *const c_char,
+    pub(crate) fk: *const c_char,
+    pub(crate) schema0: *const c_char,
+    pub(crate) rel0: *const c_char,
+    pub(crate) entity_pk: *const c_char,
+    pub(crate) entity_attr: *const c_char,
+    pub(crate) schema1: *const c_char,
+    pub(crate) rel1: *const c_char,
+    pub(crate) lk_attr: *const c_char,
+    pub(crate) key0: *const c_char,
+    pub(crate) key1: *const c_char,
+    pub(crate) raw0: *const c_char,
+    pub(crate) raw1: *const c_char,
+    pub(crate) out0: *const c_char,
+    pub(crate) out1: *const c_char,
+    pub(crate) where_sql: *const c_char,
+    pub(crate) bypass: *const c_char,
 }
 
 pub fn sift_flip7_quote_identifier(ident: &CStr) -> std::ffi::CString {

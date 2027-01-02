@@ -1,7 +1,6 @@
 use crate::am::index_options::{SIFT_COL_PRESENT_ALL, SIFT_COL_PRESENT_NULLABLE};
 use crate::am::relation_access::{attribute_info, sift_cpg_mcxt_current, sift_r3_raise_err_try};
 use crate::host::agg::sift_rs_col_bpchar_pad_spaces;
-use crate::host::types::CScanKeyView;
 use crate::leaves::access;
 use crate::pg_prim::sift_cpg_palloc;
 use core::ffi::{c_char, c_int};
@@ -14,7 +13,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
-use sift_pg_base::sys::pg::{IndexPath, OpExpr, ScanKeyData};
+use sift_pg_base::sys::pg::{IndexPath, OpExpr};
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::root::col::abi::{SiftColValue, SiftColWTest};
 pub fn sift_r3_pred_key_value_try(argtype: u32, typmod: i32, d: usize) -> Result<SiftColValue, SiftError> {
@@ -149,21 +148,17 @@ sift_pg_base::pg_try_status_fns! {
         }
     };
 }
-sift_pg_base::pg_status! {
-    pub fn sift_r3_pred_extract_scankey_try(keys: *const ScanKeyData, idx: c_int, idesc: *mut sift_abi::PgTupleDesc, out: *mut CScanKeyView);
-}
+pub use crate::am::pg_port::{
+    sift_r3_pred_db_encoding_allows_like, sift_r3_pred_deconstruct_array_try, sift_r3_pred_extract_scankey_try,
+    sift_r3_pred_hash_bytes,
+};
 sift_pg_base::pg_extern! {
     pub fn sift_r3_pred_date_midnight_try(totype: u32, day: i32, out_ts: *mut i64, err: *mut SiftErrBuf) -> SiftStatus;
 }
 sift_pg_base::pg_extern! {
     pub fn sift_r3_pred_ts_to_tz_try(d: usize, out_tz: *mut i64, out_overflow: *mut c_int, err: *mut SiftErrBuf) -> SiftStatus;
 }
-unsafe extern "C" {
-    pub fn sift_r3_pred_db_encoding_allows_like() -> bool;
-    pub fn sift_r3_pred_hash_bytes(data: *const u8, len: c_int) -> u32;
-}
 sift_pg_base::pg_status! {
     pub fn sift_r3_pred_tz_to_date_try(d: usize, out_day: *mut i32, out_valid_neighbors: *mut bool);
-    pub fn sift_r3_pred_deconstruct_array_try(arr_datum: usize, out_elemtype: *mut u32, out_elems: *mut *mut usize, out_nulls: *mut *mut bool, out_n: *mut c_int);
     pub fn sift_r3_pred_handed_sel_try(root: *mut sift_abi::HostPlannerInfo, path: *const IndexPath, infix: bool, out_sel: *mut f64);
 }

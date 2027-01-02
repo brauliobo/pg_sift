@@ -315,11 +315,7 @@ sift_pg_base::pg_try_status_fns! {
         let _ = validate;
     };
 }
-sift_pg_base::pg_status! {
-    pub fn sift_r3_opt_build_reloptions_try(reloptions: usize, validate: bool, out: *mut *mut c_void);
-}
+pub use crate::am::pg_port::{sift_r3_opt_apply_aliases, sift_r3_opt_build_reloptions_try, sift_r3_opt_super_fan_max};
 sift_pg_base::pg_extern! {
-    pub fn sift_r3_opt_super_fan_max() -> i64;
-    pub fn sift_r3_opt_apply_aliases(o: *mut SiftColOptions);
     pub fn sift_r3_opt_expand_key_order_try(op: *mut *mut SiftColOptions, items: *const CSiftKeyOrderItem, n: c_int, autochosen: bool, err: *mut SiftErrBuf) -> SiftStatus;
 }

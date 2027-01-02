@@ -5048,3 +5048,48 @@ VALUE(XIDOID, 28)
 #ifdef XLR_INFO_MASK
 VALUE(XLR_INFO_MASK, 15)
 #endif
+#ifdef Anum_pg_inherits_inhrelid
+VALUE(Anum_pg_inherits_inhrelid, 1)
+#endif
+#ifdef Anum_pg_proc_oid
+VALUE(Anum_pg_proc_oid, 1)
+#endif
+#ifdef Anum_pg_trigger_oid
+VALUE(Anum_pg_trigger_oid, 1)
+#endif
+#ifdef INVALID_PROC_NUMBER
+VALUE(INVALID_PROC_NUMBER, -1)
+#endif
+#ifdef InheritsRelationId
+VALUE(InheritsRelationId, 2611)
+#endif
+#ifdef InheritsRelidSeqnoIndexId
+VALUE(InheritsRelidSeqnoIndexId, 2680)
+#endif
+#ifdef PG_UTF8
+VALUE(PG_UTF8, 6)
+#endif
+#ifdef TRIGGER_FIRES_ALWAYS
+VALUE(TRIGGER_FIRES_ALWAYS, 65)
+#endif
+#ifdef TRIGGER_FIRES_ON_ORIGIN
+VALUE(TRIGGER_FIRES_ON_ORIGIN, 79)
+#endif
+#ifdef TRIGGER_TYPE_AFTER
+VALUE(TRIGGER_TYPE_AFTER, 0)
+#endif
+#ifdef TRIGGER_TYPE_DELETE
+VALUE(TRIGGER_TYPE_DELETE, 8)
+#endif
+#ifdef TRIGGER_TYPE_INSTEAD
+VALUE(TRIGGER_TYPE_INSTEAD, 64)
+#endif
+#ifdef TRIGGER_TYPE_UPDATE
+VALUE(TRIGGER_TYPE_UPDATE, 16)
+#endif
+#ifdef TYPECACHE_DOMAIN_BASE_INFO
+VALUE(TYPECACHE_DOMAIN_BASE_INFO, 4096)
+#endif
+#ifdef TriggerOidIndexId
+VALUE(TriggerOidIndexId, 2702)
+#endif
