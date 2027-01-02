@@ -39,7 +39,7 @@ pub struct DimMemoEntry {
 pub struct KeyedMemoEntry {
     pub kq: PgPtr,
     pub attrs: PgPtr,
-    pub cte_roots: Vec<PgPtr>,
+    pub cte_plans: Vec<u64>,
     pub ok: bool,
     pub plan: LatKeyedPlanSnap,
 }
@@ -165,6 +165,8 @@ pub trait LateralMemoHost: PgAstHost {
     fn root_glob_cxt(&mut self, root: PgPtr) -> Result<(PgPtr, PgPtr), Self::Err>;
     fn register_glob_cb(&mut self, glob: PgPtr, cxt: PgPtr) -> Result<(), Self::Err>;
     fn root_parent(&mut self, root: PgPtr) -> Result<PgPtr, Self::Err>;
+    /// The id of the plan that `owner` made for the CTE that `rte` reads; PostgreSQL gives an id to no second plan.
+    fn cte_plan_id(&mut self, owner: PgPtr, rte: PgPtr) -> Result<u64, Self::Err>;
     fn bms_equal(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, Self::Err>;
     fn bms_is_subset(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, Self::Err>;
     fn call_superset(&mut self, build_sup: PgPtr, sup_arg: PgPtr, have: PgPtr) -> Result<PgPtr, Self::Err>;
@@ -172,18 +174,21 @@ pub trait LateralMemoHost: PgAstHost {
     fn rtf_has_deferred_loc(&mut self, functions: PgPtr) -> Result<bool, Self::Err>;
     fn plan_keyed_once(&mut self, root: PgPtr, kq: PgPtr, entry: PgPtr) -> Result<(bool, LatKeyedPlanSnap), Self::Err>;
     fn path_has_func_scan(&mut self, path: PgPtr) -> Result<bool, Self::Err>;
+    /// PostgreSQL renumbers the append relations of a planner state in place when it puts its plan into the
+    /// statement, so the plan of a state that lists any, at any level, has one place there and no other.
+    fn fits_one_place(&mut self, planned: PgPtr) -> Result<bool, Self::Err>;
     fn copy_obj(&mut self, node: PgPtr) -> Result<PgPtr, Self::Err>;
     fn fence_deferred_keys_on(&mut self, kq_fenced: PgPtr) -> Result<bool, Self::Err>;
 }
 
-/// Resolves each `RTE_CTE` in `keys->rtable` to its owning `PlannerInfo*` (`keyed_cte_roots`).
-pub(crate) fn collect_keyed_cte_roots<H: LateralMemoHost>(
+/// The plan of the CTE that each `RTE_CTE` of `keys->rtable` reads.
+pub(crate) fn collect_keyed_cte_plans<H: LateralMemoHost>(
     h: &mut H,
     root: PgPtr,
     keys: PgPtr,
 ) -> Result<Vec<PgPtr>, H::Err> {
     let rt = h.query_rtable(keys)?;
-    let mut owners = Vec::new();
+    let mut plans = Vec::new();
     for rte in h.list_items(rt)? {
         let info = h.rte_info(rte)?;
         if info.kind != RTEK_CTE {
@@ -197,9 +202,9 @@ pub(crate) fn collect_keyed_cte_roots<H: LateralMemoHost>(
             }
             p = h.root_parent(p)?;
         }
-        owners.push(p);
+        plans.push(h.cte_plan_id(p, rte)?);
     }
-    Ok(owners)
+    Ok(plans)
 }
 
 /// Checks whether `keys` has a lateral `RTE_FUNCTION` carrying a deferred-fenced SRF location.
@@ -285,7 +290,7 @@ pub struct MemoPutDimArgs<'a> {
 /// Implements `sift_agg_lateral_memo_put_dim`.
 pub fn memo_put_dim<H: LateralMemoHost>(args: MemoPutDimArgs<'_>, h: &mut H) -> Result<(), H::Err> {
     let (memo, cxt) = query_memo(args.reg, args.root, h)?;
-    if !memo.is_live() {
+    if !memo.is_live() || h.fits_one_place(args.plan.sub)? {
         return Ok(());
     }
     let (dq_copy, attrs_copy) = h.copy_in_cxt(cxt, args.dq, args.attrs)?;
@@ -319,17 +324,17 @@ pub fn memo_plan_keyed<H: LateralMemoHost>(
     h: &mut H,
 ) -> Result<(bool, LatKeyedPlanSnap), H::Err> {
     let (memo, cxt) = query_memo(args.reg, args.root, h)?;
-    let cte_roots = collect_keyed_cte_roots(h, args.root, args.keys)?;
+    let cte_plans = collect_keyed_cte_plans(h, args.root, args.keys)?;
     let snapshot = memo.keyed();
     for e in &snapshot {
-        if e.cte_roots == cte_roots && h.bms_equal(e.attrs, args.attrs)? && h.equal_nodes(e.kq, args.kq)? {
+        if e.cte_plans == cte_plans && h.bms_equal(e.attrs, args.attrs)? && h.equal_nodes(e.kq, args.kq)? {
             args.reg.note_keyed_hit();
             return Ok((e.ok, e.plan));
         }
     }
     if args.build_sup != 0 {
         for e in &snapshot {
-            if !e.ok || e.cte_roots != cte_roots {
+            if !e.ok || e.cte_plans != cte_plans {
                 continue;
             }
             if h.bms_equal(e.attrs, args.attrs)? || !h.bms_is_subset(args.attrs, e.attrs)? {
@@ -363,10 +368,13 @@ pub fn memo_plan_keyed<H: LateralMemoHost>(
     if !memo.is_live() {
         return Ok((false, LatKeyedPlanSnap::default()));
     }
+    if ok && h.fits_one_place(plan.planned)? {
+        return Ok((ok, plan));
+    }
     let (kq_copy, attrs_copy) = h.copy_in_cxt(cxt, kq_key, args.attrs)?;
     if !memo.is_live() {
         return Ok((false, LatKeyedPlanSnap::default()));
     }
-    memo.push_keyed(KeyedMemoEntry { kq: kq_copy, attrs: attrs_copy, cte_roots, ok, plan });
+    memo.push_keyed(KeyedMemoEntry { kq: kq_copy, attrs: attrs_copy, cte_plans, ok, plan });
     Ok((ok, plan))
 }

@@ -41,6 +41,9 @@ impl LateralMemoHost for Planner {
     fn root_parent(&mut self, _: u64) -> Result<u64, SiftError> {
         unreachable!()
     }
+    fn cte_plan_id(&mut self, _: u64, _: u64) -> Result<u64, SiftError> {
+        unreachable!()
+    }
     fn bms_equal(&mut self, _: u64, _: u64) -> Result<bool, SiftError> {
         unreachable!()
     }
@@ -62,6 +65,9 @@ impl LateralMemoHost for Planner {
     fn copy_obj(&mut self, node: u64) -> Result<u64, SiftError> {
         Ok(node)
     }
+    fn fits_one_place(&mut self, _: u64) -> Result<bool, SiftError> {
+        unreachable!()
+    }
     fn fence_deferred_keys_on(&mut self, _: u64) -> Result<bool, SiftError> {
         unreachable!()
     }
@@ -71,7 +77,7 @@ impl LateralMemoHost for Planner {
                 reg.ensure_glob(42).0.push_keyed(KeyedMemoEntry {
                     kq: 2,
                     attrs: 0,
-                    cte_roots: Vec::new(),
+                    cte_plans: Vec::new(),
                     ok: true,
                     plan: Default::default(),
                 })

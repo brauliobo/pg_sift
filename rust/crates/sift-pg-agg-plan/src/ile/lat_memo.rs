@@ -278,6 +278,12 @@ fn fence_deferred_keys(query: PgRef<'_, sys::Query>) -> Result<bool, SiftError> 
     set_fields!(keys, Query, jointree = ojt.cast());
     Ok(true)
 }
+fn lists_append_relations(root: Root<'_>) -> bool {
+    !root.append_rel_list().is_empty()
+        || (1..root.simple_rel_array_size())
+            .filter_map(|id| root.rel(id as u32).and_then(|rel| rel.subroot()))
+            .any(lists_append_relations)
+}
 #[derive(Debug)]
 pub struct IleMemoBridge(pub PgAstBridge);
 impl_pg_ast_host_forward!(IleMemoBridge);
@@ -291,6 +297,10 @@ impl LateralMemoHost for IleMemoBridge {
     fn register_glob_cb(&mut self, glob: PgPtr, cxt: PgPtr) -> Result<(), SiftError> {
         // SAFETY: the callback reads only the address, and the context holds the global state.
         unsafe { planner::call_at_reset(planner::live(node_ptr(cxt))?, sift_rs_lat_memo_gone, node_ptr(glob).cast()) }
+    }
+    fn fits_one_place(&mut self, planned: PgPtr) -> Result<bool, SiftError> {
+        let planned = crate::pg::node_ptr(planned);
+        Ok(lists_append_relations(crate::pg::required_node::<sys::PlannerInfo>(&planned)?))
     }
     fn call_superset(&mut self, build_sup: PgPtr, sup_arg: PgPtr, have: PgPtr) -> Result<PgPtr, SiftError> {
         if build_sup == 0 {
@@ -361,6 +371,15 @@ impl LateralMemoHost for IleMemoBridge {
     }
     fn root_parent(&mut self, root: PgPtr) -> Result<PgPtr, SiftError> {
         Ok(fields::planner(crate::pg::u64_const::<PgNode>(root).cast())[0])
+    }
+    fn cte_plan_id(&mut self, owner: PgPtr, rte: PgPtr) -> Result<u64, SiftError> {
+        let (rte, owner) = (crate::pg::node_ptr(rte), crate::pg::node_ptr(owner));
+        let read = crate::pg::required_node::<sys::RangeTblEntry>(&rte)?;
+        let owner = crate::pg::required_node::<sys::PlannerInfo>(&owner)?;
+        let ctes = owner.parse().into_iter().flat_map(|query| query.cte_list().of::<sys::CommonTableExpr>());
+        let mut plans = ctes.zip(owner.cte_plan_ids().iter());
+        let found = plans.find(|(cte, _)| PgRef::<sys::CommonTableExpr>::ctename(*cte) == read.ctename());
+        Ok(found.map_or(0, |(_, id)| id as u64))
     }
     fn bms_equal(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
         native::change_bool(a, 3, b, 0)

@@ -19,3 +19,4 @@
 +995	planner: preserve PostgreSQL types across query rewrites and lateral joins
 +82	planner: check CTE query and subplan types before accessing their fields
 +19	bug fix: a second planner root owns its range table and planner arrays
++19	a subquery plan with append relations is planned for each of its places, and CTEs are told apart by plan id
