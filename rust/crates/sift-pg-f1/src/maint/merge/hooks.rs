@@ -70,7 +70,7 @@ pub(crate) unsafe fn view_open_rs<'a>(
     let mut vr = RewriteViewC::default();
     let segs = unsafe { crate::store::ops::column_entries(&*snap.cast()) };
     let room = segs.len().max(1);
-    let q = unsafe { crate::leaf::helpers::maintenance_index_info(relation) };
+    let q = crate::leaf::helpers::maintenance_index_info(relation);
     let kc = q.8 && q.9;
     let conn = unsafe { StaleParents::open(relation, &*cx)? };
     let mut scope = unsafe { sift_pg_col::scope::stale::sift_rs_scope_stale_begin(relation, &*cx)? };

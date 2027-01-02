@@ -46,7 +46,7 @@ pub(crate) fn blob_len(b: &SiftBlobC) -> u64 {
     (b.head.len as u64) + b.flen + (b.tail.len as u64)
 }
 pub(crate) unsafe fn blob_init(b: &mut SiftBlobC, cxt: &sift_abi::HostMemCtx, mem: usize) -> Result<(), SiftError> {
-    unsafe {
+    {
         *b = FromZeros::new_zeroed();
         b.cxt = cxt.as_ptr();
         b.mem = mem.min(SIFT_BLOB_MEM);
@@ -450,7 +450,7 @@ unsafe fn blob_write(sw: &mut CStreamWriter, b: &SiftBlobC) -> Result<(), SiftEr
         while left > 0 {
             let n = (left as usize).min(BLOB_COPY);
             unsafe { sift_pg_base::c::buffile_read_exact(b.file, buf.as_mut_ptr(), n) }?;
-            unsafe { sift_r3_sw_write(sw, &buf[..n]) }?;
+            sift_r3_sw_write(sw, &buf[..n])?;
             left -= n as u64;
         }
     }

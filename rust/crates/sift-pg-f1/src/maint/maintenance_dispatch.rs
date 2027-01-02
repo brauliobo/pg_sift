@@ -191,13 +191,13 @@ impl<'a> DvWalkState<'a> {
     }
     fn append_moved(&mut self, generation: u64, unit: u32) -> Result<(), SiftError> {
         sift_dv_rekey_slots(&mut self.cur, generation, unit);
-        unsafe { pg::tomb_append_many(self.index, self.log, &self.cur) }
+        pg::tomb_append_many(self.index, self.log, &self.cur)
     }
     fn append_deletes(&mut self, keys: &[u64]) -> Result<(), SiftError> {
         let (_, &CSiftDvRec { xid, cid, .. }) = self.record();
         let mark = |&key| SiftTombC { key, xid, cid, succ: 0, kind: SIFT_TOMB_DELETE as u16, flags: 0, seq: 0 };
         let marks: Vec<SiftTombC> = keys.iter().map(mark).collect();
-        unsafe { pg::tomb_append_many(self.index, self.log, &marks) }
+        pg::tomb_append_many(self.index, self.log, &marks)
     }
 }
 pub fn sift_rs_maint_net_refresh(index: &HostRel) -> Result<(), SiftError> {

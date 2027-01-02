@@ -57,7 +57,7 @@ pub(crate) fn wbuf_arena_init_cb_rs(storage: &mut core::mem::MaybeUninit<ArenaC>
     }
 }
 #[inline]
-pub(crate) unsafe fn wbuf_key_leaf_pg(index: &sift_abi::HostRel) -> c_int {
+pub(crate) fn wbuf_key_leaf_pg(index: &sift_abi::HostRel) -> c_int {
     unsafe { pg::write_buffer_key(index) as i64 as c_int }
 }
 #[inline]
@@ -76,21 +76,22 @@ pub(crate) fn rel_needs_wal(index: &sift_abi::HostRel) -> bool {
 pub(crate) fn rel_uses_local_bufs(index: &sift_abi::HostRel) -> bool {
     unsafe { pg::relation_uses_local_buffers(index) }
 }
-pub(crate) unsafe fn rel_schema_and_hint<'a>(
+pub(crate) fn rel_schema_and_hint<'a>(
     index: &'a HostRel,
     hint_out: &mut SiftCWbufHintC,
 ) -> Result<&'a SiftColSchema, SiftError> {
     let schema = unsafe { pg::buffer_relation(index, ptr::from_mut(hint_out).cast()) }?.1;
-    Ok(unsafe { &*schema.cast() })
+    unsafe { schema.cast::<SiftColSchema>().as_ref() }
+        .ok_or_else(|| SiftError::invariant("sift_col: missing relation schema"))
 }
 #[inline]
-pub(crate) unsafe fn rel_set_hint(index: &sift_abi::HostRel, hint: &SiftCWbufHintC) {
+pub(crate) fn rel_set_hint(index: &sift_abi::HostRel, hint: &SiftCWbufHintC) {
     unsafe { pg::set_buffer_hint(index, ptr::from_ref(hint).cast()) };
 }
 pub(crate) fn invalidate_plans_try(heapoid: u32) -> Result<(), SiftError> {
     unsafe { pg::cache_invalidate_relcache_by_relid(u64::from(heapoid)) }
 }
-pub(crate) unsafe fn flag_overflow_try(
+pub(crate) fn flag_overflow_try(
     index: &HostRel,
     seg_gen: u64,
     mask: u32,
@@ -117,7 +118,7 @@ pub(crate) unsafe fn flag_overflow_try(
     }
     Ok(())
 }
-pub(crate) unsafe fn flag_ref_try(index: &HostRel, seg_gen: u64) -> Result<(), SiftError> {
+pub(crate) fn flag_ref_try(index: &HostRel, seg_gen: u64) -> Result<(), SiftError> {
     let dir = Directory::read(index)?;
     let mut g = seg_gen;
     for e in dir.columns() {
@@ -127,7 +128,7 @@ pub(crate) unsafe fn flag_ref_try(index: &HostRel, seg_gen: u64) -> Result<(), S
     }
     Ok(())
 }
-pub(crate) unsafe fn lane_refresh_try(
+pub(crate) fn lane_refresh_try(
     index: &HostRel,
     schema_hash: u32,
     hs: usize,
@@ -146,7 +147,7 @@ pub(crate) unsafe fn lane_refresh_try(
     (hr.seg_gen, hr.hdr, hr.format, hr.tail) = (open.generation, open.header_blk, open.format, open.tails);
     Ok(())
 }
-pub(crate) unsafe fn lane_lock_tail_try(
+pub(crate) fn lane_lock_tail_try(
     index: &HostRel,
     seg_gen: u64,
     tails: &[u32; crate::wbuf::SIFT_LANES],

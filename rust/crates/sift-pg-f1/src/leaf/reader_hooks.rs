@@ -171,20 +171,15 @@ pub(crate) fn crun_head_info(rr: &SiftCRunC, nlo: &mut u32, nhi: &mut u32) -> bo
     true
 }
 #[inline]
-pub(crate) unsafe fn tupdesc_attname(desc: &PgTupleDesc, attno: c_int) -> &[u8] {
-    unsafe { pg::reader_attname(desc, attno).to_bytes() }
+pub(crate) fn tupdesc_attname(desc: &PgTupleDesc, attno: c_int) -> &[u8] {
+    pg::reader_attname(desc, attno).to_bytes()
 }
-pub(crate) unsafe fn def_typid_try(
-    desc: &sift_abi::PgTupleDesc,
-    def: &SiftColDef,
-) -> Result<u32, sift_host::SiftError> {
+pub(crate) fn def_typid_try(desc: &sift_abi::PgTupleDesc, def: &SiftColDef) -> Result<u32, sift_host::SiftError> {
     let c = unsafe { pg::col_def_typid(desc, ptr::from_ref(def).cast()) };
     Ok(c as u32)
 }
 /// The table, attributes, columns and tuple descriptor of an index.
-pub(crate) unsafe fn index_meta_copy_try(
-    index: &HostRel,
-) -> Result<(u32, c_int, &[SiftColDef], &PgTupleDesc), SiftError> {
+pub(crate) fn index_meta_copy_try(index: &HostRel) -> Result<(u32, c_int, &[SiftColDef], &PgTupleDesc), SiftError> {
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
             let m = *sift_pg_col::am::index_api::sift_col_index_defs(index.as_ptr());
@@ -194,7 +189,7 @@ pub(crate) unsafe fn index_meta_copy_try(
         })
     }
 }
-pub(crate) unsafe fn col_att_expr_try(
+pub(crate) fn col_att_expr_try(
     index: &HostRel,
     attno: c_int,
 ) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>, sift_host::SiftError> {
@@ -241,7 +236,7 @@ pub(crate) unsafe fn srczone_preds_try(
         })
     }
 }
-pub(crate) unsafe fn srcfold_bounds_try(
+pub(crate) fn srcfold_bounds_try(
     quals: &sift_abi::PgList,
     bound: &mut [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS],
 ) -> Result<c_int, sift_host::SiftError> {
@@ -249,7 +244,7 @@ pub(crate) unsafe fn srcfold_bounds_try(
     let c = unsafe { pg::srcfold_range(false, quals, 0, 0, bound.as_mut_ptr().cast()) }?;
     Ok(c as i64 as c_int)
 }
-pub(crate) unsafe fn srcfold_range_try(
+pub(crate) fn srcfold_range_try(
     quals: &sift_abi::PgList,
     set: c_int,
     idx: c_int,

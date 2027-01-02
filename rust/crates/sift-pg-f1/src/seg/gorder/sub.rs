@@ -73,7 +73,7 @@ pub(crate) fn gord_leaf<'s>(seg: Segment<'s>, col: c_int) -> Result<Option<&'s R
     let cx = unsafe { sift_pg_base::pg::mcxt::mcxt_create_small(seg.mcxt, c"sift cache segment order head")? };
     let memory = unsafe { McxtRef::from_raw(cx) };
     let raw = memory.alloc_zeroed_slice::<u8>(SIFT_CGORD_HDR as usize)?;
-    unsafe { sift_r3_sr_point(seg) };
+    sift_r3_sr_point(seg);
     seg.read(gr.at, raw)?;
     let ncols = seg.columns().len() as c_int;
     let h = sift_cgord_head(raw, gr.bytes)
@@ -137,7 +137,7 @@ pub(crate) fn gord_dirent<'s>(
             gr.dirent_bytes(c, SIFT_CGORD_DIRENT as usize)
         } else {
             // SAFETY: the segment remains open for the directory read.
-            unsafe { sift_r3_sr_point(seg) };
+            sift_r3_sr_point(seg);
             seg.read(gr.at + SIFT_CGORD_HDR + u64::from(c) * SIFT_CGORD_DIRENT, &mut one)?;
             Some(one.as_slice())
         };
@@ -305,7 +305,7 @@ pub(crate) fn seek_load(
     let m = cgord_chunk_rows(&g.hdr, c);
     if point {
         // SAFETY: `seg` is an open segment.
-        unsafe { sift_r3_sr_point(seg) };
+        sift_r3_sr_point(seg);
     }
     seg.read(g.at + u64::from(d.off), &mut raw[..kl + al])?;
     let keys = &raw[..d.klen as usize];

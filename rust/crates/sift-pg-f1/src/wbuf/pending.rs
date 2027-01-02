@@ -331,7 +331,7 @@ fn cwbuf_pend_ref(
     });
     let mut crossed = false;
     if need_flush {
-        unsafe {
+        {
             rel_set_hint(index, href);
             crossed = pend_flush_slot(index, slot_idx)?;
             let _ = rel_schema_and_hint(index, href)?;
@@ -375,18 +375,18 @@ fn prepare_wbuf_op(index: &HostRel) -> Result<(u16, usize), SiftError> {
 }
 pub fn sift_rs_cwbuf_seal(index: &HostRel, force: bool) -> Result<u64, SiftError> {
     let (format, hs) = prepare_wbuf_op(index)?;
-    unsafe { lane_seal_try(index, force, hs, format, seal_limit_try(index, wbuf_limit_pages(index))?, false) }
+    lane_seal_try(index, force, hs, format, seal_limit_try(index, wbuf_limit_pages(index))?, false)
 }
 pub fn sift_rs_cwbuf_rotate(index: &HostRel) -> Result<u64, SiftError> {
     let (format, hs) = prepare_wbuf_op(index)?;
-    unsafe { lane_rotate_try(index, hs, format) }
+    lane_rotate_try(index, hs, format)
 }
 pub fn sift_rs_cwbuf_seal_vacuum(index: &HostRel) -> Result<u64, SiftError> {
     let (format, hs) = prepare_wbuf_op(index)?;
     let lim = (wbuf_limit_pages(index) / 4).max((2 * SIFT_LANES) as u32);
-    let mut seg_gen = unsafe { lane_seal_try(index, false, hs, format, lim, false)? };
+    let mut seg_gen = lane_seal_try(index, false, hs, format, lim, false)?;
     if seg_gen == 0 {
-        seg_gen = unsafe { lane_seal_try(index, true, hs, format, 0, true)? };
+        seg_gen = lane_seal_try(index, true, hs, format, 0, true)?;
     }
     Ok(seg_gen)
 }

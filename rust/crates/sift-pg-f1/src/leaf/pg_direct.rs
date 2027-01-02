@@ -9,17 +9,19 @@ use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgRef, PgSet};
 use sift_pg_base::pg::externs as pg_externs;
 use sift_pg_base::sys as pg_sys;
 use sift_pg_sys::pg::{Expr, IndexPath, Node, RestrictInfo, TargetEntry};
-pub(crate) unsafe fn reader_attname(desc: &PgTupleDesc, attno: i32) -> &CStr {
+pub(crate) fn reader_attname(desc: &PgTupleDesc, attno: i32) -> &CStr {
     unsafe {
+        let natts = pg_sys::pg_tupdesc_natts(ptr::from_ref(desc).cast());
+        assert!(attno >= 1 && attno <= natts, "attribute number {attno} out of range (natts={natts})");
         let attr = pg_sys::pg_tupdesc_full_attr(ptr::from_ref(desc).cast(), (attno - 1) as usize);
         let name = &*attr.byte_add(pg_sys::pg_layout().att_name).cast::<sift_pg_sys::pg::NameData>();
         CStr::from_ptr(name.data.as_ptr())
     }
 }
-pub(crate) unsafe fn attname(rel: &HostRel, attno: i16) -> &CStr {
-    unsafe { reader_attname(&*pg_sys::pg_relation_desc(rel.as_ptr().cast()).cast(), i32::from(attno)) }
+pub(crate) fn attname(rel: &HostRel, attno: i16) -> &CStr {
+    reader_attname(unsafe { &*pg_sys::pg_relation_desc(rel.as_ptr().cast()).cast() }, i32::from(attno))
 }
-pub(crate) unsafe fn pseudoconstant(ri: &RestrictInfo) -> (Option<PgRef<'_, Expr>>, PgSet<'_>, bool) {
+pub(crate) fn pseudoconstant(ri: &RestrictInfo) -> (Option<PgRef<'_, Expr>>, PgSet<'_>, bool) {
     unsafe {
         let ri = ptr::from_ref(ri).cast();
         (
@@ -29,26 +31,22 @@ pub(crate) unsafe fn pseudoconstant(ri: &RestrictInfo) -> (Option<PgRef<'_, Expr
         )
     }
 }
-pub(crate) unsafe fn resname(te: &TargetEntry) -> (Option<PgRef<'_, Expr>>, Option<&CStr>) {
+pub(crate) fn resname(te: &TargetEntry) -> (Option<PgRef<'_, Expr>>, Option<&CStr>) {
     unsafe {
         let te = ptr::from_ref(te).cast();
         let name = pg_sys::pg_tle_resname(te);
         (PgRef::from_raw(pg_sys::pg_tle_expr(te).cast()), (!name.is_null()).then(|| CStr::from_ptr(name.cast())))
     }
 }
-pub(crate) unsafe fn tomb_append_many(
+pub(crate) fn tomb_append_many(
     rel: &HostRel,
     log: &HostF1Log,
     ents: &[crate::track::SiftTombC],
 ) -> Result<(), SiftError> {
+    let n = i32::try_from(ents.len()).map_err(|_| SiftError::invariant("too many tombstone entries"))?;
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            crate::tomb::page_access::sift_tomb_append_many(
-                rel.as_ptr(),
-                log.as_ptr().cast(),
-                ents.as_ptr(),
-                ents.len() as i32,
-            )
+            crate::tomb::page_access::sift_tomb_append_many(rel.as_ptr(), log.as_ptr().cast(), ents.as_ptr(), n)
         })
     }
 }
@@ -189,7 +187,7 @@ pub(crate) struct F1PathInfo<'a> {
     pub direction: i32,
     pub total: f64,
 }
-pub(crate) unsafe fn path_info(path: &IndexPath) -> F1PathInfo<'_> {
+pub(crate) fn path_info(path: &IndexPath) -> F1PathInfo<'_> {
     unsafe {
         let ptr = ptr::from_ref(path);
         let l = pg_sys::pg_layout();

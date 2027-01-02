@@ -55,7 +55,7 @@ impl SiftScopeSpecsC<'_> {
 }
 fn sc_leads(bt: u32, att: i16) -> Result<bool, SiftError> {
     let rel = OpenRel::<IndexRel>::open(bt, LockMode::ACCESS_SHARE)?.locked_to_commit();
-    let (_, kq) = unsafe { crate::leaf::helpers::index_attribute(&rel, 0) };
+    let (_, kq) = crate::leaf::helpers::index_attribute(&rel, 0);
     Ok(kq.1 as i16 == att)
 }
 unsafe fn sc_pairs_of_keys(rel: &HostRel, ps: &mut PairScanRs<'_>) -> Result<(), SiftError> {

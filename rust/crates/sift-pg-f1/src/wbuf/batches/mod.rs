@@ -194,7 +194,7 @@ pub(crate) fn wbuf_note_written_impl(index: &HostRel, seg_gen: u64) {
     });
 }
 fn stamp_same(index: &HostRel, hs: usize, page: &PageBytes, st: &PageStamp<'_>) -> Result<bool, SiftError> {
-    if unsafe { page_lsn(page) == st.lsn && rel_needs_wal(index) } {
+    if page_lsn(page) == st.lsn && rel_needs_wal(index) {
         return Ok(true);
     }
     Ok(wbuf_page_dead_list_impl(hs, page, 0, st.used, None)? as usize == st.dpos.len())
@@ -206,7 +206,7 @@ fn stamp_on_page(
     page: &PageBytes,
     used: usize,
 ) -> Result<(), SiftError> {
-    let lsn = unsafe { page_lsn(page) };
+    let lsn = page_lsn(page);
     let st = if let Some(last) = sl.pages.last_mut().filter(|last| last.blk == blk) {
         sl.stale |= !stamp_same(index, sl.hs, page, last)?;
         last

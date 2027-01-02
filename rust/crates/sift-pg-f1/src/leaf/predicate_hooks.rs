@@ -41,7 +41,7 @@ pub(crate) fn rd_stats_try<'a>(
         F1Reader::Index => crate::reader::meta::f1_idx_stats_impl(rel, out),
     }
 }
-pub(crate) unsafe fn rd_idx_open_try<'a>(
+pub(crate) fn rd_idx_open_try<'a>(
     heap: &HostRel,
     index: &HostRel,
     snap: &sift_abi::HostSnap,
@@ -54,7 +54,7 @@ pub(crate) unsafe fn rd_idx_open_try<'a>(
             .ok_or_else(|| sift_host::SiftError::invariant("an index reader open returned no source"))
     }
 }
-pub(crate) unsafe fn rd_tbl_open_try<'a>(
+pub(crate) fn rd_tbl_open_try<'a>(
     heap: &HostRel,
     snap: &sift_abi::HostSnap,
     cx: &'a HostMemCtx,

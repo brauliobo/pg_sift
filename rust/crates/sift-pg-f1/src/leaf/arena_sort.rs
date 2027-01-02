@@ -153,14 +153,14 @@ pub(crate) fn lane_extents_try(
     let entry = unsafe { &*ptr::from_ref(entry).cast::<crate::store::types::CSiftSegEntry>() };
     Ok(blocks_to_extents(lane_block_list(index, entry)?, entry.header_blk))
 }
-pub(crate) unsafe fn lane_npages_try(index: &HostRel, entry: &SiftSegEntryC) -> Result<u64, SiftError> {
+pub(crate) fn lane_npages_try(index: &HostRel, entry: &SiftSegEntryC) -> Result<u64, SiftError> {
     // SAFETY: caller passes valid index and entry pointers.
     unsafe {
         let hdr = crate::lane::ops::lane_read_header_rs(index, &*ptr::from_ref(entry).cast())?;
         Ok(u64::from(hdr.npages()))
     }
 }
-pub(crate) unsafe fn lane_verify_try(
+pub(crate) fn lane_verify_try(
     index: &HostRel,
     entry: &SiftSegEntryC,
     hs: usize,
@@ -180,7 +180,7 @@ pub(crate) fn reloid_exists_try(oid: u32) -> Result<bool, sift_host::SiftError> 
     let c = pg::search_sys_cache_exists1(u64::from(oid))?;
     Ok(c != 0)
 }
-pub(crate) unsafe fn pend_check_slots_try(index: &HostRel, rows: &[u8]) -> Result<(), sift_host::SiftError> {
+pub(crate) fn pend_check_slots_try(index: &HostRel, rows: &[u8]) -> Result<(), sift_host::SiftError> {
     unsafe { pg::check_pending_slots(index.as_ptr().cast(), rows.as_ptr().cast(), rows.len() as u64) }
 }
 pub(crate) fn seal_limit_try(index: &HostRel, limit_pages: u32) -> Result<u32, SiftError> {
@@ -198,7 +198,7 @@ pub(crate) fn seal_limit_try(index: &HostRel, limit_pages: u32) -> Result<u32, S
     Ok(limit)
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn lane_seal_try(
+pub(crate) fn lane_seal_try(
     index: &HostRel,
     force: bool,
     hs: usize,
@@ -209,19 +209,19 @@ pub(crate) unsafe fn lane_seal_try(
     // SAFETY: caller passes valid index relation.
     unsafe { pg::lane_seal(index, force, hs as u64, u64::from(format), u64::from(limit), quarter) }
 }
-pub(crate) unsafe fn lane_rotate_try(index: &HostRel, hs: usize, format: u16) -> Result<u64, SiftError> {
+pub(crate) fn lane_rotate_try(index: &HostRel, hs: usize, format: u16) -> Result<u64, SiftError> {
     // SAFETY: caller passes valid index relation.
     unsafe { pg::lane_rotate(index, hs as u64, u64::from(format)) }
 }
-pub(crate) unsafe fn lane_flag_sealed_try(index: &HostRel, entry: &SiftSegEntryC) -> Result<(), SiftError> {
+pub(crate) fn lane_flag_sealed_try(index: &HostRel, entry: &SiftSegEntryC) -> Result<(), SiftError> {
     // SAFETY: caller passes valid index and entry pointers.
     unsafe { crate::lane::ops::f1lt_flag_chains_rs(index, &*ptr::from_ref(entry).cast(), false) }
 }
 #[inline]
-pub(crate) unsafe fn page_lsn(page: &PageBytes) -> u64 {
+pub(crate) fn page_lsn(page: &PageBytes) -> u64 {
     unsafe { sift_pg_base::pg::buf::page_lsn(page.as_ptr().cast()) }
 }
-pub(crate) unsafe fn read_wbuf_page_try(
+pub(crate) fn read_wbuf_page_try(
     index: &HostRel,
     blk: u32,
     seg_gen: u64,

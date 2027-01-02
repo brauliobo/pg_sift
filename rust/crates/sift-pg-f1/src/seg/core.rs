@@ -67,7 +67,7 @@ pub(crate) fn seg_read_stream<'a, const OPEN: bool>(
 ) -> Result<&'a [u8], SiftError> {
     crate::table::leaf::sift_f2_pg_point(c"sift-f1-seg-read")?;
     // SAFETY: `seg` is an open segment, and `dst` is valid for `dst.len()` bytes.
-    unsafe { sift_r3_sr_get_copy(seg, off, dst)? };
+    sift_r3_sr_get_copy(seg, off, dst)?;
     // SAFETY: successful stream reads initialize the entire destination.
     let dst = unsafe { opt_slice_mut::<u8>(dst.as_mut_ptr().cast(), dst.len()) };
     #[cfg(feature = "testing")]

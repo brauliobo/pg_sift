@@ -300,7 +300,7 @@ pub(super) fn dv_dir_read(
 }
 
 pub(super) fn dv_append_many(index: &HostRel, log: &HostF1Log, ents: &[SiftTombC]) -> Result<(), SiftError> {
-    unsafe { pg::tomb_append_many(index, log, ents) }
+    pg::tomb_append_many(index, log, ents)
 }
 
 pub(super) fn dv_lock_tomb(index: &HostRel) -> Result<TombLockGuard<'_>, SiftError> {

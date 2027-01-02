@@ -169,7 +169,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
         }
     }
 }
-pub(crate) unsafe fn sift_r3_si_init(cx: &HostMemCtx, si: &mut StringInfoDataC) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_r3_si_init(cx: &HostMemCtx, si: &mut StringInfoDataC) -> Result<(), sift_host::SiftError> {
     unsafe { pg::memory_context_switch_to(cx, ptr::from_mut(si).cast()) }
 }
 pub(crate) fn pg_mem_init_sub(
@@ -183,17 +183,17 @@ pub(crate) fn pg_mem_init_sub(
 pub(crate) fn pg_mem_assert_within(mt: &mut SiftMemTrackerC) -> Result<(), SiftError> {
     unsafe { pg::scan_mem_assert_within(ptr::from_mut(mt).cast()) }
 }
-pub(crate) unsafe fn sift_r3_mem_rebase(t: &mut SiftMemTrackerC) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_r3_mem_rebase(t: &mut SiftMemTrackerC) -> Result<(), sift_host::SiftError> {
     unsafe { pg::mem_rebase(ptr::from_mut(t).cast()) }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_mem_pressure(t: &mut SiftMemTrackerC, exact: bool) -> c_int {
+pub(crate) fn sift_r3_mem_pressure(t: &mut SiftMemTrackerC, exact: bool) -> c_int {
     unsafe { crate::host::sift_mem_pressure(t, exact) }
 }
-pub(crate) unsafe fn sift_r3_sw_write(sw: &mut CStreamWriter, data: &[u8]) -> Result<(), SiftError> {
+pub(crate) fn sift_r3_sw_write(sw: &mut CStreamWriter, data: &[u8]) -> Result<(), SiftError> {
     unsafe { sift_rs_r3_sw_write(sw, data) }
 }
-pub(crate) unsafe fn sift_r3_sw_finish(sw: &mut CStreamWriter) -> Result<&[SiftExtent], SiftError> {
+pub(crate) fn sift_r3_sw_finish(sw: &mut CStreamWriter) -> Result<&[SiftExtent], SiftError> {
     // SAFETY: both records are the extent of C.
     unsafe {
         let extents = sift_rs_r3_sw_finish(sw)?;
@@ -252,7 +252,7 @@ pub(crate) unsafe fn sift_r3_ord_batch_add_from(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { pg::cbatch_add_from(ptr::from_mut(dst).cast(), ptr::from_ref(src).cast(), u64::from(r)) }
 }
-pub(crate) unsafe fn sift_r3_ord_index_cut(
+pub(crate) fn sift_r3_ord_index_cut(
     index: &HostRel,
     cut_out: &mut [c_int; crate::abi::bm::SIFT_COL_CUT_MAX],
 ) -> Result<c_int, sift_host::SiftError> {

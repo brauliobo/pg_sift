@@ -99,6 +99,6 @@ impl<'s> SegmentHeapProbe<'s> {
         if blk >= self.nblocks || (!self.dead.is_empty() && self.dead_for(blk)?.binary_search(&addr).is_ok()) {
             return Ok(None);
         }
-        unsafe { sift_r3_probe_read_key(&self.rel, blk, addr as u16, self.att, self.wide, self.two) }
+        sift_r3_probe_read_key(&self.rel, blk, addr as u16, self.att, self.wide, self.two)
     }
 }

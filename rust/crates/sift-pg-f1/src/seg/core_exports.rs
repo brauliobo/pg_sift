@@ -55,7 +55,7 @@ pub(crate) fn cseg_unit_plan(
     }
     sift_host::sort::sort_unstable_by_key(&mut ranges[..], |r| r.off);
     // SAFETY: `seg` is an open segment and `ranges` is valid.
-    unsafe { sift_r3_sr_read_ranges(seg, &ranges) }
+    sift_r3_sr_read_ranges(seg, &ranges)
 }
 #[cfg(feature = "testing")]
 pub unsafe fn sift_rs_cseg_unit_view(seg: &SiftColSegmentC, u: u32, v: &mut SiftCUnitViewC) -> Result<bool, SiftError> {
@@ -124,7 +124,7 @@ fn dirty_scan(seg: Segment<'_>, first: u32, n: u32, out: Option<&mut [u64]>) -> 
     }
     let dst = out.map(|bits| &mut bits[..(end as usize).div_ceil(64)]).unwrap_or_default();
     // SAFETY: the range is checked and the optional output covers all units through its end.
-    unsafe { sift_r3_live_dirty_scan(seg, first, n, dst) }
+    sift_r3_live_dirty_scan(seg, first, n, dst)
 }
 pub(crate) fn cseg_dirty_any(seg: Segment<'_>, first: u32, n: u32) -> Result<bool, SiftError> {
     dirty_scan(seg, first, n, None)

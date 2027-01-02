@@ -57,7 +57,7 @@ pub(crate) fn segw_sw_pad8(sw: &mut CStreamWriter) -> Result<(), SiftError> {
     let pad = (align8_u64(sw.pos) - sw.pos) as usize;
     if pad > 0 {
         let zeros = [0u8; 8];
-        unsafe { sift_r3_sw_write(sw, &zeros[..pad]) }?;
+        sift_r3_sw_write(sw, &zeros[..pad])?;
     }
     Ok(())
 }
@@ -462,7 +462,7 @@ pub unsafe fn sift_rs_colw_add(w: &mut ColSegWriter, b: &SiftColBatchC) -> Resul
 }
 pub(super) unsafe fn init_si_array(cx: &sift_abi::HostMemCtx, sis: &mut [StringInfoDataC]) -> Result<(), SiftError> {
     for si in sis {
-        unsafe { sift_r3_si_init(cx, si) }?;
+        sift_r3_si_init(cx, si)?;
     }
     Ok(())
 }

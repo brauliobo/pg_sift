@@ -294,7 +294,7 @@ pub unsafe fn sift_colw_held(w: &mut ColSegWriter) -> usize {
     unsafe { crate::host::sift_mem_used(&mut w.tracker) }
 }
 pub fn sift_colw_full(w: &mut ColSegWriter) -> bool {
-    unsafe {
+    {
         let pressure = crate::abi::bm::sift_r3_mem_pressure(&mut w.tracker, true);
         pressure >= crate::abi::bm::SOFT_MEMORY_PRESSURE || w.rows >= crate::abi::bm::SIFT_CPOINT_BUILD_ROWS
     }

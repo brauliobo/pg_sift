@@ -217,19 +217,19 @@ pub(crate) fn wbuf_flag_overflow_impl(
     if (mask & !h.ovf_known) == 0 && (jmask & !h.jnull_known) == 0 {
         return Ok(());
     }
-    unsafe { flag_overflow_try(index, h.seg_gen, mask, jmask, &mut h.ovf_known, &mut h.jnull_known) }?;
+    flag_overflow_try(index, h.seg_gen, mask, jmask, &mut h.ovf_known, &mut h.jnull_known)?;
     Ok(())
 }
 pub(crate) fn wbuf_flag_ref_impl(index: &HostRel, h: &mut SiftCWbufHintC) -> Result<(), SiftError> {
     if h.ref_gen == h.seg_gen {
         return Ok(());
     }
-    unsafe { flag_ref_try(index, h.seg_gen)? };
+    flag_ref_try(index, h.seg_gen)?;
     h.ref_gen = h.seg_gen;
     Ok(())
 }
 pub fn wbuf_key_leaf_ref(index: &HostRel) -> c_int {
-    unsafe { wbuf_key_leaf_pg(index) }
+    wbuf_key_leaf_pg(index)
 }
 pub(crate) fn wbuf_new_format(index: &HostRel) -> u16 {
     if wbuf_key_leaf_ref(index) >= 0 { SIFT_COL_FORMAT_WBUFKEY as u16 } else { SIFT_COL_FORMAT_KINDS }
@@ -240,7 +240,7 @@ pub(crate) fn wbuf_refresh_impl(
     h: &mut SiftCWbufHintC,
 ) -> Result<(), SiftError> {
     let format = wbuf_new_format(index);
-    unsafe { lane_refresh_try(index, schema.hash, wbuf_hs(format), format, h)? };
+    lane_refresh_try(index, schema.hash, wbuf_hs(format), format, h)?;
     wbuf_note_written_impl(index, h.seg_gen);
     Ok(())
 }
@@ -307,7 +307,7 @@ pub(super) fn lock_lane_tail_ref(
     if has_ref {
         wbuf_flag_ref_impl(index, href)?;
     }
-    let (l, b) = unsafe { lane_lock_tail_try(index, href.seg_gen, &href.tail)? };
+    let (l, b) = lane_lock_tail_try(index, href.seg_gen, &href.tail)?;
     if b != 0 {
         return Ok(Some((l, b)));
     }

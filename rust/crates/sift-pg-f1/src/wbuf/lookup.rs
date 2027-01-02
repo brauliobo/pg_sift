@@ -333,7 +333,7 @@ pub(crate) fn sift_rs_cwbuf_pages(
 pub fn sift_rs_cwbuf_summary(index: &HostRel, entry: &SiftSegEntryC) -> Result<(u64, u64), SiftError> {
     wbuf_flush_for_read_impl(index)?;
     let rows = wbuf_count_rows_impl(index, entry, false)?;
-    Ok((rows, 1 + unsafe { lane_npages_try(index, entry)? }))
+    Ok((rows, 1 + lane_npages_try(index, entry)?))
 }
 pub(crate) fn wbuf_verify_page_ref(
     hs: usize,
@@ -387,7 +387,7 @@ pub(crate) fn wbuf_verify_page_ref(
     Ok(())
 }
 pub fn sift_rs_cwbuf_verify(index: &HostRel, entry: &SiftSegEntryC, schema: &SiftColSchema) -> Result<u64, SiftError> {
-    unsafe {
+    {
         wbuf_flush_for_read_impl(index)?;
         lane_verify_try(index, entry, wbuf_hs(u16::from(entry.format)), schema)?;
         let mut r = wbuf_open_impl(index, entry, schema, None)?;

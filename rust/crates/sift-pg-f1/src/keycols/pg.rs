@@ -93,7 +93,7 @@ fn kc_col_stats_or_none(heap: &HostRel, hatt: i16) -> Result<Option<(f64, f64, i
     if hatt != 0 { sift_r3_kc_col_stats(heap, hatt) } else { Ok(None) }
 }
 pub(crate) fn sift_r3_kc_est_index_bytes(heap: &HostRel, index: &HostRel) -> Result<f64, SiftError> {
-    unsafe {
+    {
         let info = crate::keycols::key_columns(index)?;
         let mut bytes = 0.0f64;
         for i in 0..info.indnatts {
@@ -324,7 +324,7 @@ pub(crate) fn sift_r3_kc_int_range_bits(heap: &HostRel, hatt: i16) -> Result<(i1
     Ok((attlen, bits))
 }
 pub(crate) fn sift_r3_kc_point_base_bytes(heap: &HostRel, index: &HostRel) -> Result<f64, SiftError> {
-    unsafe {
+    {
         let info = crate::keycols::key_columns(index)?;
         let key_schema = info.schema;
         let (sr, mut bytes) = (key_schema, 0.4f64);

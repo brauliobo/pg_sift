@@ -17,7 +17,7 @@ use sift_abi::HostRel;
 use sift_f1_store::live_audit::live_start;
 
 #[inline]
-pub(crate) unsafe fn sift_r3_sr_point(seg: Segment<'_>) {
+pub(crate) fn sift_r3_sr_point(seg: Segment<'_>) {
     unsafe { sift_sr_point(&mut *seg.sr.get().cast()) };
 }
 pub(crate) fn sift_r3_live_ndead(seg: Segment<'_>) -> Result<u64, sift_host::SiftError> {
@@ -32,7 +32,7 @@ pub(crate) fn sift_r3_rel_locator(seg: Segment<'_>) -> (u32, u32) {
     (db as u32, file as u32)
 }
 pub(crate) use crate::core::unit_read::sift_rs_cunit_row_keys as sift_r3_cunit_row_keys;
-pub(crate) unsafe fn sift_r3_probe_check_heap(
+pub(crate) fn sift_r3_probe_check_heap(
     index: &HostRel,
     attno: i16,
     col_type: u8,
@@ -49,7 +49,8 @@ pub(crate) unsafe fn sift_r3_probe_check_heap(
             col::SIFT_COLT_TIMESTAMPTZ => oid::TIMESTAMPTZOID,
             _ => 0,
         };
-        if attno < 1 || ty == 0 {
+        let natts = sift_pg_base::sys::pg_tupdesc_natts(sift_pg_base::sys::pg_relation_desc(index.as_ptr().cast()));
+        if attno < 1 || i32::from(attno) > natts || ty == 0 {
             return Ok((0, 0, false));
         }
         let (_, qi) = crate::leaf::helpers::index_attribute(index, i64::from(attno - 1));
@@ -73,7 +74,7 @@ pub(crate) fn sift_r3_probe_open_rel(
     let c = unsafe { pg::relation_get(u64::from(hrel), 0) }?;
     Ok(unsafe { sift_pg_base::pg::OpenRel::from_open(c.1.cast()) }.map(|rel| (rel, c.0 as u32)))
 }
-pub(crate) unsafe fn sift_r3_probe_read_key(
+pub(crate) fn sift_r3_probe_read_key(
     rel: &HostRel,
     blk: u32,
     off: u16,
@@ -81,10 +82,13 @@ pub(crate) unsafe fn sift_r3_probe_read_key(
     wide: bool,
     two: bool,
 ) -> Result<Option<i64>, sift_host::SiftError> {
+    if att < 1 {
+        return Ok(None);
+    }
     let (found, key) = unsafe { pg::read_buffer(rel, u64::from(off), u64::from(blk), i64::from(att), wide, two)? };
     Ok((found != 0).then_some(key))
 }
-pub(crate) unsafe fn sift_r3_sr_get_copy<const OPEN: bool>(
+pub(crate) fn sift_r3_sr_get_copy<const OPEN: bool>(
     seg: SegmentReader<'_, OPEN>,
     mut off: u64,
     dst: &mut [core::mem::MaybeUninit<u8>],
@@ -108,11 +112,11 @@ pub(crate) unsafe fn sift_r3_sr_init(s: &SiftColSegmentC) -> Result<(), sift_hos
         sift_rs_r3_sr_init(&mut *s.sr.get().cast(), &*s.index, exts, s.entry.seg_gen)
     }
 }
-pub(crate) unsafe fn sift_r3_sr_release(seg: &SiftColSegmentC) {
+pub(crate) fn sift_r3_sr_release(seg: &SiftColSegmentC) {
     // SAFETY: caller passes valid segment.
     unsafe { sift_sr_release(&mut *seg.sr.get().cast()) };
 }
-pub(crate) unsafe fn sift_r3_sr_read_ranges(seg: Segment<'_>, r: &[SiftSrRangeC]) -> Result<u64, sift_host::SiftError> {
+pub(crate) fn sift_r3_sr_read_ranges(seg: Segment<'_>, r: &[SiftSrRangeC]) -> Result<u64, sift_host::SiftError> {
     // SAFETY: caller passes valid segment and `n` ranges.
     unsafe {
         let r = crate::guard::opt_slice(r.as_ptr().cast(), r.len());
@@ -134,7 +138,7 @@ pub(crate) fn sift_r3_live_byte_kept(seg: Segment<'_>, byte_off: u32) -> Result<
     pv.live_pin.set(pin);
     byte
 }
-pub(crate) unsafe fn sift_r3_live_dirty_scan(
+pub(crate) fn sift_r3_live_dirty_scan(
     seg: Segment<'_>,
     first: u32,
     n: u32,
