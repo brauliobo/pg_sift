@@ -17,23 +17,15 @@ pub const PLAN_S1: PlanS1Hooks = {
             sift_agg_clause_bind: exports::sift_agg_clause_bind,
             sift_agg_has_float_sum_avg: exports::sift_agg_has_float_sum_avg,
             sift_agg_pgexpr_derive: exports::sift_agg_pgexpr_derive,
-            sift_agg_pgexpr_derive_begin: |a0, a1| {
-                exports::sift_agg_pgexpr_derive_begin(PgRef::from_raw(a0.cast()), PgRef::from_raw(a1.cast()))
-            },
-            sift_agg_pgexpr_derive_end: |a0, a1, a2, a3| {
-                exports::sift_agg_pgexpr_derive_end(
-                    PgRef::from_raw(a0.cast()),
-                    PgRef::from_raw(a1.cast()),
-                    a2,
-                    PgRef::from_raw(a3.cast()),
-                )
-            },
+            sift_agg_pgexpr_derive_begin: exports::sift_agg_pgexpr_derive_begin,
+            sift_agg_pgexpr_derive_end: exports::sift_agg_pgexpr_derive_end,
             sift_agg_pgexpr_derive_row: |a0, a1, a2, a3, a4| {
                 crate::agg::plan::s1::host::s1_pg_call((), || {
                     use sift_pg_agg_abi::crt_expr_eval::{CSiftAggPgExpr, MAX_COLS};
-                    let x = &mut *a0.cast::<CSiftAggPgExpr>();
-                    let inputs = sift_pg_base::guard::opt_slice(a1.cast(), (x.nin.max(0) as usize).min(MAX_COLS));
-                    crate::agg::plan::expr::eval::derive_row(x, inputs, a2, &mut *a3.cast(), &mut *a4)
+                    let x = &mut *core::ptr::from_mut(a0).cast::<CSiftAggPgExpr>();
+                    let n = (x.nin.max(0) as usize).min(MAX_COLS).min(a1.len());
+                    let inputs = sift_pg_base::guard::opt_slice(a1.as_ptr().cast(), n);
+                    crate::agg::plan::expr::eval::derive_row(x, inputs, a2, &mut *core::ptr::from_mut(a3).cast(), a4)
                 })
             },
             sift_agg_pgexpr_exec: exports::sift_agg_pgexpr_exec,
@@ -44,24 +36,31 @@ pub const PLAN_S1: PlanS1Hooks = {
             sift_agg_pgexpr_vars: exports::sift_agg_pgexpr_vars,
             sift_agg_spec_expr_serial_why: |a0, a1| {
                 crate::agg::plan::s1::host::s1_pg_call(None, || {
-                    crate::agg::plan::expr::compile::spec_expr_serial_why(PgRef::from_raw(a0.cast()), &*a1.cast())
+                    crate::agg::plan::expr::compile::spec_expr_serial_why(a0, &*core::ptr::from_ref(a1).cast())
                 })
             },
             sift_agg_spec_serial_why: exports::sift_agg_spec_serial_why,
             sift_vn_derive: |a0, a1, a2, a3, a4, a5| {
                 crate::agg::plan::s1::host::s1_pg_call((), || {
-                    let dr = &*a0.cast::<sift_pg_agg_abi::core_expr_str::CSiftAggDerive>();
-                    let cond = sift_pg_base::guard::opt_slice(a1.cast(), dr.ncond.max(0) as usize);
-                    let prefix = a2.cast::<sift_pg_agg_abi::vector::CSiftVec>().as_ref();
+                    let dr = &*core::ptr::from_ref(a0).cast::<sift_pg_agg_abi::core_expr_str::CSiftAggDerive>();
+                    let cond = &a1[..(dr.ncond.max(0) as usize).min(a1.len())];
+                    let prefix = a2.map(|p| &*core::ptr::from_ref(p).cast::<sift_pg_agg_abi::vector::CSiftVec>());
                     use crate::agg::plan::expr::numeric::sift_rs_vn_derive;
-                    sift_rs_vn_derive(dr, cond, prefix, a3, &*a4.cast(), &mut *a5.cast())
+                    sift_rs_vn_derive(
+                        dr,
+                        cond,
+                        prefix,
+                        a3,
+                        &*core::ptr::from_ref(a4).cast(),
+                        &mut *core::ptr::from_mut(a5).cast(),
+                    )
                 })
             },
             s1_aggregate_checks: ast::aggregate_checks,
             s1_aggregate_properties: |a0| exec::aggregate_properties(PgRef::from_raw(a0.cast())),
             s1_aggregate_transition_state: |a0| exec::aggregate_transition_state(PgRef::from_raw(a0.cast())),
             s1_allocated: |a0, a1| exec::executor::allocated(a0.cast(), a1),
-            s1_approx_vec_ok: |ga| exec::approx_vec_ok(PgRef::from_raw(ga)),
+            s1_approx_vec_ok: exec::approx_vec_ok,
             s1_ast_type_layout: ast::ast_type_layout,
             s1_ast_volatile: ast::ast_volatile,
             s1_begin_final_call: |a0, a1, a2| {
@@ -124,7 +123,7 @@ pub const PLAN_S1: PlanS1Hooks = {
             s1_osa_hold: |a0, a1| exec::osa_hold(PgRef::from_raw(a0.cast()), PgRef::from_raw(a1.cast())),
             s1_osa_put: |a0, a1, a2, a3| exec::osa_put(PgRef::from_raw(a0.cast()), a1, a2, a3),
             s1_osa_release: |a0| exec::osa_release(PgRef::from_raw(a0.cast())),
-            s1_osa_takes: |ga, nulls| exec::osa_takes(PgRef::from_raw(ga), PgRef::from_raw(nulls)),
+            s1_osa_takes: exec::osa_takes,
             s1_plan_read_column: ast::plan_read_column,
             s1_record_function_dependency: ast::record_function_dependency,
             s1_reset_context: |a0| exec::executor::reset_context(a0.cast()).map(|p| p.cast()),

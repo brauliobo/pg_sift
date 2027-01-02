@@ -160,7 +160,7 @@ fn part_key_value(g: &mut Regroup, k: usize, col: &Col<'_>, r: usize, is_null: &
                     } else {
                         c_try(|| sift_agg_numeric_nan())? as u64
                     };
-                    c_try(|| sift_genkey_intern(gk, nan_d as usize))
+                    c_try(|| sift_genkey_intern(&mut *gk, nan_d as usize))
                 })();
                 drop(_old_mcxt);
                 *nc = res?;
@@ -177,7 +177,7 @@ fn part_key_value(g: &mut Regroup, k: usize, col: &Col<'_>, r: usize, is_null: &
             let slot = *g.spec.part_slot.add(k) as usize;
             let gt = genkey_type(v.ty(), g.spec.typid[slot])?;
             let d = c_try(|| sift_agg_native_datum(v, r as u16, gt, i32::from(v.scale)))?;
-            let code = c_try(|| sift_genkey_intern(gk, d))?;
+            let code = c_try(|| sift_genkey_intern(&mut *gk, d))?;
             Ok(i64::from(code))
         })();
         drop(_old_mcxt);
@@ -190,7 +190,7 @@ fn genkey_total_bytes(g: &Regroup) -> u64 {
         for k in 0..(g.spec.n_part as usize) {
             let gk = *g.genkeys.add(k);
             if !gk.is_null() {
-                b += sift_genkey_bytes(gk);
+                b += sift_genkey_bytes(sift_pg_base::pg::borrow::PgRef::from_raw(gk.cast()));
             }
         }
         b
@@ -613,7 +613,8 @@ pub fn sift_win_regroup_over<'a>(
             let vt = rg.vtype[slot];
             if vt != SVEC_I32 && vt != SVEC_I64 && vt != SVEC_BOOL {
                 let gt = genkey_type(vt, rg.typid[slot])?;
-                gkeys[k] = c_try(|| sift_genkey_new(g.data_cx, gt, pcolls[k]))?;
+                gkeys[k] =
+                    c_try(|| sift_genkey_new(sift_pg_base::pg::borrow::PgRef::from_raw(g.data_cx), gt, pcolls[k]))?;
             }
         }
         let mut ords = Vec::with_capacity(no_u);

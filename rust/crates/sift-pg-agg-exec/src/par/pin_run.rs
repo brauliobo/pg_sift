@@ -593,7 +593,10 @@ pub fn par_quals_apply(sh: &CParShape, ld: &mut CParLoad, sc_r: &mut CSiftArena,
                     apply_int_qual_mask(ld.n, active, isnull, tags, vals, q.op as u32, q.ival)
                 };
                 let Some(kept) = kept else {
-                    return par_serial(err, c"a value the leaf holds out of line in a qual".as_ptr());
+                    return par_serial(
+                        sift_pg_base::pg::borrow::PgRef::from_raw(err),
+                        c"a value the leaf holds out of line in a qual",
+                    );
                 };
                 ld.nact = kept;
                 continue;
@@ -602,7 +605,7 @@ pub fn par_quals_apply(sh: &CParShape, ld: &mut CParLoad, sc_r: &mut CSiftArena,
                 let dn = (*cv.dict).n as usize;
                 let p = crate::par::pin_workers::arena_alloc(sc_r, dn, 1);
                 if p.is_null() {
-                    return par_arena_full(sc_r, err);
+                    return par_arena_full(&*sc_r, sift_pg_base::pg::borrow::PgRef::from_raw(err));
                 }
                 let s = opt_slice_mut(p, dn);
                 s.fill(0);
@@ -623,7 +626,10 @@ pub fn par_quals_apply(sh: &CParShape, ld: &mut CParLoad, sc_r: &mut CSiftArena,
                     b &= b - 1;
                     let isnull = isnulls[r] != 0;
                     if isnull && !tags.is_empty() && tags[r] != SIFT_COLTAG_UNKNOWN {
-                        return par_serial(err, c"a value the leaf holds out of line in a qual".as_ptr());
+                        return par_serial(
+                            sift_pg_base::pg::borrow::PgRef::from_raw(err),
+                            c"a value the leaf holds out of line in a qual",
+                        );
                     }
                     let mut ok = false;
                     if !isnull {

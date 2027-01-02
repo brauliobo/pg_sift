@@ -312,15 +312,22 @@ pub fn sift_rs_un_pairs_gather(
                 continue;
             }
             let s = nc + c;
+            let eidx_s = opt_slice(eidx, crate::scan::gather::gather_len(m)?);
             if ev.ty() == SVEC_DICT32 && !ev.dict_ptr().is_null() && ptypes[s] == SVEC_STRVIEW {
-                sift_rs_un_gather_dict_strview(outs[s], out_valids[s], out_datas[s], ev, eidx, m);
+                sift_rs_un_gather_dict_strview(
+                    &mut *outs[s],
+                    &mut *out_valids[s].cast::<[u64; sift_abi::agg::SIFT_VEC_WORDS]>(),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(out_datas[s].cast()),
+                    ev,
+                    eidx_s,
+                );
             } else {
                 gather_rows(
                     outs[s].cast::<core::mem::MaybeUninit<_>>().as_mut(),
                     out_valids[s].cast::<[_; _]>().as_mut(),
                     sift_pg_base::pg::borrow::PgRef::from_raw(out_datas[s].cast()),
                     Some(ev),
-                    opt_slice(eidx, crate::scan::gather::gather_len(m)?),
+                    eidx_s,
                     m,
                 )?;
             }

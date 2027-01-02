@@ -396,7 +396,12 @@ pub unsafe fn sift_agg_par_add_rows(
             {
                 return Ok(c"the row scan has no fixed sorted bound or computes totals or a text search".as_ptr());
             }
-            if let Some(reason) = c_try(|| sift_agg_spec_expr_serial_why(root, (&raw const sp).cast()))? {
+            if let Some(reason) = c_try(|| {
+                sift_agg_spec_expr_serial_why(
+                    sift_pg_base::pg::borrow::PgRef::from_raw(root.cast()),
+                    &*(&raw const sp).cast(),
+                )
+            })? {
                 return Ok(reason.as_ptr());
             }
             let mut ch: *mut u8 = u64_p(pe[4]);
@@ -410,11 +415,11 @@ pub unsafe fn sift_agg_par_add_rows(
                     let d = d as i32;
                     let cf = node_fields::path(live(c)?);
                     let ce = node_fields::path_data(live(c)?);
-                    let mut pt = 1.0f64;
-                    let _ = c_try(|| {
-                        sift_agg_star_reads(sp.ext, d, f64::from_bits(cf[5]), ce[1] as i64 as f64, &raw mut pt)
-                    })?;
-                    ps *= pt;
+                    let (_, count) =
+                        c_try(|| sift_agg_star_reads(sp.ext.as_ref(), d, f64::from_bits(cf[5]), ce[1] as i64 as f64))?;
+                    if let Some(pt) = count {
+                        ps *= pt;
+                    }
                 }
                 let wl = lk_ser_why(&mut *root, &sp, !ch.is_null(), ps)?;
                 if !wl.is_null() {
@@ -572,14 +577,17 @@ pub unsafe fn sift_agg_par_add_path(
                     );
                 }
             }
-            let k = c_try(|| sift_agg_topk_of(parse.cast()))?;
+            let parse_node = PgRef::from_raw(parse.cast());
+            let k = c_try(|| sift_agg_topk_of(parse_node))?;
             if k > 0 && hv.is_null() && sp.sets.count() == 0 && sp.ntopk == 0 {
                 sp.topk = k;
-                if !c_try(|| sift_agg_topk_items(parse.cast(), tlist.cast(), &raw mut sp))? {
+                if !c_try(|| {
+                    sift_agg_topk_items(PgRef::from_raw(parse.cast()), PgListRef::from_raw(tlist.cast()), &mut sp)
+                })? {
                     sp.topk = 0;
                     sp.ntopk = 0;
                 } else {
-                    sp.topk_count = c_try(|| sift_agg_rows_count_of(parse.cast()))?.cast();
+                    sp.topk_count = c_try(|| sift_agg_rows_count_of(parse_node))?.cast();
                 }
             }
             let mut pg = 0.0;
@@ -675,7 +683,14 @@ pub unsafe fn sift_agg_par_add_path(
             let mut cpaths = cp;
             if sift_agg_spec_path_avgs(&sp) > 0 {
                 let pgp = c_try(|| {
-                    sift_agg_postgres_serial_path(root, rel.cast(), out.cast(), reltarget.cast(), hv.cast(), groups)
+                    sift_agg_postgres_serial_path(
+                        PgRef::from_raw(root.cast()),
+                        PgRef::from_raw(rel.cast()),
+                        PgRef::from_raw(out.cast()),
+                        PgRef::from_raw(reltarget.cast()),
+                        PgRef::from_raw(hv.cast()),
+                        groups,
+                    )
                 })?;
                 if pgp.is_null() {
                     return Ok(c"no serial PostgreSQL fallback path is available for path averages".as_ptr());

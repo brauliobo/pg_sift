@@ -37,7 +37,7 @@ impl GroupKeys {
         }
         let mut keys = Self { generic: g.gkeys, len: set.nk as usize, ..Self::BYTES };
         for (kind, &k) in keys.kinds.iter_mut().zip(&set.kidx[..keys.len]) {
-            *kind = if unsafe { crate::host::genkeys_sift_agg_genkeys_is(g.gkeys, k) } {
+            *kind = if unsafe { crate::host::genkeys_sift_agg_genkeys_is(&*g.gkeys, k) } {
                 Key::Generic(k as u8)
             } else if agg_class_of_oid(unsafe { (&*g.spec).keys[k as usize].typid }) == SAGG_C_TEXT {
                 Key::Text
@@ -93,12 +93,13 @@ impl GroupKeys {
                 }
                 if let Key::Generic(k) = kind {
                     if !crate::leaf::direct::try_pg(|| {
-                        crate::host::sift_agg_genkeys_equal(
-                            self.generic,
-                            i32::from(k),
-                            (&raw mut pa).cast(),
-                            (&raw mut pb).cast(),
-                        )
+                        let mut pa_c = pa.cast();
+                        let mut pb_c = pb.cast();
+                        let eq =
+                            crate::host::sift_agg_genkeys_equal(&*self.generic, i32::from(k), &mut pa_c, &mut pb_c);
+                        pa = pa_c.cast();
+                        pb = pb_c.cast();
+                        eq
                     })? {
                         return Ok(false);
                     }

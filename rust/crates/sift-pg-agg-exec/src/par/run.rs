@@ -166,7 +166,7 @@ pub fn par_load(shape: &CParShape, sl: PinSlot<'_>, sc: &mut CSiftArena, err: &m
         l.table = shape.table;
         l.active = arena_alloc(sc, SIFT_PIN_ACTIVE_WORDS * 8, SIFT_ARENA_ALIGN).cast::<u64>();
         if memo.is_null() || l.active.is_null() {
-            return par_arena_full(sc, err);
+            return par_arena_full(&*sc, sift_pg_base::pg::borrow::PgRef::from_raw(err));
         }
         if !sift_pin_slot_filter_a(
             sl.cast(),
@@ -185,7 +185,7 @@ pub fn par_load(shape: &CParShape, sl: PinSlot<'_>, sc: &mut CSiftArena, err: &m
 
         if l.nact.saturating_mul(4) < l.n && l.nact <= SIFT_PIN_POINT_ROWS_MAX {
             let Some(rows_s) = sc.slice::<u16>(l.nact as usize) else {
-                return par_arena_full(sc, err);
+                return par_arena_full(&*sc, sift_pg_base::pg::borrow::PgRef::from_raw(err));
             };
             let act_s = crate::guard::opt_slice(l.active, (l.n as usize).div_ceil(64));
             let nrows = extract_active_u16(l.n, act_s, rows_s);
@@ -194,7 +194,7 @@ pub fn par_load(shape: &CParShape, sl: PinSlot<'_>, sc: &mut CSiftArena, err: &m
         l.cv = arena_alloc(sc, (shape.nleaves.max(0) as usize) * size_of::<CColView>(), colview_align())
             .cast::<CColView>();
         if l.cv.is_null() {
-            return par_arena_full(sc, err);
+            return par_arena_full(&*sc, sift_pg_base::pg::borrow::PgRef::from_raw(err));
         }
         for i in 0..(shape.nleaves.max(0) as usize) {
             if !sift_pin_slot_view_a(
@@ -242,7 +242,7 @@ pub fn par_fill_sum_pair(
         )
         .is_none()
         {
-            par_serial(err, err_msg.as_ptr());
+            par_serial(sift_pg_base::pg::borrow::PgRef::from_raw(err), err_msg);
             return None;
         }
         Some((sm, ct))

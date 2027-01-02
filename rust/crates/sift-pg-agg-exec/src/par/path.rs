@@ -235,7 +235,7 @@ pub fn unnest_rows(sp: &CSiftAggSpec, fr: f64) -> f64 {
             semi,
             left,
             cs_ref.is_some(),
-            if cs_ref.is_some() { sift_card_mean(cs.cast()) } else { 0.0 },
+            if cs_ref.is_some() { sift_card_mean(&*cs.cast()) } else { 0.0 },
             cs_ref.map_or(0, |c| c.null_rows),
             cs_ref.map_or(0, |c| c.total_rows),
         )

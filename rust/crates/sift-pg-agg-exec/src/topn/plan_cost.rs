@@ -414,7 +414,9 @@ pub extern "C" fn sift_agg_topn_upper_paths(
             {
                 return Ok(());
             }
-            c_try(|| sift_agg_stage_target(root, stage as u32, output_rel))?;
+            if let (Some(r), Some(o)) = (PgRef::from_raw(root.cast()), PgRef::from_raw(output_rel.cast())) {
+                c_try(|| sift_agg_stage_target(r, stage as u32, o))?;
+            }
             let srcs = sift_agg_rel_sources_alloc((live(root)?, live(input_rel)?))?;
             if srcs.is_empty() {
                 sift_agg_refuse("topn", AGG_REFUSE_NO_SOURCE, None, 0.0, -1.0)?;

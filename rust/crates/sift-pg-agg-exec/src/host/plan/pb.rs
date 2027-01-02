@@ -21,11 +21,11 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [] safe fn sift_agg_refuse(arm:&str,w:u32,dt:Option<&str>,sc:f64,nm:f64)->Result<(),SiftError>;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_text_qual_of(cl: Option<PgRef<'_,Node>>, ri: u32, q: *mut sift_abi::handles::SiftTextQual, co: *mut core::ffi::c_void) -> bool;
     #[cfg(feature = "host-pg")] [] safe fn sift_agg_base_lead_att(ri:u32,tb:bool,ix:Option<PgRef<'_,sift_abi::HostIndexOptInfo>>) -> Result<i16,SiftError>;
-    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_window_alloc(sp: *mut core::ffi::c_void, np: core::ffi::c_int, no: core::ffi::c_int, nf: core::ffi::c_int);
-    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_window_datum(s: *mut core::ffi::c_void, f: core::ffi::c_int, v: *mut core::ffi::c_void) -> u64;
-    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_window_step(r: *mut core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_window_alloc(sp: Option<PgRef<'_, sift_abi::PgNode>>, np: core::ffi::c_int, no: core::ffi::c_int, nf: core::ffi::c_int);
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_window_datum(s: Option<PgRef<'_, sift_abi::PgNode>>, f: core::ffi::c_int, v: Option<PgRef<'_, sift_abi::PgNode>>) -> u64;
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_window_step(r: Option<PgRef<'_, sift_abi::PgNode>>) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] safe_raw fn sift_datebin_raise(s: u32);
-    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_numavg_datum(a: *mut core::ffi::c_void) -> u64;
+    #[cfg(feature = "host-pg")] [] safe fn sift_numavg_datum(a: Option<PgRef<'_, sift_abi::PgNode>>) -> u64;
     #[cfg(feature = "host-pg")] [] safe fn sift_agg_clause_prune(r:Option<PgRef<'_,sift_abi::HostPlannerInfo>>,cl:PgListRef<'_,Node>,ld:i16) -> Result<f64,SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn sift_agg_quals_sel(r:Option<PgRef<'_,sift_abi::HostPlannerInfo>>,q:PgListRef<'_,Node>,vr:i32) -> Result<f64,SiftError>;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_star_scan_keys(r: *mut sift_abi::handles::SiftAggStarRun, ix: *mut sift_abi::HostRel, ks: *mut sift_pg_base::sys::pg::ScanKeyData, nk: core::ffi::c_int, im: u32, n: *mut i32) -> *mut sift_pg_base::sys::pg::ScanKeyData;
@@ -35,7 +35,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [] safe fn sift_agg_var_clustered(r:Option<PgRef<'_,sift_abi::HostPlannerInfo>>,v:Option<PgRef<'_,Node>>,ld:i16) -> Result<f64,SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn sift_agg_win_compatible_order(wcs:PgListRef<'_,Node>,te:PgListRef<'_,Node>) -> Result<Option<usize>,SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn sift_agg_win_frame(wc:PgRef<'_,sift_pg_base::sys::pg::WindowClause>)->Option<(i32,bool,crate::win::stream_abi::CSiftWinFrame)>;
-    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_win_rolling_frame(wc: *mut sift_pg_base::sys::pg::WindowClause, o: *mut core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_win_rolling_frame(wc: Option<PgRef<'_, sift_pg_base::sys::pg::WindowClause>>, o: Option<PgRef<'_, sift_abi::PgNode>>) -> bool;
     #[cfg(feature = "host-pg")] [] safe fn sift_text_qual_holds(q: &sift_abi::handles::SiftTextQual, bytes: &[u8]) -> bool;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_agg_fetch_cost(is_table: bool) -> f64;
 }

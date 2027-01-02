@@ -174,7 +174,9 @@ pub(super) fn stream_paths_stageable(root: PlanRoot<'_>, stage: c_int, out: Plan
             }
         }
         if ok {
-            c_try(|| sift_agg_stage_target(root.as_ptr().cast(), stage as u32, out.as_ptr().cast()))?;
+            if let (Some(r), Some(o)) = (PgRef::from_raw(root.as_ptr().cast()), PgRef::from_raw(out.as_ptr().cast())) {
+                c_try(|| sift_agg_stage_target(r, stage as u32, o))?;
+            }
         }
         Ok(ok)
     }
@@ -652,7 +654,7 @@ pub(super) fn stream_wide_sum_datum(lo: u64, hi: i64, scale: i32) -> Result<u64,
 }
 
 pub(super) fn stream_numeric_average_datum(avg: &CSiftNumAvg) -> Result<u64, SiftError> {
-    unsafe { c_try(|| crate::host::sift_numavg_datum(ptr::from_ref(avg).cast_mut().cast())) }
+    unsafe { c_try(|| crate::host::sift_numavg_datum(PgRef::from_raw(ptr::from_ref(avg).cast_mut().cast()))) }
 }
 
 pub(super) fn stream_average_datum(lo: u64, hi: i64, scale: i32, count: u64) -> Result<u64, SiftError> {

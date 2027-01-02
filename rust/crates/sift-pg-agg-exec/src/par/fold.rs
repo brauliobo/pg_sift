@@ -587,7 +587,7 @@ pub unsafe extern "C" fn par_lload(loc: *const c_void) -> u64 {
             + (l.rec_cap as u64)
             + (l.tail.cap as u64)
             + (l.keys.cap as u64)
-            + if !g.gkeys.is_null() { sift_agg_genkeys_bytes(g.gkeys) } else { 0 };
+            + if !g.gkeys.is_null() { sift_agg_genkeys_bytes(&*g.gkeys) } else { 0 };
         if l.scanning && g.ndist() > 0 {
             b += group_dist_live_bytes(g)
                 + if (*l.env).lean {

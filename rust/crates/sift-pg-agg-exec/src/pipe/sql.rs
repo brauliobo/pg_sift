@@ -19,7 +19,6 @@ use sift_abi::{HostCallInfo, SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::approx::{approx_sketch_eligible, approx_vec_eligible, classify_approx_hash_kind};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::AGGGEN_INIT;
-use sift_pg_base::guard::cstr_or_empty;
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{McxtOps, McxtRef, borrow::PgRef};
 use sift_pg_core::sys::hll::{
@@ -102,9 +101,7 @@ pub extern "C" fn sift_rs_sql_stats_rows(
             for i in 1..prep.n_refuse {
                 let val = if local { LOCAL_REFUSED.with(|c| read_local(c, i)) } else { prep.table.read_refused(i) };
                 if val > 0 {
-                    let (mut slug, mut text, mut action, mut limit) = (ptr::null(), ptr::null(), ptr::null(), false);
-                    let ok = sift_agg_refusal_row(i as i32, &mut slug, &mut text, &mut action, &mut limit);
-                    let slug_s = if ok { cstr_or_empty(slug) } else { "" };
+                    let slug_s = sift_agg_refusal_row(i as i32).and_then(|s| s.to_str().ok()).unwrap_or("");
                     put_stat_row(call, &format!("refused.{slug_s}"), val)?;
                 }
             }

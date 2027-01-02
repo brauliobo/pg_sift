@@ -82,7 +82,7 @@ pub use crate::host::genkeys_sift_agg_genkeys_is as sift_agg_genkeys_is;
 pub use crate::host::{sift_agg_genkeys_bytes, sift_agg_genkeys_hash};
 #[inline]
 pub unsafe fn sift_agg_genkeys_reset(gk: *mut c_void) {
-    unsafe { crate::host::sift_agg_genkeys_reset(gk) };
+    crate::host::sift_agg_genkeys_reset(unsafe { &mut *gk });
 }
 #[inline]
 pub fn aggk_hash1(mut x: u64) -> u64 {
@@ -155,7 +155,7 @@ pub fn batch_chunk_cap_impl(g: &CSiftAggGroup) -> u16 {
 pub fn is_generic(g: &CSiftAggGroup, k: i32) -> bool {
     unsafe {
         let gkeys = g.gkeys;
-        !gkeys.is_null() && sift_agg_genkeys_is(gkeys, k)
+        !gkeys.is_null() && sift_agg_genkeys_is(&*gkeys, k)
     }
 }
 #[inline]
@@ -168,7 +168,7 @@ pub fn values_held(g: &CSiftAggGroup) -> u64 {
         let (tx_cap, gkeys) = (g.tx.cap, g.gkeys);
         let agen = g.r#gen;
         tx_cap
-            + if !gkeys.is_null() { sift_agg_genkeys_bytes(gkeys) } else { 0 }
+            + if !gkeys.is_null() { sift_agg_genkeys_bytes(&*gkeys) } else { 0 }
             + agen.as_ref().map_or(0, |ag| agg_gen_bytes(ag))
     }
 }

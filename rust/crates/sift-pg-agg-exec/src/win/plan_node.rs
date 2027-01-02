@@ -195,7 +195,7 @@ pub fn build_window_spec(
         let npart = part.len() as c_int;
         let nord = ord.len() as c_int;
         let nfuncs = funcs.len() as c_int;
-        c_try(|| sift_agg_window_alloc(ptr::from_mut(out_r).cast(), npart, nord, nfuncs))?;
+        c_try(|| sift_agg_window_alloc(PgRef::from_raw(ptr::from_mut(out_r).cast()), npart, nord, nfuncs))?;
         let p_slots = opt_slice_mut(out_r.part_slot, npart as usize);
         let p_colls = (!out_r.part_collid.is_null()).then(|| opt_slice_mut(out_r.part_collid, npart as usize));
         if !add_keys(inp, part, p_slots, &mut out_r.win.n_part, p_colls, ps, rg)? {

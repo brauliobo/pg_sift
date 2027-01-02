@@ -248,17 +248,18 @@ pub extern "C" fn sift_agg_derived_eval(dv: &mut CSiftAggDerived, bs: &CSiftBatc
             );
         } else if d.kind == SVD_NUM_EXPR {
             let (pv, pn) = if dv.prefix.is_null() {
-                (ptr::null(), 0)
+                (None, 0)
             } else {
-                ((&raw const (*dv.prefix).out.vec).cast(), (*(*dv.prefix).d).ncond)
+                (Some(&*(&raw const (*dv.prefix).out.vec).cast()), (*(*dv.prefix).d).ncond)
             };
+            let cond = dv.cond.map(|p| p.as_ref());
             crate::host::sift_vn_derive(
-                dv.d.cast(),
-                dv.cond.as_ptr().cast(),
+                &*dv.d.cast(),
+                &cond,
                 pv,
                 pn,
-                ptr::from_ref(bs).cast(),
-                (&raw mut dv.out).cast(),
+                &*ptr::from_ref(bs).cast(),
+                &mut *(&raw mut dv.out).cast(),
             );
         } else {
             crate::vexpr::expr_str::sift_vx_derive(dv.d, dv.src, dv.cond.as_ptr(), bs, &raw mut dv.out);
