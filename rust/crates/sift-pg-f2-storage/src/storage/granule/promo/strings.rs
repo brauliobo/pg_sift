@@ -32,23 +32,15 @@ pub(crate) unsafe fn sift_rs_chunk_put_promo(
             }
             let sb = col_str_bytes(cr, i);
             let tag = if cr.tag.is_null() { 0 } else { *cr.tag.add(i) };
-            let mut tv = 0i64;
-            let ok = if nn > 0 {
-                if prefixed {
-                    if let Some(v) = sift_prefix_typed(&*(&raw const px).cast(), sb, tag) {
-                        tv = v;
-                        true
-                    } else {
-                        false
-                    }
-                } else {
-                    false
-                }
+            let value = if nn <= 0 {
+                None
+            } else if prefixed {
+                sift_prefix_typed(&*(&raw const px).cast(), sb, tag)
             } else {
-                false
+                row_is_typed(pm, sb, tag)
             };
-            if ok {
-                typed.push(tv);
+            if let Some(v) = value {
+                typed.push(v);
             } else {
                 xrank.push(rank);
                 xoff.push(xbytes.len() as u32);
