@@ -78,8 +78,8 @@ unsafe fn journal_tagatt(owner: u32, heap: &HostRel, index: &HostRel) -> Result<
                     continue;
                 }
                 let mut ic_res: i64 = want1 as i64;
-                if host_result!(access::sift_cm_index_column(index.as_ptr().cast(), &mut ic_res)).is_ok() && ic_res != 0
-                {
+                host_result!(access::sift_cm_index_column(index.as_ptr().cast(), &mut ic_res))?;
+                if ic_res != 0 {
                     att = want1;
                     break;
                 }

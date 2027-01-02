@@ -47,5 +47,9 @@ pub unsafe extern "C" fn sift_col_emit_clustering_row(
     lc: *const SiftLeafClust,
     scored: bool,
 ) {
-    unsafe { sift_flip7_col_emit_cluster_row(&mut *rsi, &*index, c, &*def, units, scored.then(|| &*lc)) };
+    unsafe {
+        sift_pg_base::pg::frame::pg_result(index, || {
+            sift_flip7_col_emit_cluster_row(&mut *rsi, &*index, c, &*def, units, scored.then(|| &*lc))
+        });
+    }
 }

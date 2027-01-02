@@ -185,9 +185,8 @@ pub(super) unsafe fn stamp_key_of(idx: &sift_abi::HostRel, arg_ordinal: i64) -> 
         let mut ty = 0u32;
         if roid != 0 {
             let att = get_attnum(roid, sv.b.as_ptr());
-            if att != 0
-                && let Ok(rel) = guard(|| table_open(roid, ACCESS_SHARE_LOCK))
-            {
+            if att != 0 {
+                let rel = guard(|| table_open(roid, ACCESS_SHARE_LOCK))?;
                 ty = attribute_info(cm_rel_info(rel).desc, att).type_oid;
                 table_close(rel, ACCESS_SHARE_LOCK);
             }

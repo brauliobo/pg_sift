@@ -229,7 +229,7 @@ pub unsafe fn sift_flip7_col_emit_cluster_row(
     def: &SiftColDef,
     units: i64,
     score: Option<&SiftLeafClust>,
-) {
+) -> Result<(), SiftError> {
     let mut v = [0usize; 11];
     let mut nulls = [false, false, false, true, true, true, true, true, true, true, true];
     // SAFETY: `index` is open; caller guarantees `rsi`, `def.path`, and the score strings are valid.
@@ -240,8 +240,7 @@ pub unsafe fn sift_flip7_col_emit_cluster_row(
             attribute_info(cm_rel_info(index.as_ptr()).desc, def.attno).name
         };
         v[0] = col_idx as usize;
-        let Ok(nm_txt) = crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(nm)) else { return };
-        v[1] = nm_txt;
+        v[1] = crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(nm))?;
         v[2] = units as usize;
         if let Some(lc) = score {
             nulls[3] = false;
@@ -261,13 +260,10 @@ pub unsafe fn sift_flip7_col_emit_cluster_row(
                     v[8] = sift_cpg_f8_datum(lc.corr);
                 }
                 nulls[9] = false;
-                let Ok(v_txt) = crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(lc.verdict)) else {
-                    return;
-                };
-                v[9] = v_txt;
+                v[9] = crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(lc.verdict))?;
             }
         }
-        let _ = sift_cpg_srf_put(&*ptr::from_mut(rsi), &v, &nulls);
+        sift_cpg_srf_put(&*ptr::from_mut(rsi), &v, &nulls)
     }
 }
 

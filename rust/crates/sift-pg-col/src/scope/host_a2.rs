@@ -133,7 +133,7 @@ pub(super) unsafe fn find_recorded_btree(
             if !qk.found || qk.kind != b'i' {
                 continue;
             }
-            if ffi::sift_sc_index_heap(edge, true).ok() != Some(roid) {
+            if ffi::sift_sc_index_heap(edge, true)? != roid {
                 continue;
             }
             let index = OpenRel::<IndexRel>::open(edge, LockMode::ACCESS_SHARE)?;

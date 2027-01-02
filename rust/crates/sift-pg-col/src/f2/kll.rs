@@ -269,6 +269,14 @@ pub unsafe fn sift_f2_kll_merge_col(section: &[u8], col: u16, dst: &mut SiftKll)
         .flatten()
         .is_some_and(|found| unsafe { sift_kll_merge_wire(Some(dst), found.blob) })
 }
+pub fn kll_section_has_all_cols(section: &[u8], cols: &[u16]) -> Result<bool, SiftError> {
+    for &col in cols {
+        if sec_find(section, col, SIFT_KLL_WHOLE_PART)?.is_none() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
 pub unsafe fn sift_rs_f2_kll_merge_part(
     build: &mut CSiftF2KllBuild<'_>,
     rel: &HostRel,
@@ -282,7 +290,7 @@ pub unsafe fn sift_rs_f2_kll_merge_part(
         return Ok(false);
     };
     let cols = &build.cols.col[..build.sketches.len()];
-    if !cols.iter().all(|&col| matches!(sec_find(&section, col, SIFT_KLL_WHOLE_PART), Ok(Some(_)))) {
+    if !kll_section_has_all_cols(&section, cols)? {
         return Ok(false);
     }
     for (&col, sk) in cols.iter().zip(build.sketches.iter_mut()) {

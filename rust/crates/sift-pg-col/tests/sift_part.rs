@@ -104,3 +104,10 @@ fn pin_checks_directory_length_before_exposing_granules() {
     assert!(pin.exceptions().unwrap().is_empty());
     assert!(pin.range_zones().unwrap().is_empty());
 }
+
+#[test]
+fn kll_section_has_all_cols_propagates_corrupt_section_error() {
+    use sift_pg_col::f2::kll::kll_section_has_all_cols;
+    // Truncated / bogus bytes must return Err(CorruptData), not Ok(false).
+    assert!(kll_section_has_all_cols(b"not a valid kll section", &[0]).is_err());
+}
