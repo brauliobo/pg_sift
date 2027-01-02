@@ -261,7 +261,7 @@ crate::scope::store::pg::pg_safe_fns! {
         crate::pg_try_fn(ptr::null_mut(), || {
             crate::scope::store::cfg::maps::sift_rs_f2b_maps_from_p1(
                 &*core::ptr::from_mut(&mut *store).cast(),
-                core::ptr::from_ref(codecs).cast(),
+                Some(&*core::ptr::from_ref(codecs).cast()),
                 &mut *(&raw mut cfg).cast(),
                 &mut fs.maps,
                 &mut ok,

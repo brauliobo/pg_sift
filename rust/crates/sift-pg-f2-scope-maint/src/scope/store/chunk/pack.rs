@@ -489,15 +489,13 @@ crate::scope::store::pg::pg_safe_fns! {
                 crate::scope::store::pack_par_small::sift_rs_f2b_pack_small_run(
                     raw_obj,
                     out,
-                    &mut plan[c0..],
-                    (c1 - c0) as u16,
+                    &mut plan[c0..c1],
                     cold_end,
-                    spans.as_ptr(),
-                    spans.len() as u32,
+                    &spans,
                     level,
                     is_hot,
-                    old_ctree,
-                    &mut chunks[c0..],
+                    old_ctree.as_mut(),
+                    &mut chunks[c0..c1],
                 )?;
             }
             c0 = c1;

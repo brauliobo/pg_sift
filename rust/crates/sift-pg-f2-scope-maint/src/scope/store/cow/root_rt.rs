@@ -203,7 +203,7 @@ impl CScopeStorageFull {
                             ord,
                             &pk,
                             packed,
-                            old,
+                            old.as_ref(),
                             gen_id,
                             nk,
                             fl,

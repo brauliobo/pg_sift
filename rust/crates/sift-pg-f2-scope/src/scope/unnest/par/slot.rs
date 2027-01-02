@@ -167,10 +167,10 @@ impl fmt::Debug for UnParSlotFull {
         f.debug_struct("UnParSlotFull").finish_non_exhaustive()
     }
 }
-pub(super) unsafe fn fill_slot_elem_vec(
+pub(super) fn fill_slot_elem_vec(
     sl: &mut UnParSlotFull,
     c: usize,
-    src: *const u8,
+    src: &[u8],
     first: usize,
     nelems: usize,
     width: usize,
@@ -178,11 +178,10 @@ pub(super) unsafe fn fill_slot_elem_vec(
     dict_ptr: *const c_void,
 ) -> Result<(), SiftError> {
     let (vtype, w) = if !dict_ptr.is_null() { (SVEC_DICT32, size_of::<u32>()) } else { (type_id, width) };
-    // SAFETY: next_chunk caps nelems at SIFT_UN_CHUNK_ELEMS. The slot owns the copied data,
-    // initialized validity bitmap and dictionary snapshot until the worker finishes.
     unsafe {
         if nelems > 0 {
-            sift_pg_base::guard::copy_opt(src.cast::<u8>().add(first * w), sl.base.edata[c].cast::<u8>(), nelems * w);
+            let slice = &src[first * w..first * w + nelems * w];
+            sift_pg_base::guard::copy_opt(slice.as_ptr(), sl.base.edata[c].cast::<u8>(), slice.len());
         }
         sl.base.elem[c] = CSiftVec::from_parts(CSiftVecParts {
             data: sl.base.edata[c].cast(),
@@ -219,30 +218,35 @@ pub(super) fn string_bytes(v: &CSiftVec, row: u32) -> usize {
     if len > SLOT_INLINE_BYTES { len } else { 0 }
 }
 }
-pub(super) unsafe fn own_strings(
-    cx: *mut sift_abi::HostMemCtx,
+pub(super) fn own_strings(
+    cx: &sift_abi::HostMemCtx,
     at: &mut *mut u8,
     left: &mut usize,
     v: &mut CSiftVec,
     n: usize,
-    mask: *const u64,
+    mask: Option<&[u64]>,
 ) -> Result<(), SiftError> {
     unsafe {
         if v.ty() != SVEC_STRVIEW {
             return Ok(());
         }
-        for i in 0..n {
-            if !bit_ptr(mask, i as u32) || (!v.all_valid && !bit_ptr(v.valid_mut_ptr(), i as u32)) {
-                continue;
-            }
-            let sv = &mut *v.data_mut_ptr().cast::<CSiftStrView>().add(i);
-            if (sv.len as usize) <= SLOT_INLINE_BYTES {
+        let svs = crate::guard::opt_slice_mut(v.data_mut_ptr().cast::<CSiftStrView>(), n);
+        let valid = if v.all_valid || v.valid_mut_ptr().is_null() {
+            None
+        } else {
+            Some(crate::guard::opt_slice(v.valid_mut_ptr(), n.div_ceil(64)))
+        };
+        for (i, sv) in svs.iter_mut().enumerate() {
+            if mask.is_some_and(|m| ((m[i >> 6] >> (i & 63)) & 1) == 0)
+                || valid.is_some_and(|m| ((m[i >> 6] >> (i & 63)) & 1) == 0)
+                || (sv.len as usize) <= SLOT_INLINE_BYTES
+            {
                 continue;
             }
             let len = sv.len as usize;
             if len > *left {
                 let alloc_sz = len.max(STRING_BLOCK);
-                let p = pg_alloc_rs(cx, ptr::null_mut(), 0, alloc_sz, 0, false)?;
+                let p = pg_alloc_rs(cx.as_ptr(), ptr::null_mut(), 0, alloc_sz, 0, false)?;
                 *at = p.cast();
                 *left = alloc_sz;
             }
@@ -257,22 +261,24 @@ pub(super) unsafe fn own_strings(
 }
 crate::scope::leaf::pg_safe_fns! {
 pub(super) fn slot_materialize_dict(sl: &mut UnParSlotFull) {
-            for c in 0..(sl.base.nel as usize) {
+        let ne = sl.base.nelems as usize;
+        for c in 0..(sl.base.nel as usize) {
             let v = &mut sl.base.elem[c];
             if v.ty() != SVEC_DICT32 || v.dict_ptr().is_null() {
                 continue;
             }
             let d = &*v.dict_ptr().cast::<CSiftGranuleDict>();
-            let codes = v.data_mut_ptr().cast::<u32>();
-            let out = sl.base.edata[c].cast::<CSiftStrView>();
-            for i in (0..(sl.base.nelems as usize)).rev() {
-                let ok = v.valid_mut_ptr().is_null() || ((*v.valid_mut_ptr().add(i >> 6) >> (i & 63)) & 1) != 0;
-                *out.add(i) = if !ok {
+            let codes = crate::guard::opt_slice(v.data_mut_ptr().cast::<u32>(), ne);
+            let valid = if v.valid_mut_ptr().is_null() { None } else { Some(crate::guard::opt_slice(v.valid_mut_ptr(), ne.div_ceil(64))) };
+            let offs = crate::guard::opt_slice(d.off, d.n as usize + 1);
+            let out = crate::guard::opt_slice_mut(sl.base.edata[c].cast::<CSiftStrView>(), ne);
+            for i in (0..ne).rev() {
+                let ok = valid.is_none_or(|m| ((m[i >> 6] >> (i & 63)) & 1) != 0);
+                out[i] = if !ok {
                     CSiftStrView::empty()
                 } else {
-                    let code = *codes.add(i) as usize;
-                    let o0 = *d.off.add(code) as usize;
-                    let o1 = *d.off.add(code + 1) as usize;
+                    let code = codes[i] as usize;
+                    let (o0, o1) = (offs[code] as usize, offs[code + 1] as usize);
                     make_str_view(d.bytes.cast::<u8>().add(o0), (o1 - o0) as u32)
                 };
             }
@@ -282,16 +288,16 @@ pub(super) fn slot_materialize_dict(sl: &mut UnParSlotFull) {
                 ..v.parts()
             }));
         }
-
 }
 }
-pub(super) unsafe fn alloc_slot(
-    cx: *mut sift_abi::HostMemCtx,
+pub(super) fn alloc_slot(
+    cx: &sift_abi::HostMemCtx,
     ncols: usize,
     nel: usize,
     eused: u32,
     types: &[u32; MAX_UNNEST_COLUMNS + MAX_UNNEST_ELEMENTS],
 ) -> Result<Box<UnParSlotFull>, SiftError> {
+    let cx = cx.as_ptr();
     unsafe {
         let mut sl: Box<UnParSlotFull> = Box::new(UnParSlotFull::default());
         sl.base.ncols = ncols as c_int;

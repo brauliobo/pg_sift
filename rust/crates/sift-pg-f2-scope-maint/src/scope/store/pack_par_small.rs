@@ -61,29 +61,20 @@ crate::scope::store::pg::pg_safe_fns! {
         jb.planes = transposed;
     };
 }
-pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
+pub(crate) fn sift_rs_f2b_pack_small_run(
     raw_obj: Section<'_>,
     out: &mut dyn ScopeOut,
-    plan_ptr: &mut [CScopeStreamChunkPlan],
-    nplan: u16,
+    plan: &mut [CScopeStreamChunkPlan],
     cold_end: u64,
-    spans_ptr: *const ScopePlaneSpan,
-    nspans: u32,
+    spans: &[ScopePlaneSpan],
     level: i32,
     is_hot: bool,
-    old_ctree: *mut CScopeChunkReader,
-    chunks_ptr: &mut [CScopeKeyRangeChunk],
+    old_ctree: Option<&mut CScopeChunkReader>,
+    chunks: &mut [CScopeKeyRangeChunk],
 ) -> Result<(), sift_host::SiftError> {
+    let old_ctree: *mut CScopeChunkReader = old_ctree.map_or(ptr::null_mut(), ptr::from_mut);
+    let (nplan, spans_ptr, nspans) = (plan.len() as u16, spans.as_ptr(), spans.len() as u32);
     unsafe {
-        let (plan, chunks) = (
-            sift_pg_base::guard::opt_slice_mut(plan_ptr.as_mut_ptr(), usize::from(nplan)),
-            sift_pg_base::guard::opt_slice_mut(chunks_ptr.as_mut_ptr(), usize::from(nplan)),
-        );
-        let spans = if nspans == 0 || spans_ptr.is_null() {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(spans_ptr, nspans as usize)
-        };
         let l1 = spans
             .iter()
             .find(|s| s.width == L1_NODE_SIZE && u64::from(s.off) < cold_end)

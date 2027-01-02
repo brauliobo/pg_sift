@@ -19,7 +19,6 @@ use sift_abi::agg::{
 use sift_pg_base::abi::consts_shared::{SSC_F64, SSC_STR};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
 use sift_planner::unnest_exec::CSiftUnnestCursor;
@@ -472,36 +471,28 @@ fn build_probe_vec(
 
 }
 }
-unsafe fn star_probe_check_multi(
-    dim_p: *const CSiftStarDim,
-    n: u16,
-    active: *const u64,
+fn star_probe_check_multi(
+    dim: &CSiftStarDim,
+    active: &[u64],
     keys: &[*const CSiftVec; SIFT_STAR_MAX_KEYS],
     nkeys: usize,
-    out_match: *mut u32,
+    out_match: &mut [u32],
 ) -> bool {
-    unsafe {
-        let mut pr: crate::shared::CSiftStarProbe = FromZeros::new_zeroed();
-        pr.n = n;
-        pr.active = active;
-        for k in 0..nkeys {
-            pr.key[k] = keys[k];
-        }
-        sift_rs_star_probe(&*dim_p, &pr, opt_slice_mut(out_match.cast(), usize::from(pr.n)));
-        let dim = &*dim_p;
-        if !dim.unique_keys {
-            let nu = n as usize;
-            let active_s = opt_slice(active, nu.div_ceil(64));
-            let match_s = opt_slice(out_match, nu);
-            let next_s = opt_slice(dim.next, dim.nrows as usize);
-            for (i, &m) in match_s.iter().enumerate() {
-                if ((active_s[i >> 6] >> (i & 63)) & 1) != 0 && m != 0 && next_s[(m - 1) as usize] != 0 {
-                    return true;
-                }
+    let mut pr: crate::shared::CSiftStarProbe = FromZeros::new_zeroed();
+    pr.n = out_match.len() as u16;
+    pr.active = active.as_ptr();
+    pr.key[..nkeys].copy_from_slice(&keys[..nkeys]);
+    let out_uninit = unsafe { &mut *(ptr::from_mut(out_match) as *mut [core::mem::MaybeUninit<u32>]) };
+    sift_rs_star_probe(dim, &pr, out_uninit);
+    if !dim.unique_keys {
+        let next_s = unsafe { opt_slice(dim.next, dim.nrows as usize) };
+        for (i, &m) in out_match.iter().enumerate() {
+            if ((active[i >> 6] >> (i & 63)) & 1) != 0 && m != 0 && next_s[(m - 1) as usize] != 0 {
+                return true;
             }
         }
-        false
     }
+    false
 }
 crate::scope::leaf::pg_safe_fns! {
 #[inline]
@@ -531,12 +522,11 @@ pub(super) fn par_gen_fill(
                 *slot = &sl.base.col[plan.dkey[d][k].slot as usize];
             }
             if star_probe_check_multi(
-                plan.dim[d],
-                sl.base.n as u16,
-                pmask.as_ptr(),
+                &*plan.dim[d],
+                &pmask,
                 &kptrs,
                 plan.dnkeys[d],
-                w.pmatch[d].as_mut_ptr(),
+                &mut w.pmatch[d][..sl.base.n as usize],
             ) {
                 set_worker_err(err.as_mut(), SIFT_ERR_SERIAL, c"multi-match dimension key");
                 return false;
@@ -617,12 +607,11 @@ pub(super) fn par_gen_fill(
                         *kptr = ptr::addr_of!(w.dkey_v[k]);
                     }
                     if star_probe_check_multi(
-                        plan.dim[d],
-                        m as u16,
-                        w.active.as_ptr(),
+                        &*plan.dim[d],
+                        &w.active,
                         &kptrs,
                         plan.dnkeys[d],
-                        w.match_buf[d].as_mut_ptr(),
+                        &mut w.match_buf[d][..m],
                     ) {
                         set_worker_err(err.as_mut(), SIFT_ERR_SERIAL, c"multi-match dimension key");
                         return false;

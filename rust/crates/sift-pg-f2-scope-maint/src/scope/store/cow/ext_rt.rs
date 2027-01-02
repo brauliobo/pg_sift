@@ -139,18 +139,17 @@ crate::scope::store::pg::pg_safe_fns! {
         )
     };
 }
-pub(crate) unsafe fn sift_f2b_hook_cow_write_root_hdr_run(
+pub(crate) fn sift_f2b_hook_cow_write_root_hdr_run(
     rel: &HostRel,
     ord: i32,
-    old_ptr: &mut CScopeChunkReader,
-    tr: *const CScopeChunkTreeHdr,
-    hot: *const u8,
+    old: &mut CScopeChunkReader,
+    tr_r: &CScopeChunkTreeHdr,
+    hot: &[u8],
     gen_id: u64,
     nk: u32,
     out: &mut CSiftManifestScopeRef,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (old, tr_r) = (old_ptr, &*tr);
         let pfx_len = (old.root_prefix as usize) + (old.hdr.hot_hdr_off as usize);
         let mut im = vec![0u8; pfx_len + (tr_r.hot_hdr_len as usize)];
         sift_pg_part_read_sec_bytes(Some(rel), old.part, old.sec.cast(), 0, pfx_len as u64, im.as_mut_ptr().cast())?;
@@ -158,18 +157,15 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_root_hdr_run(
         sift_pg_base::guard::copy_opt(im.as_ptr(), (&raw mut h).cast::<u8>(), size_of::<RootHdr>());
         h.crc = root_crc(h.owner_gen, h.first_gen, opt_slice(old.extents, h.nextents as usize));
         sift_pg_base::guard::copy_opt((&raw const h).cast::<u8>(), im.as_mut_ptr(), size_of::<RootHdr>());
+        let ext_len = (h.nextents as usize) * size_of::<CScopeChunkExtent>();
+        sift_pg_base::guard::copy_opt(old.extents.cast::<u8>(), im[size_of::<RootHdr>()..].as_mut_ptr(), ext_len);
         sift_pg_base::guard::copy_opt(
-            old.extents.cast::<u8>(),
-            im.as_mut_ptr().add(size_of::<RootHdr>()),
-            (h.nextents as usize) * size_of::<CScopeChunkExtent>(),
-        );
-        sift_pg_base::guard::copy_opt(
-            tr.cast::<u8>(),
-            im.as_mut_ptr().add(old.root_prefix as usize),
+            ptr::from_ref(tr_r).cast::<u8>(),
+            im[old.root_prefix as usize..].as_mut_ptr(),
             size_of::<CScopeChunkTreeHdr>(),
         );
-        if tr_r.hot_hdr_len > 0 {
-            sift_pg_base::guard::copy_opt(hot, im.as_mut_ptr().add(pfx_len), tr_r.hot_hdr_len as usize);
+        if !hot.is_empty() {
+            im[pfx_len..pfx_len + hot.len()].copy_from_slice(hot);
         }
         let sec = CSecInput {
             tag: SEC_SCOPE_ROOT,
@@ -200,12 +196,13 @@ unsafe extern "C" fn rhw_cb(a: *mut c_void) {
     unsafe {
         let w = &mut *a.cast::<RhwArg>();
         crate::pg_try_fn(w.rel, || {
+            let tr = &*w.hdr.cast::<CScopeChunkTreeHdr>();
             sift_rs_f2b_write_root_header(
                 &*w.rel,
                 w.ord,
                 &mut *w.r.cast(),
-                w.hdr.cast(),
-                w.hot,
+                tr,
+                opt_slice(w.hot, tr.hot_hdr_len as usize),
                 w.gen_id,
                 w.nr,
                 &mut w.upd,

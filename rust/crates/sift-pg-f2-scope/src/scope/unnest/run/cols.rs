@@ -108,7 +108,7 @@ pub(crate) fn col_index(u: &mut CUnRun, r: &CUnLeaves, c: &CSiftAggCol, month: b
             return member_col(u, r, c);
         }
         if vatt_is_member(c.attno) {
-            let m = sift_agg_member_col(u.spec, c.attno);
+            let m = sift_agg_member_col(&*u.spec, c.attno);
             return member_col(u, r, &m);
         }
         let leaf = leaf_of(r, c);

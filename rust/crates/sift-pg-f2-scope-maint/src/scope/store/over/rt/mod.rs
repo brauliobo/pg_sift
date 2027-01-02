@@ -308,7 +308,7 @@ crate::scope::store::pg::pg_safe_fns! {
                 }
                 if m >= bm {
                     if sc.list_slot_mask.test(m as u32) {
-                        sift_f2s_list_slab(p_ptr, rb, r as i32, m as i32, a.meas[m].add(k), a.meas_null[m].add(k));
+                        sift_f2s_list_slab(p_ptr, &*rb, r as i32, m as i32, &mut *a.meas[m].add(k), &mut *a.meas_null[m].add(k));
                     } else {
                         let value = sift_f2b_hook_map_slab_eval(p_ptr, rb, r as i32, m as i32);
                         *a.meas[m].add(k) = value.unwrap_or_default();

@@ -83,7 +83,7 @@ pub(crate) fn parse_quals_ctx(
             Some(u) => (u_pg_where_estate(u).as_ref(), (*u.spec).vqual, (*u.spec).vqual_prune_n),
             None => (None, ptr::null_mut(), 0),
         };
-        let (_store_io, td, _hdrless, natts_raw) = pg_rel_meta_query(host.as_ptr().cast(), ptr::null(), false)?;
+        let (_store_io, td, _hdrless, natts_raw) = pg_rel_meta_query(host, None, false)?;
         let natts = natts_raw.max(1) as usize;
         let wlen = if where_list.is_null() {
             0
@@ -422,7 +422,7 @@ unsafe fn agg_or_zone_test_impl(
             return Ok(None);
         }
         let preds = pg_alloc_slice::<SiftColPred>(ptr::null_mut(), n, false)?;
-        let (_store_io, td, hdrless, _natts) = pg_rel_meta_query(host, store, false)?;
+        let (_store_io, td, hdrless, _natts) = pg_rel_meta_query(&*host.cast(), store.as_ref(), false)?;
         let mut ck = make_col_keys(sch, first, td, !store.is_null(), !store.is_null() && hdrless);
         let mut kp_ok = false;
         sift_pg_base::guard::call_host(|err| {

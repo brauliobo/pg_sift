@@ -78,8 +78,8 @@ pub unsafe fn sift_agg_budget_release(b: *mut c_void, kind: c_int, bytes: u64) {
     }
 }
 #[inline]
-pub unsafe fn sift_agg_member_col(spec: *const CSiftAggSpec, attno: c_int) -> CSiftAggCol {
-    u_pg_spec_vatt_col(unsafe { &*spec }, attno, 0, 0)
+pub fn sift_agg_member_col(spec: &CSiftAggSpec, attno: c_int) -> CSiftAggCol {
+    u_pg_spec_vatt_col(spec, attno, 0, 0)
 }
 #[inline]
 pub unsafe fn sift_agg_spec_vatt_col(spec: *const CSiftAggSpec, attno: c_int, typid: u32, scale: c_int) -> CSiftAggCol {

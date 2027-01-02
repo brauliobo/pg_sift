@@ -191,20 +191,20 @@ crate::scope::store::pg::pg_safe_fns! {
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2s_plan_dict_find(plan: &CScopeDimPlan, bytes: &[u8]) -> i64 => { if !plan.lookup.is_null() { return crate::host::sift_cdict_find(plan.lookup, bytes.as_ptr().cast(), bytes.len() as u32); } let n = plan.ndict as usize; let strs = opt_slice(plan.dict_str, n); let lens = opt_slice(plan.dict_len, n); if strs.is_empty() || lens.is_empty() { return -1; } sift_f2_scope_store::slot_dims::plan_dict_binary_search( n, |i| opt_slice(strs[i].cast(), lens[i] as usize), bytes, ) .map_or(-1, |i| i as i64) };
 }
-unsafe fn dim_col_meta_one(
+fn dim_col_meta_one(
     store: &CF2Store,
     cfg: &CScopeCfgFull,
-    stats: *const CScopeLeafStats,
+    stats: Option<&[CScopeLeafStats]>,
     leaf: i32,
 ) -> DimColMetaFfi {
+    let idx = leaf as usize;
     unsafe {
-        let cols = (*store.schema).cols;
-        let d_ptr = cols.add(leaf as usize);
-        let d = &*d_ptr;
-        let parent_kind = if d.parent >= 0 { (*cols.add(d.parent as usize)).kind } else { 0 };
+        let cols = opt_slice((*store.schema).cols, store.ncols.max(0) as usize);
+        let d = &cols[idx];
+        let parent_kind = if d.parent >= 0 { cols[d.parent as usize].kind } else { 0 };
         let has_path = !d.path.is_null() && *d.path != 0;
-        let is_jkey = !store.spec.key_leaf.is_null() && *store.spec.key_leaf.add(leaf as usize);
-        let st = if !stats.is_null() { Some(&*stats.add(leaf as usize)) } else { None };
+        let is_jkey = !store.spec.key_leaf.is_null() && opt_slice(store.spec.key_leaf, cols.len())[idx];
+        let st = stats.and_then(|s| s.get(idx));
         DimColMetaFfi {
             parent: i32::from(d.parent),
             flags: u32::from(d.flags),
@@ -215,12 +215,12 @@ unsafe fn dim_col_meta_one(
             store: d.store,
             col_type: d.r#type,
             is_present: (*ptr::from_ref(d).cast::<SiftColDef>()).is_present(),
-            is_map_key: sift_pg_def_map_key(d_ptr),
+            is_map_key: sift_pg_def_map_key(ptr::from_ref(d)),
             has_path,
             is_jkey,
             is_key_order: sift_f2s_key_order_leaf(store, leaf),
             kept: kept(store, cfg.spec.cast::<crate::scope::store::cfg::structs::CScopeKeyDecl>().as_ref(), leaf),
-            plain_leaf: sift_f2s_plain_leaf(&*d_ptr),
+            plain_leaf: sift_f2s_plain_leaf(d),
             inexact: st.is_some_and(|x| x.inexact),
             present: st.is_some_and(|x| x.present),
             absent: st.is_some_and(|x| x.absent),
@@ -229,7 +229,7 @@ unsafe fn dim_col_meta_one(
     }
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) sift_f2s_dim_zones(store: &CF2Store, cfg: &CScopeCfgFull, leaf: i32) -> bool => { let c = cfg; let m = dim_col_meta_one(store, c, ptr::null(), leaf); let in_exp = c.explicit_dims && sift_pg_list_has_int(c.dims.cast(), leaf); sift_rs_f2b_dim_zones(&m, leaf, c.member_leaf, c.time_leaf, c.explicit_dims, in_exp) };
+    pub(crate) sift_f2s_dim_zones(store: &CF2Store, cfg: &CScopeCfgFull, leaf: i32) -> bool => { let c = cfg; let m = dim_col_meta_one(store, c, None, leaf); let in_exp = c.explicit_dims && sift_pg_list_has_int(c.dims.cast(), leaf); sift_rs_f2b_dim_zones(&m, leaf, c.member_leaf, c.time_leaf, c.explicit_dims, in_exp) };
 }
 pub(crate) fn reset_dims(cfg: &mut CScopeCfgFull, spec: &mut CScopeBuildSpec, plan: &mut CScopeDimPlan) {
     *plan = CScopeDimPlan::default();
@@ -249,8 +249,8 @@ crate::scope::store::pg::pg_safe_fns! {
         let store = &*scan.store.cast::<CF2Store>();
         reset_dims(cfg, spec, plan);
         let ncols = store.ncols.max(0) as usize;
-        let cols: Vec<DimColMetaFfi> =
-            (0..ncols).map(|c| dim_col_meta_one(store, cfg, scan.stats.cast(), c as i32)).collect();
+        let stats = (!scan.stats.is_null()).then(|| opt_slice(scan.stats.cast::<CScopeLeafStats>(), ncols));
+        let cols: Vec<DimColMetaFfi> = (0..ncols).map(|c| dim_col_meta_one(store, cfg, stats, c as i32)).collect();
         let el: Vec<i32> = sift_pg_base::pg::ast::list_iter_int(cfg.dims.cast()).collect();
         let nexp = el.len();
         if nexp > 0 && !sift_rs_f2b_dims_validate_explicit(&cols[..ncols], &el) {
@@ -316,5 +316,5 @@ pub extern "C" fn sift_f2s_dims_of(cfg: &mut CScopeCfgFull, store: &CF2Store, me
         CSiftMeasMask { w: cfg.shape.bin_meas.w }.any() && (cfg.shape.ndims > 0 || cfg.shape.nrollups > 0);
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) sift_f2s_dim_reads(store_ptr: &CF2Store, cfg_ptr: &CScopeCfgFull, leaf: i32) -> bool => { let store = store_ptr; let m = dim_col_meta_one(store, cfg_ptr, ptr::null(), leaf); sift_rs_f2b_dim_reads(&m, !store.spec.key_leaf.is_null()) };
+    pub(crate) sift_f2s_dim_reads(store_ptr: &CF2Store, cfg_ptr: &CScopeCfgFull, leaf: i32) -> bool => { let store = store_ptr; let m = dim_col_meta_one(store, cfg_ptr, None, leaf); sift_rs_f2b_dim_reads(&m, !store.spec.key_leaf.is_null()) };
 }

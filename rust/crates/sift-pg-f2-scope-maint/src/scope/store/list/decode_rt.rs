@@ -303,14 +303,7 @@ crate::scope::store::pg::pg_safe_fns! {
         exact
     };
 }
-pub(crate) unsafe fn sift_f2s_list_slab(
-    p: &CScopeParts,
-    rb_ptr: *const CRowBuf,
-    row: i32,
-    m: i32,
-    value: *mut i64,
-    isnull: *mut u8,
-) {
+pub(crate) fn sift_f2s_list_slab(p: &CScopeParts, rb: &CRowBuf, row: i32, m: i32, value: &mut i64, isnull: &mut u8) {
     unsafe {
         *value = 0;
         *isnull = 1;
@@ -324,12 +317,12 @@ pub(crate) unsafe fn sift_f2s_list_slab(
         };
         let lm = &lists.entry[ei];
         let (pl, vl) = (usize::from(lm.parent_leaf), usize::from(lm.val_leaf));
-        let (rb, r) = (&*rb_ptr, row as usize);
+        let r = row as usize;
         let ptag_nz = !rb.tag.is_null() && {
             let tp = *rb.tag.add(pl);
             !tp.is_null() && *tp.add(r) != 0
         };
-        if !sift_pg_rowbuf_is_group(rb_ptr.cast(), pl as i32) || ptag_nz {
+        if !sift_pg_rowbuf_is_group(ptr::from_ref(rb).cast(), pl as i32) || ptag_nz {
             *isnull = SIFT_MEAS_ASIDE;
             return;
         }
@@ -365,8 +358,8 @@ pub(crate) unsafe fn sift_f2s_list_slab(
             eslen,
             opt_slice(eval, evlen as usize),
             evlen,
-            &mut *value,
-            &mut *isnull,
+            value,
+            isnull,
         );
     }
 }

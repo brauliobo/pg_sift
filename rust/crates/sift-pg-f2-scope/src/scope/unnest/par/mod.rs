@@ -252,10 +252,12 @@ impl UnParState {
                     Some(crate::guard::opt_slice(es.child_valid[c], total))
                 };
                 copy_valid_bits(dst_sl, src_sl, false, first as usize, nelems as usize);
+                let w = if !dict_ptr.is_null() { size_of::<u32>() } else { self.widths[self.ncols + c] };
+                let src = crate::guard::opt_slice(es.child_data[c].cast::<u8>(), (first as usize + nelems as usize) * w);
                 if let Err(e) = fill_slot_elem_vec(
                     sl,
                     c,
-                    es.child_data[c].cast(),
+                    src,
                     first as usize,
                     nelems as usize,
                     self.widths[self.ncols + c],
@@ -270,12 +272,12 @@ impl UnParState {
             let mut left = 0usize;
             for i in 0..self.ncols {
                 if let Err(e) = own_strings(
-                    sl.base.strings.cast(),
+                    &*sl.base.strings.cast(),
                     &mut at,
                     &mut left,
                     &mut sl.base.col[i],
                     n as usize,
-                    sl.base.mask.as_ptr(),
+                    Some(&sl.base.mask),
                 ) {
                     self.cb_err = Some(e);
                     return;
@@ -284,12 +286,12 @@ impl UnParState {
             for c in 0..self.nel {
                 if ((self.eused >> c) & 1) != 0 {
                     if let Err(e) = own_strings(
-                        sl.base.strings.cast(),
+                        &*sl.base.strings.cast(),
                         &mut at,
                         &mut left,
                         &mut sl.base.elem[c],
                         nelems as usize,
-                        ptr::null(),
+                        None,
                     ) {
                         self.cb_err = Some(e);
                         return;
@@ -551,7 +553,7 @@ pub(crate) fn agg_unnest_par_inner(
         let res = (|| -> Result<bool, SiftError> {
             let mut slots = Vec::with_capacity(nslots);
             for _ in 0..nslots {
-                slots.push(alloc_slot(pg_cx, ncols, nel, eused, &types)?);
+                slots.push(alloc_slot(&*pg_cx, ncols, nel, eused, &types)?);
             }
             let left = x.elem.left;
             let plan_active = plan.is_some();

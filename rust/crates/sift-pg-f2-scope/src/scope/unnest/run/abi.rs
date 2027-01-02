@@ -536,13 +536,13 @@ pub unsafe fn pg_alloc_slice<T>(cx: *mut sift_abi::HostMemCtx, count: usize, zer
     unsafe { pg_alloc_rs(cx, core::ptr::null_mut(), 0, bytes, 0, zero) }.map(|p| p.cast())
 }
 #[inline]
-pub unsafe fn pg_rel_meta_query(
-    host: *mut c_void,
-    store: *const sift_pg_table::types::CSiftF2Store,
+pub fn pg_rel_meta_query(
+    host: &sift_abi::HostRel,
+    store: Option<&sift_pg_table::types::CSiftF2Store>,
     open_store: bool,
 ) -> Result<(*const sift_pg_table::types::CSiftF2Store, *mut sift_pg_table::types::CSiftF2Store, bool, c_int), SiftError>
 {
-    unsafe { u_pg_rel_meta(&*host.cast(), store.as_ref(), open_store) }
+    u_pg_rel_meta(host, store, open_store)
 }
 #[inline]
 pub fn opt_ptr<T>(s: &[T]) -> *const T {

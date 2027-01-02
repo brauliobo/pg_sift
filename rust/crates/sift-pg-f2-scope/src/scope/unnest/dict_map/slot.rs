@@ -186,26 +186,41 @@ pub fn dict_fill_slot_inner(
             resolve_todo_all(u, dm, ntodo as u32)?;
         }
         let words = cap.div_ceil(64) + 1;
+        let copy_valid_cells = |vtype: u32,
+                                typlen: i16,
+                                typbyval: bool,
+                                width: usize,
+                                valid: *const u64,
+                                dst: *mut u8,
+                                src: *const u8,
+                                strings: &sift_abi::HostMemCtx|
+         -> Result<(), SiftError> {
+            let vbits = crate::guard::opt_slice(valid, words);
+            let dst_b = crate::guard::opt_slice_mut(dst, cap * width);
+            let src_b = crate::guard::opt_slice(src, cap * width);
+            for c in 0..cap {
+                if ((vbits[c >> 6] >> (c & 63)) & 1) != 0 {
+                    copy_cell(strings, vtype, typlen, typbyval, dst_b, c, src_b, c)?;
+                }
+            }
+            Ok(())
+        };
         for k in 0..nderive {
             if dm.drv[k].active {
                 let dr = dm.drv[k];
                 sl.drv_width[k] = dr.width;
                 sl.drv_type[k] = dr.vtype;
                 sift_pg_base::guard::copy_opt(dr.valid, sl.drv_valid[k], words);
-                for c in 0..cap {
-                    if ((crate::guard::opt_slice(dr.valid, words)[c >> 6] >> (c & 63)) & 1) != 0 {
-                        copy_cell(
-                            sl.base.strings.cast(),
-                            dr.vtype,
-                            dr.typlen,
-                            dr.typbyval,
-                            (sl.drv_data[k]).cast(),
-                            c,
-                            dr.data.cast(),
-                            c,
-                        )?;
-                    }
-                }
+                copy_valid_cells(
+                    dr.vtype,
+                    dr.typlen,
+                    dr.typbyval,
+                    dr.width,
+                    dr.valid,
+                    sl.drv_data[k].cast(),
+                    dr.data.cast(),
+                    &*sl.base.strings.cast(),
+                )?;
             }
         }
         let mut m = dm.dim_mask;
@@ -221,20 +236,16 @@ pub fn dict_fill_slot_inner(
                 sl.kexpr[d].typlen = dd.dim_ktyplen;
                 sl.kexpr[d].typbyval = dd.dim_ktypbyval;
                 sift_pg_base::guard::copy_opt(dd.kexpr_valid, sl.kexpr[d].valid, words);
-                for c in 0..cap {
-                    if ((crate::guard::opt_slice(dd.kexpr_valid, words)[c >> 6] >> (c & 63)) & 1) != 0 {
-                        copy_cell(
-                            sl.base.strings.cast(),
-                            dd.dim_ktype,
-                            dd.dim_ktyplen,
-                            dd.dim_ktypbyval,
-                            (sl.kexpr[d].data).cast(),
-                            c,
-                            dd.kexpr_data.cast(),
-                            c,
-                        )?;
-                    }
-                }
+                copy_valid_cells(
+                    dd.dim_ktype,
+                    dd.dim_ktyplen,
+                    dd.dim_ktypbyval,
+                    dd.dim_kwidth,
+                    dd.kexpr_valid,
+                    sl.kexpr[d].data.cast(),
+                    dd.kexpr_data.cast(),
+                    &*sl.base.strings.cast(),
+                )?;
             }
             if dd.dim_1key {
                 sl.dict_dim_mask |= 1u32 << d;

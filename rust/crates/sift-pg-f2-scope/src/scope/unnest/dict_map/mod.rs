@@ -122,34 +122,36 @@ pub struct UnDictMapState {
 pub(crate) fn dict_cache_valid(dict: Option<&CSiftGranuleDict>, cached_gen: u64) -> bool {
     cached_gen != 0 && dict.is_some_and(|d| d.gcx_gen == cached_gen)
 }
-pub(super) unsafe fn copy_cell(
-    cx: *mut sift_abi::HostMemCtx,
+pub(super) fn copy_cell(
+    cx: &sift_abi::HostMemCtx,
     t: u32,
     typlen: i16,
     typbyval: bool,
-    da: *mut CSiftStrView,
+    da: &mut [u8],
     di: usize,
-    sa: *const CSiftStrView,
+    sa: &[u8],
     si: usize,
 ) -> Result<(), SiftError> {
     unsafe {
         if t == SVEC_STRVIEW {
-            let mut sv = *sa.add(si);
+            let w = size_of::<CSiftStrView>();
+            let mut sv = sa[si * w..].as_ptr().cast::<CSiftStrView>().read_unaligned();
             if sv.len > 12 {
-                let buf = pg_alloc_rs(cx, ptr::null_mut(), 0, sv.len as usize, 0, false)?;
+                let buf = pg_alloc_rs(cx.as_ptr(), ptr::null_mut(), 0, sv.len as usize, 0, false)?;
                 let src_bytes = sv.as_bytes();
                 sift_pg_base::guard::write_slice(buf.cast::<u8>(), src_bytes.as_ref());
                 sv = make_str_view(buf.cast::<u8>(), sv.len);
             }
-            *da.add(di) = sv;
+            da[di * w..].as_mut_ptr().cast::<CSiftStrView>().write_unaligned(sv);
         } else if t == SVEC_DATUM && !typbyval {
-            let src_d = sa.cast::<usize>().add(si).read_unaligned();
+            let w = size_of::<usize>();
+            let src_d = usize::from_ne_bytes(sa[si * w..(si + 1) * w].try_into().unwrap_or([0; size_of::<usize>()]));
             let mut dst_d = 0usize;
-            u_pg_datum_copy(cx.as_ref(), src_d, false, typlen, &mut dst_d)?;
-            da.cast::<usize>().add(di).write_unaligned(dst_d);
+            u_pg_datum_copy(Some(cx), src_d, false, typlen, &mut dst_d)?;
+            da[di * w..(di + 1) * w].copy_from_slice(&dst_d.to_ne_bytes());
         } else {
             let w = sift_gather_width(t);
-            sift_pg_base::guard::copy_opt(sa.cast::<u8>().add(si * w), da.cast::<u8>().add(di * w), w);
+            da[di * w..(di + 1) * w].copy_from_slice(&sa[si * w..(si + 1) * w]);
         }
         Ok(())
     }
@@ -516,24 +518,21 @@ pub(crate) fn use_dict_inner(
 pub struct CSiftVxOutHdr {
     vec: CSiftVec,
 }
-pub(crate) unsafe fn eval_expr_on_todo(
-    dst_cx: *mut sift_abi::HostMemCtx,
-    pg: *mut c_void,
+pub(crate) fn eval_expr_on_todo(
+    dst_cx: &sift_abi::HostMemCtx,
+    pg: &mut c_void,
     vtype: u32,
     typlen: i16,
     typbyval: bool,
-    dict_sv: *const CSiftStrView,
-    dict_n: u32,
-    todo: *const u32,
-    ntodo: u32,
-    dst_data: *mut c_void,
-    dst_valid: *mut u64,
-    out: *mut CSiftVxOutHdr,
+    dict_sv_s: &[CSiftStrView],
+    todo_sl: &[u32],
+    dst_data: &mut [u8],
+    dst_valid_s: &mut [u64],
+    out: &mut CSiftVxOutHdr,
 ) -> Result<(), SiftError> {
+    let dict_n = dict_sv_s.len() as u32;
+    let w = sift_gather_width(vtype);
     unsafe {
-        let todo_sl = opt_slice(todo, ntodo as usize);
-        let dict_sv_s = opt_slice(dict_sv, dict_n as usize);
-        let dst_valid_s = opt_slice_mut(dst_valid, (dict_n as usize + 1).div_ceil(64) + 1);
         for batch in todo_sl.chunks(VEC_LEN) {
             let cnt = batch.len();
             let mut in_sv = [CSiftStrView::empty(); VEC_LEN];
@@ -558,14 +557,15 @@ pub(crate) unsafe fn eval_expr_on_todo(
                 ..Default::default()
             })?;
             let in_p: [*const CSiftVec; 1] = [&in_v];
-            u_pg_pgexpr_derive(&mut *pg, &in_p, &bs, &mut *out.cast())?;
-            let ovec = &(*out).vec;
+            u_pg_pgexpr_derive(pg, &in_p, &bs, &mut *ptr::from_mut(out).cast())?;
+            let ovec = &out.vec;
             let ov_valid = opt_slice(ovec.valid_mut_ptr(), cnt.div_ceil(64));
+            let osrc = opt_slice(ovec.data_mut_ptr().cast::<u8>(), cnt * w);
             for (i, &code) in batch.iter().enumerate() {
                 let ok = ovec.all_valid || ov_valid.is_empty() || ((ov_valid[i >> 6] >> (i & 63)) & 1) != 0;
                 if ok {
                     let code = code as usize;
-                    copy_cell(dst_cx, vtype, typlen, typbyval, dst_data.cast(), code, ovec.data_mut_ptr().cast(), i)?;
+                    copy_cell(dst_cx, vtype, typlen, typbyval, dst_data, code, osrc, i)?;
                     dst_valid_s[code >> 6] |= 1u64 << (code & 63);
                 }
             }
@@ -700,24 +700,39 @@ pub(crate) fn probe_1key_todo(u: &mut CUnRun, dm: &mut UnDictMapState, d: usize,
 }
 pub(crate) fn resolve_todo_all(u: &mut CUnRun, dm: &mut UnDictMapState, ntodo: u32) -> Result<(), SiftError> {
             let (nd, dn) = ((&*u.spec).nderive.max(0) as usize, (&*dm.dict).n);
+        let dlen = dn as usize + 1;
+        let vwords = dlen.div_ceil(64) + 1;
+        let dict_sv_s = opt_slice(dm.dict_sv, dn as usize);
+        let todo_buf: Vec<u32> = dm.todo[..ntodo as usize].to_vec();
+        let gcx = dm.gcx;
+        let run_eval =
+            |pg: &mut c_void, vtype: u32, typlen: i16, typbyval: bool, data: *mut u8, valid: *mut u64, out: &mut CSiftVxOutHdr| {
+                eval_expr_on_todo(
+                    &*gcx,
+                    pg,
+                    vtype,
+                    typlen,
+                    typbyval,
+                    dict_sv_s,
+                    &todo_buf,
+                    opt_slice_mut(data, dlen * sift_gather_width(vtype)),
+                    opt_slice_mut(valid, vwords),
+                    out,
+                )
+            };
         let pgout_p: *mut sift_pg_agg_exec::vexpr::expr_str::CSiftVxOut = u.em.pgout.cast();
         let pgouts = opt_slice_mut(pgout_p, nd);
         for (k, pgout_k) in pgouts.iter_mut().enumerate() {
             if dm.drv[k].active {
                 let dr = dm.drv[k];
-                eval_expr_on_todo(
-                    dm.gcx,
-                    dr.pg,
+                run_eval(
+                    &mut *dr.pg,
                     dr.vtype,
                     dr.typlen,
                     dr.typbyval,
-                    dm.dict_sv,
-                    dn,
-                    dm.todo.as_ptr(),
-                    ntodo,
                     dr.data.cast(),
                     dr.valid,
-                    core::ptr::from_mut(pgout_k).cast(),
+                    &mut *core::ptr::from_mut(pgout_k).cast(),
                 )?;
             }
         }
@@ -734,11 +749,10 @@ pub(crate) fn resolve_todo_all(u: &mut CUnRun, dm: &mut UnDictMapState, ntodo: u
                     dm.dims[d].kexpr_data,
                     dm.dims[d].kexpr_valid,
                 );
-                let kout = dm.dims[d].dim_kout.as_mut_ptr().cast();
-                eval_expr_on_todo(dm.gcx, pg, kt, tl, tbv, dm.dict_sv, dn, dm.todo.as_ptr(), ntodo, kd, kv, kout)?;
+                let kout = &mut *dm.dims[d].dim_kout.as_mut_ptr().cast();
+                run_eval(&mut *pg, kt, tl, tbv, kd.cast(), kv, kout)?;
             }
             if dm.dims[d].dim_1key {
-                let todo_buf: Vec<u32> = dm.todo[..ntodo as usize].to_vec();
                 probe_1key_todo(u, dm, d, &todo_buf);
             }
         }

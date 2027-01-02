@@ -180,28 +180,24 @@ pub(crate) fn sift_f2b_hook_mm_count(
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_f2b_hook_mm_pick(sort: *mut c_void, st_ptr: &sift_pg_table::types::CSiftF2Store, c_ptr: *mut c_void, ms_ptr: *mut c_void,) -> Result<(), sift_host::SiftError> => { { let (im, ic) = finish_map_sort(&mut *sort)?; finalize_pick(&im, &ic[..im.len()], &[], st_ptr, &mut *c_ptr.cast(), &mut *ms_ptr.cast()); } Ok(()) };
 }
-pub(crate) unsafe fn sift_f2b_hook_mm_from_p1(
+pub(crate) fn sift_f2b_hook_mm_from_p1(
     st_ptr: &sift_pg_table::types::CSiftF2Store,
-    cd_ptr: *const CBuildSharedCodecs,
+    cd_opt: Option<&CBuildSharedCodecs>,
     c_ptr: &mut crate::scope::store::cfg::structs::CScopeCfgFull,
     ms_ptr: &mut CScopeMapMeasures,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *(core::ptr::from_mut(ms_ptr).cast::<CScopeMapMeasures>()) = sift_pg_base::zero::FromZeros::new_zeroed();
-        if !sift_f2b_hook_mm_possible(
-            &*core::ptr::from_ref(st_ptr).cast::<CF2Store>(),
-            &*core::ptr::from_mut(c_ptr).cast::<crate::scope::store::cfg::structs::CScopeCfgFull>(),
-        ) {
+        *ms_ptr = sift_pg_base::zero::FromZeros::new_zeroed();
+        let st = &*core::ptr::from_ref(st_ptr).cast::<CF2Store>();
+        if !sift_f2b_hook_mm_possible(st, c_ptr) {
             *ok_out = true;
             return Ok(());
         }
-        let st = &*core::ptr::from_ref(st_ptr).cast::<CF2Store>();
-        if cd_ptr.is_null() {
+        let Some(cd) = cd_opt else {
             *ok_out = false;
             return Ok(());
-        }
-        let cd = &*cd_ptr.cast::<CBuildSharedCodecs>();
+        };
         if cd.scope_cols.is_null() || cd.ncols != st.ncols {
             *ok_out = false;
             return Ok(());

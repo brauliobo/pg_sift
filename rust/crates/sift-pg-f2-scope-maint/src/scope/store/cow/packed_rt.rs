@@ -432,12 +432,12 @@ unsafe extern "C" fn fill_root_cb(a: *mut c_void, mut off: u64, mut len: u64, mu
         }
     }
 }
-pub(crate) unsafe fn write_root_object(
+pub(crate) fn write_root_object(
     rel: &HostRel,
     ord: i32,
     out: &RefCell<PackedOut<'_>>,
     pk: Section<'_>,
-    old: *const CScopeChunkReader,
+    old: Option<&CScopeChunkReader>,
     mut gen_id: u64,
     nk: u32,
     fl: u32,
@@ -501,7 +501,7 @@ pub(crate) unsafe fn write_root_object(
         rt.hdr.owner_gen = gen_id;
         sift_pg_manifest_new_gen(rel.as_ptr(), u64::from(nextents), &mut rt.hdr.first_gen)?;
         rt.exts.resize(nextents as usize, CScopeChunkExtent::default());
-        let prior = old.as_ref().map_or(&[][..], |r| sift_pg_base::guard::opt_slice(r.extents, r.nextents as usize));
+        let prior = old.map_or(&[][..], |r| sift_pg_base::guard::opt_slice(r.extents, r.nextents as usize));
         let (mut _is_sc, mut mn, mut _ext, mut f25_ok) = (false, 0u16, false, false);
         sift_pg_col_meta_caps(rel.as_ptr(), &mut _is_sc, &mut mn, &mut _ext, &mut f25_ok);
         if mn >= SIFT_F2_FMT_2_3 && (sift_pg_col_meta_compat_flags(rel.as_ptr()) & SIFT_F23_PAIR_JOURNAL) == 0 {

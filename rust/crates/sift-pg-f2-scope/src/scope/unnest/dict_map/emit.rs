@@ -300,22 +300,28 @@ pub(crate) fn dict_emit_pairs_inner(
             return Ok(());
         }
         let dn = (&*dm.dict).n;
-        let e0_valid = if u.eused[0] {
+        let e0_valid: *mut u64 = if u.eused[0] {
             let s0 = u.ncols as usize;
             UnnestPipeView::new(&u.em).out_valid(s0 + 1)[s0].as_ptr().cast()
         } else {
             ptr::null_mut()
         };
-        let (ntodo, elem0_all_valid) = resolve_codes(
-            u.eidx,
-            dm.codes,
-            dm.valid0,
-            &mut dm.codes_out[..m as usize],
-            e0_valid,
-            dm.seen,
-            &mut dm.todo,
-            dn,
-        );
+        let (ntodo, elem0_all_valid) = if u.eidx.is_null() || dm.codes.is_null() || dm.seen.is_null() {
+            (0, true)
+        } else {
+            let indices = opt_slice(u.eidx, m as usize);
+            let len = indices.iter().copied().filter(|&i| i != u32::MAX).max().map_or(0, |i| i as usize + 1);
+            resolve_codes(
+                indices,
+                opt_slice(dm.codes, len),
+                (!dm.valid0.is_null()).then(|| opt_slice(dm.valid0, len.div_ceil(64))),
+                &mut dm.codes_out[..m as usize],
+                e0_valid.cast::<[u64; VEC_WORDS]>().as_mut(),
+                opt_slice_mut(dm.seen, dn as usize + 1),
+                &mut dm.todo,
+                dn,
+            )
+        };
         if ntodo > 0 {
             resolve_todo_all(u, dm, ntodo)?;
         }
@@ -385,16 +391,21 @@ pub(crate) fn dict_emit_pairs_inner(
                 let slot = dr.slot;
                 let len = slot + 1;
                 let odata = data[slot].as_ptr();
-                let ovalid = valid[slot].as_ptr().cast();
-                let av = gather_fixed(
-                    dr.data.cast::<u8>(),
-                    dr.valid,
-                    dn,
-                    &dm.codes_out[..m as usize],
-                    sift_gather_width(dr.vtype),
-                    odata.cast::<u8>(),
-                    ovalid,
-                );
+                let ovalid: *mut u64 = valid[slot].as_ptr().cast();
+                let width = sift_gather_width(dr.vtype);
+                let dlen = dn as usize + 1;
+                let av = if dr.data.is_null() || odata.is_null() || ovalid.is_null() || width == 0 {
+                    true
+                } else {
+                    gather_fixed(
+                        opt_slice(dr.data.cast::<u8>(), dlen * width),
+                        (!dr.valid.is_null()).then(|| opt_slice(dr.valid, dlen.div_ceil(64))),
+                        &dm.codes_out[..m as usize],
+                        width,
+                        opt_slice_mut(odata.cast::<u8>(), (m as usize) * width),
+                        &mut *ovalid.cast::<[u64; VEC_WORDS]>(),
+                    )
+                };
                 let ov = &mut opt_slice_mut(u.em.outv, len)[slot];
                 *ov = CSiftVec::from_parts(CSiftVecParts {
                     data: odata.cast(),
