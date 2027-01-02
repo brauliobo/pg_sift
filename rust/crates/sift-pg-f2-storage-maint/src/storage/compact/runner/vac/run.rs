@@ -88,7 +88,7 @@ impl VacCompactPartHost for PgVcpHost<'_, '_> {
         let (ok, bytes_out, fail_reason, prog_out) = unsafe {
             pg_try(move || {
                 let mut res = CSiftCompactResult::default();
-                let g = &*groups.add(group_idx);
+                let g = &opt_slice(groups, group_idx + 1)[group_idx];
                 let ok = sift_f2_vac_compact_group(SiftF2VacCompactGroupArgs {
                     rel: rel.as_ptr(),
                     spec,
@@ -376,8 +376,8 @@ impl VacSweepHost for PgVacMainHost<'_, '_> {
     fn finish_sweep(&mut self, finished: &[u32]) -> Result<(), SiftError> {
         let v: *mut RunHostCtx<'_> = self.0;
         unsafe {
-            let entries = (*v).mr.entries;
-            let mut parts: Vec<u64> = finished.iter().map(|&at| (*entries.add(at as usize)).part_id).collect();
+            let entries = mr_entries(&(*v).mr);
+            let mut parts: Vec<u64> = finished.iter().map(|&at| entries[at as usize].part_id).collect();
             parts.sort_unstable();
             let parts = parts.as_slice();
             pg_try_void(move || {

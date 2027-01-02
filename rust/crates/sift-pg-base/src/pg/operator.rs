@@ -56,7 +56,7 @@ pub fn index_family(index: &HostRel, column: usize) -> Option<u32> {
     unsafe {
         let rel = index.as_ptr().cast::<pg::RelationData>();
         let keys = if (*rel).rd_index.is_null() { 0 } else { (*(*rel).rd_index).indnkeyatts as usize };
-        (1..=keys).contains(&column).then(|| *(*rel).rd_opfamily.add(column - 1))
+        (1..=keys).contains(&column).then(|| crate::guard::opt_slice((*rel).rd_opfamily, keys)[column - 1])
     }
 }
 

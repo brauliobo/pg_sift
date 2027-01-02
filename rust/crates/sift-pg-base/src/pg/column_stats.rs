@@ -53,8 +53,8 @@ impl ColumnStats {
             };
             let range = if column.attbyval {
                 read_slot(tup, pg::STATISTIC_KIND_HISTOGRAM, pg::ATTSTATSSLOT_VALUES, |slot| {
-                    (slot.nvalues > 1)
-                        .then(|| (value(*slot.values), value(*slot.values.add(slot.nvalues as usize - 1))))
+                    let vals = crate::guard::opt_slice(slot.values, slot.nvalues.max(0) as usize);
+                    (vals.len() > 1).then(|| (value(vals[0]), value(vals[vals.len() - 1])))
                 })
             } else {
                 None

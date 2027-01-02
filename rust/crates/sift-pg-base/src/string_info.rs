@@ -42,9 +42,9 @@ pub unsafe fn append(buffer: *mut CStringInfoData, data: &[u8]) -> Result<(), Si
             });
         }
         target.len += data.len() as i32;
-        let end = target.data.cast::<u8>().add(used);
-        end.copy_from_nonoverlapping(data.as_ptr(), data.len());
-        end.add(data.len()).write(0);
+        let buf = crate::guard::opt_slice_mut(target.data.cast::<u8>(), room);
+        buf[used..used + data.len()].copy_from_slice(data);
+        buf[used + data.len()] = 0;
     }
     Ok(())
 }

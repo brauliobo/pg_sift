@@ -225,7 +225,6 @@ fn raise_after_a_handled_error(calls: Calls) -> Result<i64, PgError> {
 
 /// PostgreSQL raises an error, code that returns [`SiftError`] handles it, and the call fails with `next`.
 fn fails_after_a_handled_error(next: impl FnOnce() -> Result<i64, SiftError>) -> Result<i64, SiftError> {
-    // SAFETY: the closure holds no value.
     drop(super::pg_try_call(divide_by_zero));
     next()
 }
@@ -234,8 +233,7 @@ fn fails_after_a_handled_error(next: impl FnOnce() -> Result<i64, SiftError>) ->
 fn raise_from_a_buffer(calls: Calls) -> Result<i64, SiftError> {
     let mut buf = sift_abi::SiftErrBuf::default();
     let first = calls.raise().map_err(SiftError::from);
-    // SAFETY: the buffer is local.
-    let status = unsafe { crate::guard::result_to_status(&raw mut buf, first.map(drop)) };
+    let status = first.map_or_else(|e| crate::guard::write_to(&mut buf, &e), |_| SiftStatus::Ok);
     fails_after_a_handled_error(|| Err(crate::guard::err_from_buf(status, &buf)))
 }
 

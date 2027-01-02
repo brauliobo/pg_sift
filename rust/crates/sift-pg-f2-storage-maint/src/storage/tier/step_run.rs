@@ -181,64 +181,59 @@ pub(crate) fn tier_reclaim_impl(rel: &sift_abi::HostRel, pol: &CSiftTierPolicy) 
     }
     Ok((tally.marked + tally.waiting) as i32)
 }
-fn tier_step(s: &Step<'_>, t: &mut TierRun) -> Result<bool, SiftError> {
-    unsafe {
-        if t.pol.db_oid != my_db_oid() {
-            let rname = crate::f2::storage::tier::policy::sql::rel_name(s.rel);
-            pg_ereport(
-                PG_WARNING,
-                0,
-                &format!("sift: \"{rname}\" has the tier policy of the database it was copied from: no part moves"),
-                Some("Once no part is in object storage, sift.clear_tier_policy and set the policy again."),
-            )?;
-            delete_due(s)?;
-            return Ok(false);
-        }
-        let mut err = SiftTierErrC::default();
-        let be = tier_backend_try_impl(&t.pol, &mut err)?;
-        if let Some(backend) = be
-            && tier_cache_try_impl(&t.pol, &mut err)?.is_some()
-        {
-            t.be = backend.as_ptr();
-        } else {
-            warn_store("the object store of the tier policy cannot be opened", &err)?;
-            return Ok(false);
-        }
-        let mut sop = CTierPgOp { rel: s.rel.as_ptr(), ..Default::default() };
-        tier_op(21, &mut sop)?;
-        let store = sop.p0.cast::<CSiftF2Store>();
-        t.cutoff = sift_tier_cutoff(&*store, t.slot, s.now, t.pol.move_after_us);
+fn tier_step(s: &Step<'_>, store: &CSiftF2Store, t: &mut TierRun) -> Result<bool, SiftError> {
+    if t.pol.db_oid != my_db_oid() {
+        let rname = crate::f2::storage::tier::policy::sql::rel_name(s.rel);
+        pg_ereport(
+            PG_WARNING,
+            0,
+            &format!("sift: \"{rname}\" has the tier policy of the database it was copied from: no part moves"),
+            Some("Once no part is in object storage, sift.clear_tier_policy and set the policy again."),
+        )?;
         delete_due(s)?;
-        let walk = TierManifestWalk::begin(s.rel)?;
-        let mut mo = CTierPgOp { rel: s.rel.as_ptr(), n0: 0, ..Default::default() };
-        tier_op(9, &mut mo)?;
-        let has_time = if t.slot == 0 { SIFT_PARTENTRY_HAS_TIME0 } else { SIFT_PARTENTRY_HAS_TIME1 };
-        let entries = &walk.all[..];
-        let mut parts_est = Vec::with_capacity(entries.len());
-        for e in entries {
-            let mut cdop = CTierPgOp { rel: s.rel.as_ptr(), e, ..Default::default() };
-            tier_op(19, &mut cdop)?;
-            parts_est.push((
-                cdop.b0,
-                (e.flags & has_time) != 0,
-                e.time_min[t.slot as usize],
-                e.nparts,
-                u32::from(e.l0_count),
-            ));
-        }
-        let backlog = estimate_tier_backlog(&parts_est, t.cutoff, mo.u0);
-        let budget = sift_f2_tier::policy::tier_batch_size(backlog);
-        let mut runner = TierOutRunner {
-            s: *s,
-            t,
-            walk,
-            e: FromZeros::new_zeroed(),
-            parts: Vec::new(),
-            uploaded: Vec::new(),
-            refs: Vec::new(),
-        };
-        tier_out(&mut runner, budget)
+        return Ok(false);
     }
+    let mut err = SiftTierErrC::default();
+    let be = tier_backend_try_impl(&t.pol, &mut err)?;
+    if let Some(backend) = be
+        && tier_cache_try_impl(&t.pol, &mut err)?.is_some()
+    {
+        t.be = backend.as_ptr();
+    } else {
+        warn_store("the object store of the tier policy cannot be opened", &err)?;
+        return Ok(false);
+    }
+    t.cutoff = sift_tier_cutoff(store, t.slot, s.now, t.pol.move_after_us);
+    delete_due(s)?;
+    let walk = TierManifestWalk::begin(s.rel)?;
+    let mut mo = CTierPgOp { rel: s.rel.as_ptr(), n0: 0, ..Default::default() };
+    tier_op(9, &mut mo)?;
+    let has_time = if t.slot == 0 { SIFT_PARTENTRY_HAS_TIME0 } else { SIFT_PARTENTRY_HAS_TIME1 };
+    let entries = &walk.all[..];
+    let mut parts_est = Vec::with_capacity(entries.len());
+    for e in entries {
+        let mut cdop = CTierPgOp { rel: s.rel.as_ptr(), e, ..Default::default() };
+        tier_op(19, &mut cdop)?;
+        parts_est.push((
+            cdop.b0,
+            (e.flags & has_time) != 0,
+            e.time_min[t.slot as usize],
+            e.nparts,
+            u32::from(e.l0_count),
+        ));
+    }
+    let backlog = estimate_tier_backlog(&parts_est, t.cutoff, mo.u0);
+    let budget = sift_f2_tier::policy::tier_batch_size(backlog);
+    let mut runner = TierOutRunner {
+        s: *s,
+        t,
+        walk,
+        e: FromZeros::new_zeroed(),
+        parts: Vec::new(),
+        uploaded: Vec::new(),
+        refs: Vec::new(),
+    };
+    tier_out(&mut runner, budget)
 }
 pub fn sift_f2_tier_maintain(rel: &sift_abi::HostRel, store: &CSiftF2Store, horizon: u64, keep_dead: bool) {
     unsafe {
@@ -299,7 +294,7 @@ pub fn sift_f2_tier_maintain(rel: &sift_abi::HostRel, store: &CSiftF2Store, hori
                             }
                         }
                         let _mlg = MaintLockGuard(rel);
-                        tier_step(&s, &mut t)?
+                        tier_step(&s, store, &mut t)?
                     };
                     if complete {
                         let mut tally =

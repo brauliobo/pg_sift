@@ -85,7 +85,8 @@ impl<'a> PgBytes<'a> {
         if !self.0.data.is_null() && len <= self.len() {
             self.0.len = len as i32;
             // SAFETY: `len` is below `maxlen`.
-            unsafe { self.0.data.add(len).write(0) };
+            let buf = unsafe { crate::guard::opt_slice_mut(self.0.data.cast::<u8>(), self.0.maxlen as usize) };
+            buf[len] = 0;
         }
     }
 
@@ -97,12 +98,11 @@ impl<'a> PgBytes<'a> {
         if bytes.len() >= (self.0.maxlen - self.0.len) as usize {
             self.grow(bytes.len())?;
         }
+        let used = self.len();
         // SAFETY: the chunk has room for the bytes and the NUL, and nothing else borrows it.
-        unsafe {
-            let end = self.0.data.cast::<u8>().add(self.len());
-            end.copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
-            end.add(bytes.len()).write(0);
-        }
+        let buf = unsafe { crate::guard::opt_slice_mut(self.0.data.cast::<u8>(), self.0.maxlen as usize) };
+        buf[used..used + bytes.len()].copy_from_slice(bytes);
+        buf[used + bytes.len()] = 0;
         self.0.len += bytes.len() as i32;
         Ok(())
     }

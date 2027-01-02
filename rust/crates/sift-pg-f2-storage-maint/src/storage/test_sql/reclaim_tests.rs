@@ -146,32 +146,32 @@ pub fn sql_f2_pending(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
     SqlRet::text(&format!("recs={nrecs} pages={npages}"))
 }
 pub fn sql_f2_dv_append(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    unsafe {
-        let rel = RelGuard::open_index(fcinfo, TEST_ACCESS_EXCLUSIVE_LOCK, LOCK_NO)?;
-        let (entry, parts) = find_parts_rs(rel.host(), fcinfo, 1, 2)?;
-        let d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
-        let granule = arg_i32(fcinfo, 4)? as u32;
-        let row = arg_i32(fcinfo, 5)? as u32;
-        let part = part_open_desc_rs(&rel, &d, entry.part_id as u32)?;
-        let rows = dir_rows_vec(rel.host(), &part)?;
-        let ng = (&*part).hdr().ngranules;
-        if d.dv_blk == INVALID_BLOCK_NUMBER || granule >= ng || row >= u32::from(rows[granule as usize]) {
-            return Err(err_msg("a deletion vector and valid row ordinal are required"));
-        }
+    let rel = RelGuard::open_index(fcinfo, TEST_ACCESS_EXCLUSIVE_LOCK, LOCK_NO)?;
+    let (entry, parts) = find_parts_rs(rel.host(), fcinfo, 1, 2)?;
+    let d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
+    let granule = arg_i32(fcinfo, 4)? as u32;
+    let row = arg_i32(fcinfo, 5)? as u32;
+    let part = part_open_desc_rs(&rel, &d, entry.part_id as u32)?;
+    let rows = dir_rows_vec(rel.host(), part)?;
+    let ng = part.hdr().ngranules;
+    if d.dv_blk == INVALID_BLOCK_NUMBER || granule >= ng || row >= u32::from(rows[granule as usize]) {
+        return Err(err_msg("a deletion vector and valid row ordinal are required"));
+    }
+    let appended = sift_pg_base::pg::mcxt::with_current(|cx| -> Result<bool, SiftError> {
         let append = with_dv_image(rel.host(), &d, &rows, |image, unaborted| {
             let image = image.ok_or_else(|| err_msg("a deletion vector is required"))?;
             if unaborted {
                 return Ok(None);
             }
             let mark = CDvMark { granule, row: row as u16, _pad: 0, xmax: 0, cmax: 0 };
-            let cx = pg_xact_ctx(0)?.cur_cx;
-            sift_r3_dv_prepare_delta(&d, image, &[mark], &*cx)
+            sift_r3_dv_prepare_delta(&d, image, &[mark], cx)
         })?;
         if let Some(delta) = &append {
             sift_r3_dv_write_delta(rel.host(), &d, delta)?;
         }
-        Ok(SqlRet::bool(append.is_some()))
-    }
+        Ok(append.is_some())
+    })?;
+    Ok(SqlRet::bool(appended))
 }
 pub fn sql_f2_dv(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {

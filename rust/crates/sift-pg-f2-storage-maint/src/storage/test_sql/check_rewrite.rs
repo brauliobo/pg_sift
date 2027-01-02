@@ -227,9 +227,9 @@ fn rewrite_part(rel: &RelGuard, mode: i32, col: i32) -> Result<String, SiftError
                 let new_crc = {
                     let nc = (&*rec.as_ptr().cast::<CGranuleHeader>()).nchunks as usize;
                     let coff = size_of::<CGranuleHeader>() + ((col + 1) as usize) * size_of::<CChunkRef>();
-                    let mut cref = ptr::read_unaligned(rec.as_mut_ptr().add(coff).cast::<CChunkRef>());
+                    let mut cref = ptr::read_unaligned(rec[coff..].as_ptr().cast::<CChunkRef>());
                     cref.enc = (cref.enc & !SIFT_ENC_MASK) | SIFT_CENC_STR_BLOCK;
-                    ptr::write_unaligned(rec.as_mut_ptr().add(coff).cast::<CChunkRef>(), cref);
+                    ptr::write_unaligned(rec[coff..].as_mut_ptr().cast::<CChunkRef>(), cref);
                     let hlen = size_of::<CGranuleHeader>() + nc * size_of::<CChunkRef>();
                     let c = crc32c(&rec[..hlen]);
                     drop(rec);

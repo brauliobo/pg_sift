@@ -567,7 +567,7 @@ type CVisitCb = unsafe extern "C-unwind" fn(*mut Node, VoidPtr) -> bool;
 
 /// Fast direct-child visitor for C callers (`postgres/ast/{node,walk}.c`).
 #[unsafe(no_mangle)]
-pub unsafe extern "C-unwind" fn sift_expr_visit_children(
+pub extern "C-unwind" fn sift_expr_visit_children(
     node: Option<PgRef<'_, Node>>,
     flatten_lists: bool,
     cb: Option<CVisitCb>,

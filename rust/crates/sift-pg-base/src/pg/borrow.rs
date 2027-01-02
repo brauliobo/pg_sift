@@ -211,8 +211,15 @@ impl<'a, C: PgCell> PgCells<'a, C> {
 
     #[inline(always)]
     fn cell(self, index: usize) -> Option<C::Item> {
-        // SAFETY: the index is inside the readable list, whose cells are of this kind.
-        (index < self.len()).then(|| unsafe { (*self.list).elements.add(index).cast::<C::Item>().read() })
+        let len = self.len();
+        if index >= len {
+            return None;
+        }
+        // SAFETY: `self.list` is non-null (`len > 0`) and `index < len`; each `ListCell` starts with `C::Item`.
+        unsafe {
+            let cell = crate::guard::opt_slice((*self.list).elements, len).get(index)?;
+            Some(core::ptr::from_ref(cell).cast::<C::Item>().read())
+        }
     }
 
     #[inline(always)]
@@ -312,10 +319,8 @@ impl<'a, T: Copy> PgArray<'a, T> {
 
     #[inline]
     pub fn iter(self) -> impl ExactSizeIterator<Item = T> + 'a {
-        (0..self.len).map(move |i| {
-            // SAFETY: the index is inside the array.
-            unsafe { self.items.add(i).read() }
-        })
+        // SAFETY: `self.items` holds `self.len` readable elements for `'a`.
+        unsafe { crate::guard::opt_slice(self.items, self.len) }.iter().copied()
     }
 }
 
@@ -350,10 +355,13 @@ impl<'a> PgSet<'a> {
 
     #[inline(always)]
     fn word(self, index: usize) -> Option<u64> {
-        // SAFETY: the set is NULL or readable, with this many words.
+        if self.set.is_null() {
+            return None;
+        }
+        // SAFETY: the set is readable with `nwords` words.
         unsafe {
-            (!self.set.is_null() && index < (*self.set).nwords as usize)
-                .then(|| (&raw const (*self.set).words).cast::<u64>().add(index).read())
+            let ptr = (&raw const (*self.set).words).cast::<u64>();
+            crate::guard::opt_slice(ptr, (*self.set).nwords.max(0) as usize).get(index).copied()
         }
     }
 

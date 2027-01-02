@@ -192,26 +192,25 @@ fn vec_row_ok(gi: &[i64], gf: &[f64], gs: &[Vec<u8>], isnull: &[bool], v: &CSift
             return true;
         }
         let esz = elem_size(v.vtype);
-        let d = v.data.cast::<u8>().byte_add(r * esz);
+        let d = &sift_pg_base::guard::opt_slice(v.data.cast::<u8>(), (r + 1) * esz)[r * esz..];
         match v.vtype as u32 {
-            SVEC_BOOL => (*d != 0) == (gi[row] != 0),
-            SVEC_I32 => ptr::read_unaligned(d.cast::<i32>()) == gi[row] as i32,
-            SVEC_I64 | SVEC_NUM64 => ptr::read_unaligned(d.cast::<i64>()) == gi[row],
-            SVEC_F64 => ptr::read_unaligned(d.cast::<u64>()) == gf[row].to_bits(),
+            SVEC_BOOL => (d[0] != 0) == (gi[row] != 0),
+            SVEC_I32 => i32::from_ne_bytes(d[..4].try_into().unwrap_or([0; 4])) == gi[row] as i32,
+            SVEC_I64 | SVEC_NUM64 => i64::from_ne_bytes(d[..8].try_into().unwrap_or([0; 8])) == gi[row],
+            SVEC_F64 => u64::from_ne_bytes(d[..8].try_into().unwrap_or([0; 8])) == gf[row].to_bits(),
             SVEC_UUID => {
                 let src = &gs[row];
                 let hi = u64::from_be_bytes([src[0], src[1], src[2], src[3], src[4], src[5], src[6], src[7]]);
                 let lo = u64::from_be_bytes([src[8], src[9], src[10], src[11], src[12], src[13], src[14], src[15]]);
-                let db = sift_pg_base::guard::opt_slice(d, 16);
-                let d0 = u64::from_ne_bytes(db[0..8].try_into().unwrap_or([0; 8]));
-                let d1 = u64::from_ne_bytes(db[8..16].try_into().unwrap_or([0; 8]));
+                let d0 = u64::from_ne_bytes(d[0..8].try_into().unwrap_or([0; 8]));
+                let d1 = u64::from_ne_bytes(d[8..16].try_into().unwrap_or([0; 8]));
                 d0 == hi && d1 == lo
             }
-            SVEC_NUM128 | SVEC_INTERVAL => sift_pg_base::guard::opt_slice(d, 16) == &gs[row][..16],
+            SVEC_NUM128 | SVEC_INTERVAL => &d[..16] == &gs[row][..16],
             SVEC_STRVIEW => {
-                let w = &*d.cast::<CStrViewRaw>();
+                let w = &*d.as_ptr().cast::<CStrViewRaw>();
                 let bytes = if w.len <= 12 {
-                    &sift_pg_base::guard::opt_slice(d, 16)[4..4 + w.len as usize]
+                    &d[4..4 + w.len as usize]
                 } else {
                     sift_pg_base::guard::opt_slice(w.tail_or_ptr as *const u8, w.len as usize)
                 };
@@ -416,7 +415,7 @@ pub fn sql_f2_enc(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> 
                                     let o0 = doff[code] as usize;
                                     let o1 = doff[code + 1] as usize;
                                     o1 - o0 == gs[from + r].len()
-                                        && sift_pg_base::guard::opt_slice(d.bytes.cast::<u8>().byte_add(o0), o1 - o0)
+                                        && &sift_pg_base::guard::opt_slice(d.bytes.cast::<u8>(), o1)[o0..o1]
                                             == gs[from + r].as_slice()
                                 });
                             vec_ok &= ok;

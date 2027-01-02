@@ -446,14 +446,7 @@ pub(super) fn preagg_wire_op(rel: &RelGuard, inspect_only: bool) -> Result<Optio
             let pid = derived_part_id(rel.host())?;
             if inspect_only {
                 for i in 0..ledger.n {
-                    let mut rec: SiftDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();
-                    let mut gc = requests::LedgerRecord {
-                        ledger: ((&raw const ledger).cast_mut()).cast(),
-                        ..Default::default()
-                    };
-                    gc.index = i64::from(i);
-                    gc.record = (&raw mut rec).cast();
-                    gc.call()?;
+                    let rec = ledger.record(i as usize)?;
                     if rec.link.derived_gen == 0 {
                         continue;
                     }
@@ -473,12 +466,7 @@ pub(super) fn preagg_wire_op(rel: &RelGuard, inspect_only: bool) -> Result<Optio
             let mut guard: UncommittedGuard = sift_pg_base::zero::FromZeros::new_zeroed();
             let (mut old_ver, mut new_ver, mut rewritten) = (0u16, 0u16, 0i32);
             for i in 0..ledger.n {
-                let mut rec: SiftDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();
-                let mut gc =
-                    requests::LedgerRecord { ledger: ((&raw const ledger).cast_mut()).cast(), ..Default::default() };
-                gc.index = i64::from(i);
-                gc.record = (&raw mut rec).cast();
-                gc.call()?;
+                let mut rec = ledger.record(i as usize)?;
                 if rec.link.derived_gen == 0 {
                     next_recs[i as usize] = rec;
                     continue;

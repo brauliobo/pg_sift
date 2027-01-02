@@ -192,11 +192,10 @@ pub fn sift_f2v_has_sub_l2_parts(rel: &HostRel, claim: &mut CMaintClaim) -> bool
             pg_try(move || {
                 let mr = sift_f2v_plan_cache_dir(rel);
                 let mut found = false;
-                for i in 0..mr.n.max(0) as usize {
+                for e in opt_slice(mr.entries, mr.n.max(0) as usize) {
                     if found {
                         break;
                     }
-                    let e = &*mr.entries.add(i);
                     if (*claim).part_id == 0 || e.part_id == (*claim).part_id {
                         (*claim).part_key.raw = e.key_lo;
                         let parts = sift_manifest_read_parts(rel, &*e);

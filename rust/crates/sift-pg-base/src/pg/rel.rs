@@ -272,20 +272,27 @@ impl RelFields for HostRel {
     }
 
     fn index_attno(&self, index: usize) -> Option<i16> {
-        if index >= self.index()?.columns {
-            return None;
-        }
+        let cols = self.index()?.columns;
         // SAFETY: `indkey` has one number for each column of the index.
-        Some(unsafe { (&raw const (*entry(self).rd_index).indkey.values).cast::<i16>().add(index).read() })
+        unsafe {
+            let ptr = (&raw const (*entry(self).rd_index).indkey.values).cast::<i16>();
+            crate::guard::opt_slice(ptr, cols).get(index).copied()
+        }
     }
 
     fn index_key(&self, index: usize) -> Option<IndexKey> {
-        if index >= self.index()?.keys {
+        let keys = self.index()?.keys;
+        if index >= keys {
             return None;
         }
         let (attno, at) = (self.index_attno(index)?, entry(self));
         // SAFETY: both arrays have one entry for each key.
-        let (collation, options) = unsafe { (at.rd_indcollation.add(index).read(), at.rd_indoption.add(index).read()) };
+        let (collation, options) = unsafe {
+            (
+                crate::guard::opt_slice(at.rd_indcollation, keys)[index],
+                crate::guard::opt_slice(at.rd_indoption, keys)[index],
+            )
+        };
         Some(IndexKey { attno, collation, options })
     }
 }

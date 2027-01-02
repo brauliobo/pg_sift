@@ -434,12 +434,14 @@ pub fn sampled_entries(
             if count <= 0 {
                 return 0.0;
             }
+            let (values, nulls) =
+                (crate::guard::opt_slice(values, count as usize), crate::guard::opt_slice(nulls, count as usize));
             let (heap, index) = (sys::table_open(relid, sys::NoLock), sys::index_open(index, lock));
             let scan = version::begin_index_scan(heap, index, sys::GetActiveSnapshot(), 1);
             let mut entries = 0.0;
             for sample in 0..i64::from(samples) {
                 let at = ((2 * sample + 1) * i64::from(count) / (2 * i64::from(samples))) as usize;
-                if entries > limit || *nulls.add(at) {
+                if entries > limit || nulls[at] {
                     continue;
                 }
                 let mut key = MaybeUninit::<sys::ScanKeyData>::zeroed();
@@ -453,7 +455,7 @@ pub fn sampled_entries(
                     (*keys.as_ptr()).elemtype,
                     collation,
                     function,
-                    *values.add(at),
+                    values[at],
                 );
                 sys::index_rescan(scan, key.as_mut_ptr(), 1, ptr::null_mut(), 0);
                 while entries <= limit

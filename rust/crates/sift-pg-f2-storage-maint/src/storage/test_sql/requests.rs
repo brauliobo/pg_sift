@@ -191,20 +191,5 @@ local_request!(Unhold, handle: *mut u8, buffer: bool => |c| if c.buffer { root::
 local_request!(HoldBuffer, relation: *mut HostRel, store: *mut u8, pin: *mut u8, buffer: *mut u8, index: u64 => |c| c.buffer = root::stor::gbuf::sift_f2_gbuf_hold(&*root::stor::gbuf::sift_f2_gbuf_load(&*c.relation, c.store.cast(), &*c.pin.cast(), c.index as u32)).cast());
 request!(UnpackGranule, sift_f2t_unpack_granule, cube: *mut u8, data: *mut u8, buffer: *mut u8, size: u64, count: u64, valid: bool);
 request!(ReadLedger, sift_f2t_read_ledger, relation: *mut HostRel, meta: *mut u8, ledger: *mut u8);
-#[derive(Debug, Default)]
-pub(super) struct LedgerRecord {
-    pub(super) ledger: *mut u8,
-    pub(super) record: *mut u8,
-    pub(super) index: i64,
-}
-impl LedgerRecord {
-    pub(super) fn call(&mut self) -> Result<(), SiftError> {
-        unsafe {
-            let rec = (*self.ledger.cast::<crate::host::SiftDerivedLedger>()).record(self.index as usize)?;
-            self.record.cast::<crate::host::SiftDerivedRecord>().write(rec);
-        }
-        Ok(())
-    }
-}
 request!(DerivedPart, sift_f2t_derived_part, relation: *mut HostRel, part_id: u64);
 request!(WriteLedger, sift_f2t_write_ledger, relation: *mut HostRel, before: *mut u8, after: *mut u8, guard: *mut u8);

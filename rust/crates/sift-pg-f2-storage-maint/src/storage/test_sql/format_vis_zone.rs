@@ -258,8 +258,7 @@ pub fn sql_corrupt_cost_synopsis(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlR
         let ss = hdr.struct_size as usize;
         let (done, seal_sz) =
             if (hdr.compat_flags & SIFT_F24_PLANNER_COST_SYNOPSIS) != 0 && off >= 0 && base_end + (off as usize) < ss {
-                let b = xc.data.cast::<u8>().add(base_end + off as usize);
-                *b ^= 0xFF;
+                sift_pg_base::guard::opt_slice_mut(xc.data.cast::<u8>(), ss)[base_end + off as usize] ^= 0xFF;
                 (true, Some(ss as u64))
             } else {
                 (false, None)
@@ -377,7 +376,8 @@ pub fn sql_f2_vis_count(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
                             }
                         }
                         let (tid_min, tid_max) = {
-                            let ti = &*tix.as_ptr().cast::<CF2tTidIndexEntry>().add(g as usize);
+                            let tix_ptr: *const CF2tTidIndexEntry = tix.as_ptr().cast();
+                            let ti = &sift_pg_base::guard::opt_slice(tix_ptr, ng as usize)[g as usize];
                             (ti.tid_min, ti.tid_max)
                         };
                         let mut out_vis = 0u16;

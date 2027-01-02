@@ -71,11 +71,8 @@ fn corrupt_stream_byte(rel: &HostRel, part: &CSiftPart, off: u64) -> Result<(), 
 fn corrupt_chunk_byte(rel: &HostRel, part: &CSiftPart, col: i32, off: u32) -> Result<String, SiftError> {
     unsafe {
         let (rec, gd) = part_read_granule_rs(rel, &part, 0)?;
-        let cref = ptr::read_unaligned(
-            rec.as_ptr()
-                .add(size_of::<CGranuleHeader>() + ((col + 1) as usize) * size_of::<CChunkRef>())
-                .cast::<CChunkRef>(),
-        );
+        let coff = size_of::<CGranuleHeader>() + ((col + 1) as usize) * size_of::<CChunkRef>();
+        let cref = ptr::read_unaligned(rec[coff..].as_ptr().cast::<CChunkRef>());
         drop(rec);
         if off >= cref.len {
             return Err(err_msg(format!("the chunk holds {} bytes", cref.len)));
@@ -96,8 +93,9 @@ fn slab_heapref(rel: &HostRel) -> Result<(), SiftError> {
             unsafe {
                 let is_dir = sift_f2_l0::l0_wire::L0SlabPageHeader::of(&*pin.page.cast()).is_dir();
                 let (byte_off, bit) = if is_dir { (46, F2T_L0_DIR_HEAPREF) } else { (4, F2T_L0_SLAB_HEAPREF) };
-                let p = pin.data.byte_add(byte_off).cast::<u16>();
-                p.write_unaligned(p.read_unaligned() | bit);
+                let data = sift_pg_base::guard::opt_slice_mut(pin.data, byte_off + 2);
+                let v = u16::from_ne_bytes([data[byte_off], data[byte_off + 1]]) | bit;
+                data[byte_off..byte_off + 2].copy_from_slice(&v.to_ne_bytes());
             }
             return pin.finish(true, false, None, false);
         }

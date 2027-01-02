@@ -69,7 +69,8 @@ impl<'r> WalRecord<'r> {
         // that are used. Nothing changes them for the lifetime.
         let block = unsafe {
             let blocks = (&raw const (*record).blocks).cast::<DecodedBkpBlock>();
-            (i32::from(id) <= (*record).max_block_id).then(|| &*blocks.add(usize::from(id)))
+            let count = ((*record).max_block_id + 1).max(0) as usize;
+            opt_slice(blocks, count).get(usize::from(id))
         };
         block.filter(|block| block.in_use)
     }

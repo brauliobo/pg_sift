@@ -192,7 +192,9 @@ pub fn sql_meta_resize(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
     let rel = RelGuard::open_raw(fcinfo, TEST_ACCESS_EXCLUSIVE_LOCK, LOCK_NO)?;
     let new_sz = arg_i32(fcinfo, 1)? as u64;
     let pin = BufPin::read(rel.host(), 0, 0, BUF_LOCK_EXCL)?;
-    let was = unsafe { ptr::read_unaligned(pin.data.add(10).cast::<u16>()) };
+    let was = u16::from_ne_bytes(
+        unsafe { sift_pg_base::guard::opt_slice(pin.data, 12) }[10..12].try_into().unwrap_or([0; 2]),
+    );
     pin.finish(true, false, Some(new_sz), false)?;
     Ok(SqlRet::i32(i32::from(was)))
 }

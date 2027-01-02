@@ -107,14 +107,17 @@ impl<'p> RowSorter<'p> {
         // SAFETY: a virtual slot has room for each column; it refers to the row until the sort copies it.
         unsafe {
             clear(&mut *slot);
+            let ncols = last + 1;
+            let nulls = crate::guard::opt_slice_mut((*slot).tts_isnull, ncols);
+            let vals = crate::guard::opt_slice_mut((*slot).tts_values, ncols);
             let mut keys = keys.into_iter();
             for at in 0..last {
                 let key = keys.next().flatten();
-                *(*slot).tts_isnull.add(at) = key.is_none();
-                *(*slot).tts_values.add(at) = key.unwrap_or(0) as pg::Datum;
+                nulls[at] = key.is_none();
+                vals[at] = key.unwrap_or(0) as pg::Datum;
             }
-            *(*slot).tts_isnull.add(last) = false;
-            *(*slot).tts_values.add(last) = self.row.as_ptr().expose_provenance() as pg::Datum;
+            nulls[last] = false;
+            vals[last] = self.row.as_ptr().expose_provenance() as pg::Datum;
             Ok(guard(|| {
                 pg::ExecStoreVirtualTuple(slot);
                 pg::tuplesort_puttupleslot(state, slot);

@@ -44,10 +44,10 @@ pub extern "C" fn sift_rs_test_transform_log_stats(
             );
         }
         let text = format!("{r}|{h}|{w}|{s}|{ndir}");
-        let bytes = text.as_bytes();
-        let n = bytes.len().min(cap.saturating_sub(1));
-        sift_pg_base::guard::copy_opt(bytes.as_ptr(), out_buf.cast::<u8>(), n);
-        *out_buf.add(n) = 0;
+        sift_pg_base::cstr::write_cstr_buf(
+            sift_pg_base::guard::opt_slice_mut(out_buf.cast::<u8>(), cap),
+            text.as_bytes(),
+        );
         Ok(())
     });
 }

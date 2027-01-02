@@ -34,7 +34,7 @@ const F2T_FSM_NCLASSES: usize = 11;
 const F2T_COL_CMP_EQ: i32 = 1;
 const F2T_COL_CMP_IN: i32 = 7;
 unsafe extern "C" {
-    static sift_fsm_recycle_counters: CAtomicFsmRecycleCounters;
+    safe static sift_fsm_recycle_counters: CAtomicFsmRecycleCounters;
 }
 pub(super) fn slab_spec(rel: &HostRel) -> Result<CSiftPartSpec, SiftError> {
     let info = rel_info(rel, true)?;
@@ -262,16 +262,14 @@ pub fn sql_f2_fsm(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> 
 }
 pub fn sql_f2_fsm_recycle_stats(_fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     use core::sync::atomic::Ordering;
-    let (sl, sf, pg, rh, sc) = unsafe {
-        let c = &sift_fsm_recycle_counters;
-        (
-            c.slabs_recycled.load(Ordering::Relaxed),
-            c.suffix_blocks_recycled.load(Ordering::Relaxed),
-            c.pages_recycled.load(Ordering::Relaxed),
-            c.sparse_pages_rehomed.load(Ordering::Relaxed),
-            c.dir_scans.load(Ordering::Relaxed),
-        )
-    };
+    let c = &sift_fsm_recycle_counters;
+    let (sl, sf, pg, rh, sc) = (
+        c.slabs_recycled.load(Ordering::Relaxed),
+        c.suffix_blocks_recycled.load(Ordering::Relaxed),
+        c.pages_recycled.load(Ordering::Relaxed),
+        c.sparse_pages_rehomed.load(Ordering::Relaxed),
+        c.dir_scans.load(Ordering::Relaxed),
+    );
     SqlRet::text(&format!("slabs={sl} suffix={sf} pages={pg} rehomed={rh} scans={sc}"))
 }
 pub fn sql_f2_encs(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
@@ -313,7 +311,8 @@ pub fn sql_f2_leaf_zones(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, Sift
         let op = if arg_i32(fcinfo, 4)? == 0 { F2T_COL_CMP_EQ } else { F2T_COL_CMP_IN };
         let lit = arg_bytes(fcinfo, 5)?;
         let rc = requests::Storage { relation: rel.host().as_ptr().cast(), kind: 0, ..Default::default() }.run()?;
-        let col_def = &*(*rc.schema.cast::<CF2tColSchema>()).cols.add(leaf as usize);
+        let schema = &*rc.schema.cast::<CF2tColSchema>();
+        let col_def = &schema.cols()[leaf as usize];
         let mut val: CColValue = sift_pg_base::zero::FromZeros::new_zeroed();
         val.v_bits = lit.as_ptr() as usize as u64;
         val.len = lit.len() as u32;

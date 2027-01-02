@@ -326,9 +326,12 @@ pub fn sql_f2_array_layout(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, Si
                             )));
                         }
                         let nb = (lay.n_parents + 63) / 64;
+                        let block_off = sift_pg_base::guard::opt_slice(lay.block_elem_off, nb as usize + 1);
+                        let offsets = sift_pg_base::guard::opt_slice(lay.offsets, lay.n_parents as usize + 1);
+                        let lengths = sift_pg_base::guard::opt_slice(lay.lengths, lay.n_parents as usize);
                         for b in 0..=nb {
                             let idx = (b * 64).min(lay.n_parents) as usize;
-                            let (bo, oo) = (*lay.block_elem_off.add(b as usize), *lay.offsets.add(idx));
+                            let (bo, oo) = (block_off[b as usize], offsets[idx]);
                             if bo != oo {
                                 return Err(crate::f2::storage::common::corrupt_err(format!(
                                     "Granule {g}: block {b} of column {col} starts at element {bo}, not {oo}."
@@ -336,9 +339,7 @@ pub fn sql_f2_array_layout(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, Si
                             }
                         }
                         for r in 0..lay.n_parents as usize {
-                            let bad =
-                                { (*lay.offsets.add(r + 1)).wrapping_sub(*lay.offsets.add(r)) != *lay.lengths.add(r) };
-                            if bad {
+                            if offsets[r + 1].wrapping_sub(offsets[r]) != lengths[r] {
                                 return Err(crate::f2::storage::common::corrupt_err(format!(
                                     "Granule {g}: row {r} of column {col} has offsets that are not its length."
                                 )));

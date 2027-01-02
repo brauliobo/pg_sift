@@ -281,7 +281,7 @@ impl<'a> VacuumIndexes<'a> {
         assert!(at < self.results.len(), "index {at} of {}", self.results.len());
         let mut info = pg::IndexVacuumInfo::new_zeroed();
         // SAFETY: PostgreSQL opened as many indexes as there are results.
-        info.index = unsafe { *self.indexes.add(at) };
+        info.index = unsafe { crate::guard::opt_slice(self.indexes, self.results.len()) }[at];
         info.heaprel = self.heap.rel;
         info.estimated_count = estimated;
         info.message_level = pg::DEBUG2;

@@ -275,10 +275,11 @@ pub fn sql_f2_fsst(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError>
         let mut off = vec![0u32; nu + 1];
         let (mut coded, mut alone) = (0u32, true);
         for r in 0..nu {
-            let l = sift_fsst_encode(&*t, strs[r].as_ptr().cast(), lens[r], enc.as_mut_ptr().add(off[r] as usize));
+            let at = off[r] as usize;
+            let l = sift_fsst_encode(&*t, strs[r].as_ptr().cast(), lens[r], enc[at..].as_mut_ptr());
             off[r + 1] = off[r] + l;
             coded += l;
-            let dec = sift_fsst_decode(&*t, enc.as_ptr().add(off[r] as usize), l, one.as_mut_ptr());
+            let dec = sift_fsst_decode(&*t, enc[at..].as_ptr(), l, one.as_mut_ptr());
             alone &= dec == lens[r] && &one[..lens[r] as usize] == strs[r].as_slice();
         }
         enc[coded as usize] = 0;

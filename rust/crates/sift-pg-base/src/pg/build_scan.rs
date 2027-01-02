@@ -48,11 +48,8 @@ unsafe extern "C" fn row<T: BuildRows>(
     unsafe {
         super::frame::global::result(|| {
             let scan = &mut *state.cast::<BuildScan<'_, T>>();
-            let (mut row, mut null) = ([0; COLUMNS], [false; COLUMNS]);
-            for (i, (value, is_null)) in row.iter_mut().zip(&mut null).enumerate().take(scan.natts) {
-                (*value, *is_null) = (*values.add(i), *nulls.add(i));
-            }
-            scan.rows.row(&*tid, &row[..scan.natts], &null[..scan.natts])
+            let (row, null) = (crate::guard::opt_slice(values, scan.natts), crate::guard::opt_slice(nulls, scan.natts));
+            scan.rows.row(&*tid, row, null)
         })
     }
 }
