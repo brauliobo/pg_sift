@@ -64,7 +64,7 @@ fn sort_cells_by_key(cells: &mut [u8], n: usize, csize: usize) {
 pub unsafe extern "C" fn sift_preagg_v2_finish(b: *mut CPreaggBuild, len: *mut u64) -> *mut c_void {
     unsafe { (crate::host::bindings().preagg.sift_preagg_v2_finish_ng)(b, (*b).ng, len) }
 }
-pub unsafe fn sift_rs_preagg_v2_skip_granule(bld: &mut CPreaggBuild, g: u32) -> Result<(), SiftError> {
+pub fn sift_rs_preagg_v2_skip_granule(bld: &mut CPreaggBuild, g: u32) -> Result<(), SiftError> {
     unsafe {
         sift_rs_preagg_v2_grow(bld, g + 1)?;
         let nc = bld.plan.ncubes.max(0) as usize;
@@ -272,7 +272,7 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_preagg_v2_remap_images(
+pub fn sift_rs_preagg_v2_remap_images(
     bld: &mut CPreaggBuild,
     ng: u32,
     dicts: &[Option<&SiftDictEnc>],

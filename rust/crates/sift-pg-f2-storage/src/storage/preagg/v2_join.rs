@@ -84,6 +84,33 @@ fn copy_cells_impl(
         Ok(cells.len + dist.len - before)
     }
 }
+struct CubeCommit {
+    k: usize,
+    to: u32,
+    at: u64,
+    grown: u64,
+    bytes: u64,
+    ncells_after: u64,
+    extra_flags: u8,
+    fits: bool,
+}
+fn commit_granule_cube(bld: &mut CPreaggBuild, c: CubeCommit) -> bool {
+    let cd = &bld.plan.cube[c.k];
+    let elements = (cd.flags & SIFT_PCUBE_ELEMENTS) != 0;
+    let exempt = ((bld.plan.exempt >> c.k) & 1) != 0;
+    let ok = c.fits
+        && sift_preagg_build_fits(bld, bld.ng, &bld.dist, c.k as i32, c.grown, c.ncells_after)
+        && unsafe { (*bld.budget).fits(exempt, elements, c.bytes) };
+    if ok {
+        unsafe { (*bld.budget).spend(exempt, elements, c.bytes) };
+        bld.ncells[c.k] = c.ncells_after as u32;
+        bld.cube_flags[c.k] |= c.extra_flags & SIFT_PCUBE_NULL_GROUPS;
+    } else {
+        bld.cells[c.k].len = c.at;
+    }
+    unsafe { bld.first[c.k].add((c.to + 1) as usize).write(bld.ncells[c.k]) };
+    ok
+}
 /// Copies the cells of granule `from` of a summary to granule `to` of a build. Returns `false` if a cube was left out.
 ///
 /// # Safety
@@ -106,38 +133,41 @@ pub unsafe fn sift_preagg_v2_copy_granule(
         let mut complete = true;
         for (k, cd) in cubes.iter().enumerate() {
             let (at, dat, csize) = (bld.cells[k].len, bld.dist.len, cd.cell_size() as u64);
-            let elements = (cd.flags & SIFT_PCUBE_ELEMENTS) != 0;
-            let exempt = ((bld.plan.exempt >> k) & 1) != 0;
             bld.first[k].add(to as usize).write(bld.ncells[k]);
             let bytes = copy_cells_impl(section, source.wire_layout, cubes, k, from, &mut bld.cells[k], &mut bld.dist)?;
-            let ncells = u64::from(bld.ncells[k]) + (bld.cells[k].len - at) / csize;
             let grown = bld.cells[k].len - at;
-            let mut fits = sift_preagg_build_fits(&*bld, bld.ng, &bld.dist, k as i32, grown, ncells)
-                && (*bld.budget).fits(exempt, elements, bytes);
-            if let Some(map_key) = map_key.as_deref_mut().filter(|_| fits) {
-                fits = map_keys(
-                    cd,
-                    sift_pg_base::guard::opt_slice_mut(bld.cells[k].data.add(at as usize), grown as usize),
-                    map_key,
-                )?;
+            let ncells = u64::from(bld.ncells[k]) + grown / csize;
+            let mut fits = true;
+            if let Some(map_key) = map_key.as_deref_mut() {
+                let elements = (cd.flags & SIFT_PCUBE_ELEMENTS) != 0;
+                let exempt = ((bld.plan.exempt >> k) & 1) != 0;
+                if sift_preagg_build_fits(&*bld, bld.ng, &bld.dist, k as i32, grown, ncells)
+                    && (*bld.budget).fits(exempt, elements, bytes)
+                {
+                    fits = map_keys(
+                        cd,
+                        sift_pg_base::guard::opt_slice_mut(bld.cells[k].data.add(at as usize), grown as usize),
+                        map_key,
+                    )?;
+                } else {
+                    fits = false;
+                }
             }
-            if fits {
-                (*bld.budget).spend(exempt, elements, bytes);
-                bld.ncells[k] = ncells as u32;
-                bld.cube_flags[k] |= cd.flags & SIFT_PCUBE_NULL_GROUPS;
-            } else {
-                bld.cells[k].len = at;
+            let ok = commit_granule_cube(
+                bld,
+                CubeCommit { k, to, at, grown, bytes, ncells_after: ncells, extra_flags: cd.flags, fits },
+            );
+            if !ok {
                 bld.dist.len = dat;
             }
-            bld.first[k].add((to + 1) as usize).write(bld.ncells[k]);
-            complete &= fits;
+            complete &= ok;
         }
         Ok(complete)
     }
 }
 
 /// Maps the keys in a span of cells that are codes. Returns `false` if one cannot be.
-unsafe fn map_keys(cd: &SiftPreaggCubeDesc, cells: &mut [u8], map_key: &mut MapKey<'_>) -> Result<bool, SiftError> {
+fn map_keys(cd: &SiftPreaggCubeDesc, cells: &mut [u8], map_key: &mut MapKey<'_>) -> Result<bool, SiftError> {
     let is_code = |d: usize| cd.dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE || cd.dim_kind[d] == SIFT_PDIM_DICT32;
     for cell in cells.chunks_exact_mut(cd.cell_size()) {
         // SAFETY: a whole cell is at each step of the span.
@@ -165,12 +195,9 @@ pub(crate) unsafe fn sift_rs_preagg_v2_put_granule_cells(
 ) -> Result<bool, SiftError> {
     unsafe {
         let k = cube as usize;
-        let cd = &bld.plan.cube[k];
-        let csize = cd.cell_size() as u64;
+        let csize = bld.plan.cube[k].cell_size() as u64;
         let bytes = cells.len() as u64;
-        let ncells = (bytes / csize) as u32;
-        let elements = (cd.flags & SIFT_PCUBE_ELEMENTS) != 0;
-        let exempt = ((bld.plan.exempt >> k) & 1) != 0;
+        let ncells = u64::from(bld.ncells[k]) + bytes / csize;
         build_seal_impl(bld, to)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(bld.cx);
         let at = bld.cells[k].len;
@@ -181,18 +208,10 @@ pub(crate) unsafe fn sift_rs_preagg_v2_put_granule_cells(
         if bytes > 0 {
             let _ = part_buf_append(&mut bld.cells[k], cells);
         }
-        let fits =
-            sift_preagg_build_fits(bld, bld.ng, &bld.dist, cube, bytes, u64::from(bld.ncells[k]) + u64::from(ncells))
-                && (*bld.budget).fits(exempt, elements, bytes);
-        if fits {
-            (*bld.budget).spend(exempt, elements, bytes);
-            bld.ncells[k] += ncells;
-            bld.cube_flags[k] |= extra_flags & SIFT_PCUBE_NULL_GROUPS;
-        } else {
-            bld.cells[k].len = at;
-        }
-        bld.first[k].add((to + 1) as usize).write(bld.ncells[k]);
-        Ok(fits)
+        Ok(commit_granule_cube(
+            bld,
+            CubeCommit { k, to, at, grown: bytes, bytes, ncells_after: ncells, extra_flags, fits: true },
+        ))
     }
 }
 pub unsafe fn sift_rs_preagg_v2_join<'a>(

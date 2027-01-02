@@ -428,7 +428,6 @@
 10	fn	sift_rs_granule_point_f8
 25	fn	sift_rs_lineage_build_from_inputs
 14	fn	sift_rs_plan_cache_retire
-24	fn	sift_rs_preagg_v2_put_granule_cells
 18	fn	sift_rs_scope_build_member_router
 9	fn	sift_rs_scope_layout
 14	fn	sift_rs_scope_route_member

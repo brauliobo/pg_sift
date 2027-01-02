@@ -76,7 +76,7 @@ impl SiftPreaggReadSpec {
     ///
     /// # Safety
     /// The output pointers are null or writable.
-    pub(crate) unsafe fn report_budget(&self, work: f64, all_blocks: bool) {
+    pub(crate) fn report_budget(&self, work: f64, all_blocks: bool) {
         // SAFETY: as required of the caller.
         unsafe {
             if let Some(out) = self.budget_work.as_mut() {

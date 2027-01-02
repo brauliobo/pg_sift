@@ -320,7 +320,7 @@ pub(crate) fn sift_preagg_v2_rank_leaves(bld: &mut CPreaggBuild, base: c_int, n:
         }
     }
 }
-pub unsafe fn sift_preagg_build_fits(
+pub fn sift_preagg_build_fits(
     b: &CPreaggBuild,
     ng: u32,
     dist: &SiftPartBuf,

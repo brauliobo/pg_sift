@@ -1,7 +1,7 @@
 use sift_pg_base::pg::{McxtOps, McxtRef};
 
 impl CPreaggPart {
-    unsafe fn read_context(&self) -> McxtRef<'_> {
+    fn read_context(&self) -> McxtRef<'_> {
         unsafe { McxtRef::from_raw((crate::host::bindings().preagg.sift_r3_chunk_ctx)(self.read.cast()).cast()) }
     }
 }

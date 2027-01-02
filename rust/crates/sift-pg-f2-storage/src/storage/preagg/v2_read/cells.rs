@@ -190,7 +190,7 @@ pub(super) fn unpack_cells_into(
     rspec: Option<&SiftPreaggReadSpec>,
     out: &mut CPreaggGran,
 ) -> Result<bool, SiftError> {
-    let read_cx = unsafe { pp.read_context() };
+    let read_cx = pp.read_context();
     if !byte_dir {
         let dst = cell_dest(r, read_cx, borrow, mlen, out)?;
         out.cells = dst.as_mut_ptr().cast();
@@ -242,7 +242,7 @@ fn slab_reserve<T>(off: &mut usize, count: usize) -> usize {
 }
 
 #[inline]
-unsafe fn slab_write_copy<'a, T: Copy>(base: &'a mut [u8], off: &mut usize, src: &[T]) -> &'a mut [T] {
+fn slab_write_copy<'a, T: Copy>(base: &'a mut [u8], off: &mut usize, src: &[T]) -> &'a mut [T] {
     let at = slab_reserve::<T>(off, src.len());
     let bytes = &mut base[at..at + size_of_val(src)];
     unsafe {
@@ -430,7 +430,7 @@ pub(super) fn unpack_planned_soa_into(
         '_,
     >,
 ) -> Result<bool, SiftError> {
-    let read_cx = unsafe { pp.read_context() };
+    let read_cx = pp.read_context();
     if c_spec.soa_only && plan.slice_kind != SIFT_SOA_SLICE_ROW {
         let ok = unpack_planned_soa_only(cd, plan, blocks, r_spec, c_spec, r, read_cx, borrow, out)?;
         if ok {

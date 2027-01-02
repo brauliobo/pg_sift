@@ -183,7 +183,7 @@ fn preagg_dims_soa_codec_float_and_rollup_ffi_roundtrip() {
     let mut pbuf = SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
     // SAFETY: valid slices and buffer.
     unsafe {
-        let codec = sift_soa_encode_u64(vals.as_ptr(), vals.len() as u32, false, true, &mut pbuf);
+        let codec = sift_soa_encode_u64(vals.as_ptr(), vals.len() as u32, false, true, Some(&mut pbuf));
         let mut decoded = vec![0u64; vals.len()];
         assert!(sift_soa_decode_u64(codec, pbuf.data, pbuf.len as u32, vals.len() as u32, false, decoded.as_mut_ptr()));
         assert_eq!(decoded, vals);
@@ -195,7 +195,7 @@ fn preagg_dims_soa_codec_float_and_rollup_ffi_roundtrip() {
     let mut bbuf = SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
     // SAFETY: valid slice and buffer.
     unsafe {
-        sift_soa_put_bitmap(flags.as_ptr(), flags.len() as u32, &mut bbuf);
+        sift_soa_put_bitmap(flags.as_ptr(), flags.len() as u32, Some(&mut bbuf));
         assert!(bbuf.len > 0);
         sift_host_free(bbuf.data.cast());
     }

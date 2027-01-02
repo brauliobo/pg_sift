@@ -32,7 +32,7 @@ pub struct PreaggSection<'a> {
 
 /// Names the damaged part of `rel` in a corruption error without a report of its own; other errors stay as they are.
 #[cold]
-unsafe fn name_part(rel: &HostRel, part: &CSiftPart, error: SiftError) -> SiftError {
+fn name_part(rel: &HostRel, part: &CSiftPart, error: SiftError) -> SiftError {
     let unnamed = matches!(error.kind(), SiftErrorKind::CorruptIndex { .. }) && error.report().is_none();
     if !unnamed {
         return error;

@@ -197,7 +197,7 @@ fn unpack_planned_from_full_slice(
     })
 }
 
-unsafe fn read_planned_soa_blocks(
+fn read_planned_soa_blocks(
     ReadPlannedSoaArgs { rel, pp, cd, r, from, hdr_slice, plan, r_spec, c_spec, borrow, out }: ReadPlannedSoaArgs<'_>,
     scratch: &mut GranReadScratch,
 ) -> Result<(), SiftError> {
@@ -471,7 +471,7 @@ pub(super) fn gran_read_stored(
         Ok(())
     }
 }
-unsafe fn cell_matches_fill_spec(cd: &SiftPreaggCubeDesc, hdr: &SiftPreaggGroupHdr, spec: &SiftPreaggReadSpec) -> bool {
+fn cell_matches_fill_spec(cd: &SiftPreaggCubeDesc, hdr: &SiftPreaggGroupHdr, spec: &SiftPreaggReadSpec) -> bool {
     unsafe {
         let nd = usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS);
         for d in 0..nd {
@@ -523,7 +523,7 @@ unsafe fn cell_matches_fill_spec(cd: &SiftPreaggCubeDesc, hdr: &SiftPreaggGroupH
         true
     }
 }
-unsafe fn filter_cells_in_place(
+fn filter_cells_in_place(
     cd: &SiftPreaggCubeDesc,
     gran: &mut CPreaggGran,
     csize: usize,
