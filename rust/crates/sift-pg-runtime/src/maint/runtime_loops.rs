@@ -444,31 +444,26 @@ pub fn sift_maint_launcher_register() {
     RT.with(|r| r.borrow_mut().launcher_registered = true);
     sift_rs_sched_cfg_set_launcher(true);
     pg_call(|| {
-        let _ = unsafe {
-            pg::dsm_code_id(
-                c"sift_maint_sched_launcher_main".as_ptr(),
-                c"sift maintenance launcher".as_ptr(),
-                c"sift maintenance launcher".as_ptr(),
-                ptr::null(),
-                false,
-                0,
-            )?
-        };
+        let _ = pg::dsm_code_id(
+            c"sift_maint_sched_launcher_main",
+            c"sift maintenance launcher",
+            c"sift maintenance launcher",
+            None,
+            false,
+            0,
+        )?;
         Ok(())
     });
 }
 fn spawn_startup_rescan(table: &Table) {
     if RT.with(|r| r.borrow().async_on) && !table.refuses_workers() {
-        // SAFETY: the names are constants, and this worker takes no ticket.
-        let _ = unsafe {
-            sift_maint_spawn_dynamic(
-                c"sift_maint_startup_rescan_main".as_ptr(),
-                c"sift maintenance startup rescan".as_ptr(),
-                c"sift maintenance".as_ptr(),
-                0,
-                ptr::null(),
-            )
-        };
+        let _ = sift_maint_spawn_dynamic(
+            c"sift_maint_startup_rescan_main",
+            c"sift maintenance startup rescan",
+            c"sift maintenance",
+            0,
+            None,
+        );
     }
 }
 pub extern "C" fn sift_rs_maint_sched_launcher_main() {

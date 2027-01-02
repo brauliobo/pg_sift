@@ -329,7 +329,7 @@ pub unsafe extern "C" fn sift_maint_register_worker(index: *mut sift_abi::HostRe
     });
     ok
 }
-pub unsafe extern "C" fn sift_maint_stay_begin(indexoid: u32, kind: u32) -> bool {
+pub extern "C" fn sift_maint_stay_begin(indexoid: u32, kind: u32) -> bool {
     let mut ok = false;
     pg_call(|| {
         ok = pg::set_locktag_advisory(i64::from(kind), indexoid, 1)?;
@@ -337,9 +337,10 @@ pub unsafe extern "C" fn sift_maint_stay_begin(indexoid: u32, kind: u32) -> bool
     });
     ok
 }
-pub unsafe extern "C" fn sift_maint_schedule_f1_retry(index: *mut HostRel, not_before: i64) {
-    // SAFETY: C passes an open index.
-    schedule_f1_retry(unsafe { &*index }, not_before);
+pub extern "C" fn sift_maint_schedule_f1_retry(index: Option<&HostRel>, not_before: i64) {
+    if let Some(index) = index {
+        schedule_f1_retry(index, not_before);
+    }
 }
 pub(super) fn schedule_f1_retry(index: &HostRel, not_before: i64) {
     if index.persistence() == RELPERSISTENCE_TEMP
@@ -423,7 +424,11 @@ pub fn sift_maint_busy(max_active: c_int) -> bool {
 }
 pub unsafe extern "C" fn sift_maint_worker_connect(main_arg: usize, errctx: *mut c_void) -> u32 {
     let oid = main_arg as u32;
-    unsafe { sift_maint_context(&mut *errctx.cast(), oid) };
+    if let Some(ctx) =
+        unsafe { errctx.cast::<core::mem::MaybeUninit<sift_pg_sys::pg::ErrorContextCallback>>().as_mut() }
+    {
+        unsafe { sift_maint_context(ctx, oid) };
+    }
     oid
 }
 pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step: *const c_void) {

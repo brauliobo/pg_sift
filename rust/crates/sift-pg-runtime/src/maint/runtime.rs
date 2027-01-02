@@ -212,16 +212,8 @@ pub(super) fn spawn_worker(db: u32, mut t: CMaintTicket) -> bool {
     } else {
         u8::from(!async_on)
     };
-    let name = format!("sift maintenance of database {db}\0");
-    unsafe {
-        sift_maint_spawn_dynamic(
-            c"sift_maint_sched_worker_main".as_ptr(),
-            name.as_ptr().cast(),
-            c"sift maintenance".as_ptr(),
-            db,
-            &t,
-        )
-    }
+    let name = std::ffi::CString::new(format!("sift maintenance of database {db}")).unwrap_or_default();
+    sift_maint_spawn_dynamic(c"sift_maint_sched_worker_main", &name, c"sift maintenance", db, Some(&t))
 }
 pub(super) fn should_yield(tier: u32, now: i64) -> bool {
     let (shared, worker) = RT.with(|r| {

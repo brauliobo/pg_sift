@@ -415,13 +415,12 @@ pub unsafe extern "C" fn sift_vacuum_defer(
 fn online_shrink_impl(ops: &HostMaintOps, index: &HostRel, elevel: c_int) -> Result<u64, SiftError> {
     pg::maint_buffer_above_shrink(ops, index, i64::from(elevel))
 }
-pub unsafe extern "C" fn sift_rs_maint_online_fallback_body(
-    ops: *const HostMaintOps,
-    index: *mut HostRel,
+pub extern "C" fn sift_rs_maint_online_fallback_body(
+    ops: Option<&HostMaintOps>,
+    index: Option<&HostRel>,
     elevel: c_int,
 ) {
-    // SAFETY: C passes its operation table and the open index.
-    let (ops, index) = unsafe { (&*ops, &*index) };
+    let (Some(ops), Some(index)) = (ops, index) else { return };
     pg_call(|| {
         let moved = online_shrink_impl(ops, index, elevel)?;
         let budget = pg::maint_space_budget(index, elevel, false)?;

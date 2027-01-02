@@ -24,18 +24,16 @@ unsafe fn slot_at(c: &SiftPinCache, i: c_int) -> *mut SiftCacheSlot {
     unsafe { c.slots.cast::<u8>().add((i as usize) * c.stride) }.cast::<SiftCacheSlot>()
 }
 #[inline]
-unsafe fn lru_add(q: &mut SiftPinLru, node: *mut dlist_node, held: bool) {
+fn lru_add(q: &mut SiftPinLru, node: &mut dlist_node, held: bool) {
     unsafe {
         let target = if held { ptr::addr_of_mut!(q.held) } else { ptr::addr_of_mut!(q.eligible) };
         dlist::push_last(target, node);
     }
 }
 #[inline]
-unsafe fn lru_move(q: *mut SiftPinLru, node: *mut dlist_node, held: bool) {
-    unsafe {
-        dlist::unlink(node);
-        lru_add(&mut *(q), node, held);
-    }
+fn lru_move(q: &mut SiftPinLru, node: &mut dlist_node, held: bool) {
+    unsafe { dlist::unlink(node) };
+    lru_add(q, node, held);
 }
 unsafe extern "C" fn release_slot(arg: *mut c_void) {
     unsafe {
@@ -193,7 +191,7 @@ pub unsafe fn sift_pin_cache_touch(c: *mut SiftPinCache, s: *mut SiftCacheSlot) 
     unsafe {
         let (cache, slot) = (&mut *c, &mut *s);
         slot.used = crate::crt::cachebudget_evict::sift_cache_tick();
-        lru_move(&raw mut cache.lru, &raw mut slot.node, slot.pins != 0);
+        lru_move(&mut cache.lru, &mut slot.node, slot.pins != 0);
     }
 }
 pub unsafe fn sift_pin_cache_fill(c: *mut SiftPinCache, s: *mut SiftCacheSlot, cx: *mut HostMemCtx) {
@@ -210,7 +208,7 @@ pub unsafe fn sift_pin_cache_fill(c: *mut SiftPinCache, s: *mut SiftCacheSlot, c
             in_use: true,
             stale: false,
         };
-        lru_add(&mut cache.lru, &raw mut slot.node, false);
+        lru_add(&mut cache.lru, &mut slot.node, false);
     }
 }
 pub(crate) unsafe fn sift_cache_pin_register(

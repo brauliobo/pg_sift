@@ -399,21 +399,22 @@ pub(super) fn derived_step(oid: u32) -> Result<i32, SiftError> {
     Ok(out as i32)
 }
 #[inline]
-pub(super) unsafe fn dsm_code_id(
-    fn_name: *const c_char,
-    name: *const c_char,
-    btype: *const c_char,
-    ticket: *const u8,
+pub(super) fn dsm_code_id(
+    fn_name: &CStr,
+    name: &CStr,
+    btype: &CStr,
+    ticket: Option<&sift_maint::maint_shm_types::CMaintTicket>,
     dynamic: bool,
     db: u32,
 ) -> Result<bool, SiftError> {
     let mut out = 0u64;
+    let ticket_ptr = ticket.map_or(ptr::null(), |t| core::ptr::from_ref(t).cast());
     unsafe {
         host_result!(sift_pg_maint_dsm_code_id(
-            fn_name,
-            name,
-            btype,
-            ticket,
+            fn_name.as_ptr(),
+            name.as_ptr(),
+            btype.as_ptr(),
+            ticket_ptr,
             u64::from(dynamic),
             u64::from(db),
             &mut out

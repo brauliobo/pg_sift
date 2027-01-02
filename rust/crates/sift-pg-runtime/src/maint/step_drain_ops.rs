@@ -228,16 +228,16 @@ pub(crate) fn sift_maint_drain_install() {
     pg_call(pg::prev_utility_install);
 }
 /* ---- 4. Startup Rescan, Worker Build Check, SQL Promote & Merge ---- */
-pub unsafe fn sift_maint_spawn_dynamic(
-    fn_name: *const c_char,
-    name: *const c_char,
-    btype: *const c_char,
+pub fn sift_maint_spawn_dynamic(
+    fn_name: &core::ffi::CStr,
+    name: &core::ffi::CStr,
+    btype: &core::ffi::CStr,
     db: u32,
-    t: *const CMaintTicket,
+    t: Option<&CMaintTicket>,
 ) -> bool {
     let mut ok = false;
     pg_call(|| {
-        ok = unsafe { pg::dsm_code_id(fn_name, name, btype, t.cast(), true, db)? };
+        ok = pg::dsm_code_id(fn_name, name, btype, t, true, db)?;
         Ok(())
     });
     ok

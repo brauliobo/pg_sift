@@ -38,18 +38,19 @@ pub unsafe extern "C" fn sift_col_leaf_clustering(
         };
     }
 }
-pub unsafe extern "C" fn sift_col_emit_clustering_row(
-    rsi: *mut ReturnSetInfo,
-    index: *mut sift_abi::HostRel,
+pub extern "C" fn sift_col_emit_clustering_row(
+    rsi: Option<&mut ReturnSetInfo>,
+    index: Option<&sift_abi::HostRel>,
     c: c_int,
-    def: *const SiftColDef,
+    def: Option<&SiftColDef>,
     units: i64,
-    lc: *const SiftLeafClust,
+    lc: Option<&SiftLeafClust>,
     scored: bool,
 ) {
+    let (Some(rsi), Some(index), Some(def)) = (rsi, index, def) else { return };
     unsafe {
-        sift_pg_base::pg::frame::pg_result(index, || {
-            sift_flip7_col_emit_cluster_row(&mut *rsi, &*index, c, &*def, units, scored.then(|| &*lc))
+        sift_pg_base::pg::frame::pg_result(index.as_ptr(), || {
+            sift_flip7_col_emit_cluster_row(rsi, index, c, def, units, scored.then_some(lc).flatten())
         });
     }
 }
