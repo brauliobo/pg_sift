@@ -128,17 +128,7 @@ pub(crate) fn sift_agg_preagg_repatch_cells(
                     *slot = true
                 }
             }
-            if !sift_f2e_pg_repatch_apply(
-                cd,
-                o,
-                core::ptr::from_mut(gran.raw()).cast(),
-                want.as_ptr(),
-                m,
-                rows.as_ptr(),
-                values.as_ptr(),
-                isnull.as_ptr(),
-                rows.len() as u16,
-            )? {
+            if !sift_f2e_pg_repatch_apply(cd, o, gran.raw(), &want, m, &rows, &values, &isnull)? {
                 return Ok(false);
             }
         }

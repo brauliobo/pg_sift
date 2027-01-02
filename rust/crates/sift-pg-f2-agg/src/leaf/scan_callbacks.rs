@@ -95,7 +95,7 @@ pub unsafe extern "C" fn sift_f2_amendscan(scan: *mut c_void) {
         pg_global::result(|| scan_amendscan_impl(&*scan.cast()));
     }
 }
-unsafe fn held_pin(pin: *mut CSiftF2PartPin) -> PartPin {
+fn held_pin(pin: &mut CSiftF2PartPin) -> PartPin {
     unsafe { PartPin::new_unchecked(pin) }
 }
 pub unsafe fn sift_f2_part_dicts_answer(
@@ -108,7 +108,8 @@ pub unsafe fn sift_f2_part_dicts_answer(
 ) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
-            *out = pa_part_dicts_answer_impl(&*rel, ScanState::of(&*s.cast()), hcd, held_pin(pin), !px.is_null())?;
+            *out =
+                pa_part_dicts_answer_impl(&*rel, ScanState::of(&*s.cast()), hcd, held_pin(&mut *pin), !px.is_null())?;
             Ok(())
         })
     }
@@ -124,7 +125,7 @@ pub unsafe fn sift_f2_zones_answer(
 ) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
-            *out = pa_zones_answer_impl(&*rel, ScanState::of(&*s.cast()), held_pin(pin), hcd, &*d, px.as_ref())?;
+            *out = pa_zones_answer_impl(&*rel, ScanState::of(&*s.cast()), held_pin(&mut *pin), hcd, &*d, px.as_ref())?;
             Ok(())
         })
     }
@@ -250,14 +251,14 @@ pub(crate) unsafe extern "C" fn sift_agg_scan_run_arms(
         });
     }
 }
-pub(crate) unsafe fn sift_f2_scan_survey(scan: *mut sift_abi::HostF2Scan) -> u64 {
-    if scan.is_null() {
+pub(crate) fn sift_f2_scan_survey(scan: Option<&mut sift_abi::HostF2Scan>) -> u64 {
+    let Some(scan) = scan else {
         return 0;
-    }
+    };
     let mut r = 0u64;
     unsafe {
         pg_global::result(|| {
-            r = crate::common::call_eb(|eb| crate::leaf::pg::sift_f2as_pg_scan_survey(&mut *scan, eb))?;
+            r = crate::common::call_eb(|eb| crate::leaf::pg::sift_f2as_pg_scan_survey(scan, eb))?;
             Ok(())
         });
     }

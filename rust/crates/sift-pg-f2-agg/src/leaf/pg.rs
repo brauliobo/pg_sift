@@ -53,8 +53,8 @@ const _: () = {
 };
 pub(crate) use sift_pg_f2_storage::manifest::col_delta::cd_att_bit;
 #[inline]
-pub unsafe fn cdi_gran_remaps(gm: *const CSiftColDeltaGranMap) -> bool {
-    !gm.is_null() && (unsafe { (*gm).attnum_bloom } & cd_att_bit(SIFT_CD_ATT_TID_REMAP)) != 0
+pub fn cdi_gran_remaps(gm: Option<&CSiftColDeltaGranMap>) -> bool {
+    gm.is_some_and(|g| (g.attnum_bloom & cd_att_bit(SIFT_CD_ATT_TID_REMAP)) != 0)
 }
 #[inline]
 pub const fn dvd_part_takes(d: &CSiftPartDesc) -> bool {

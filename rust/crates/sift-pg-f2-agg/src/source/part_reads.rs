@@ -47,14 +47,14 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
         let mut rb = ptr::null_mut();
         call_eb(|eb| {
             sift_f2as_pg_l0_slab_read(
-                ctx.index,
+                &*ctx.index,
                 e.part_id,
-                e,
+                Some(e),
                 l0_head,
                 &mut rb,
                 &f.spec,
-                ctx.snap,
-                want.as_ptr(),
+                ctx.snap.as_ref(),
+                Some(&want),
                 sorted,
                 eb,
             );

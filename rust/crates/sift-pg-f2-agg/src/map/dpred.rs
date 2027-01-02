@@ -49,24 +49,23 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred, Sif
 use sift_pg_table::col::api::SiftColSchema;
 /* ---- 3. map_preagg_dim_cell / preagg_source_pred / preagg_pred_dpred ---- */
 #[inline]
-unsafe fn f2as_gather_pay(
+fn f2as_gather_pay(
     dim: StarDimView<'_>,
     dr: u32,
     used: u32,
-    vec_base: *const u8,
-    valid_base: *const *mut u64,
+    vecs: &[sift_pg_agg_exec::CSiftVec],
+    valids: &[*mut u64],
     n: u32,
 ) -> Result<(), SiftError> {
-    use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
+    use sift_pg_agg_exec::CSiftStrView;
     unsafe {
         let mut mask = used;
         let nu = n as usize;
         let nword = (n >> 6) as usize;
-        let vec_p: *const CSiftVec = vec_base.cast();
         while mask != 0 {
             let p = mask.trailing_zeros() as usize;
             mask &= mask - 1;
-            let v = &opt_slice(vec_p, p + 1)[p];
+            let v = &vecs[p];
             let mut dst = SvecMut::from_raw(v.ty(), v.data_mut_ptr(), nu + 1)?;
             let valid = if let SvecMut::StrView(xs) = dst {
                 let sv = if dr == 0 { None } else { pay_str(dim, p, dr - 1) };
@@ -84,8 +83,7 @@ unsafe fn f2as_gather_pay(
                 valid
             };
             if valid {
-                let vp = opt_slice(valid_base, p + 1)[p];
-                opt_slice_mut(vp, nword + 1)[nword] |= 1u64 << (n & 63);
+                opt_slice_mut(valids[p], nword + 1)[nword] |= 1u64 << (n & 63);
             }
         }
         Ok(())
@@ -157,60 +155,48 @@ pub(crate) fn map_dim_cell(
         let ldim = state.dim_ctx.ldim;
         let lused = state.dim_ctx.ldim_pay_used;
         if ldim >= 0 && lused != 0 {
-            f2as_gather_pay(
-                u.dim(ldim),
-                state.dim_ctx.ldim_row,
-                lused,
-                (&raw const state.dim_ctx.lvec).cast(),
-                (&raw const state.dim_ctx.lvalid).cast(),
-                n,
-            )?;
+            f2as_gather_pay(u.dim(ldim), state.dim_ctx.ldim_row, lused, &state.dim_ctx.lvec, &state.dim_ctx.lvalid, n)?;
         }
         let kdim = state.dim_ctx.kdim;
         let kused = state.dim_ctx.kdim_pay_used;
         let krow = state.dim_ctx.kdim_row;
         if kdim >= 0 && kused != 0 && krow != 0 {
-            f2as_gather_pay(
-                u.dim(kdim),
-                krow,
-                kused,
-                (&raw const state.dim_ctx.kvec).cast(),
-                (&raw const state.dim_ctx.kvalid).cast(),
-                n,
-            )?;
+            f2as_gather_pay(u.dim(kdim), krow, kused, &state.dim_ctx.kvec, &state.dim_ctx.kvalid, n)?;
         }
         Ok(())
     }
 }
-pub(crate) unsafe fn map_dim_open_pgexpr(
-    spec: *const CSiftAggSpec,
-    e: *mut c_void,
-    vars: *mut sift_abi::PgList,
+pub(crate) fn map_dim_open_pgexpr(
+    spec: &CSiftAggSpec,
+    e: &PgNode,
+    vars: Option<&mut sift_abi::PgList>,
     pin: &[CMapAggPgIn],
-    cache_slot: *mut *mut *mut CSiftAggPgExpr,
+    cache_slot: Option<&mut *mut *mut CSiftAggPgExpr>,
     ncache: c_int,
     idx: c_int,
 ) -> Result<(*mut c_void, bool), SiftError> {
     unsafe {
-        let exec = (*spec).exec.cast::<CSiftAggExec>();
+        let exec = spec.exec.cast::<CSiftAggExec>();
         let ps = if exec.is_null() { ptr::null_mut() } else { (*exec).ps };
-        let restype = expr_base_type(&*e.cast::<PgNode>())?;
+        let restype = expr_base_type(e)?;
+        let vars_p = vars.map_or(ptr::null_mut(), ptr::from_mut);
+        let e_p = ptr::from_ref(e).cast_mut();
         let open = |cx: *mut sift_abi::HostMemCtx, ps: *mut sift_pg_sys::pg::PlanState| {
             let mut opened = ptr::null_mut();
             let nin = pin.len() as c_int;
             pg_try(|eb| {
                 let pin = pin.as_ptr().cast_mut().cast();
-                scan::sift_pg_f2scan_agg_pgexpr_open(cx, ps, e.cast(), vars.cast(), &raw mut opened, pin, nin, eb)
+                scan::sift_pg_f2scan_agg_pgexpr_open(cx, ps, e_p.cast(), vars_p.cast(), &raw mut opened, pin, nin, eb)
             })?;
             (*opened.cast::<CSiftAggPgExpr>()).restype = restype;
             Ok::<*mut c_void, SiftError>(opened.cast())
         };
-        if !sift_agg_pgexpr_exec(e.cast()) {
+        if !sift_agg_pgexpr_exec(e_p.cast()) {
             return Ok((open(f2_cur_mcxt().cast(), ptr::null_mut())?, true));
         }
-        if ps.is_null() || cache_slot.is_null() {
+        let Some(cache_slot) = cache_slot.filter(|_| !ps.is_null()) else {
             return Ok((ptr::null_mut(), false));
-        }
+        };
         let ncache = ncache.max(1) as usize;
         let estate = sift_pg_base::sys::pg_planstate_state(ps.cast());
         let query_cx: *mut sift_abi::HostMemCtx = sift_pg_base::sys::pg_estate_query_cxt(estate.cast()).cast();
@@ -239,10 +225,7 @@ pub(crate) fn map_dim_init_resid(state: &mut CMapPreagg<'_>) -> Result<bool, sif
         if !state.list_ext.is_null() || resid.is_null() {
             return Ok(true);
         }
-        let cache_slot = match state.run.spec().exec.cast::<CSiftAggExec>().as_mut() {
-            Some(exec) => (&raw mut exec.map_resid).cast(),
-            None => ptr::null_mut(),
-        };
+        let mut cache_slot = state.run.spec().exec.cast::<CSiftAggExec>().as_mut().map(|exec| &mut exec.map_resid);
         let quals = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(resid.cast());
         let nquals = quals.len() as c_int;
         for (i, qual) in quals.enumerate() {
@@ -254,7 +237,15 @@ pub(crate) fn map_dim_init_resid(state: &mut CMapPreagg<'_>) -> Result<bool, sif
             if !sift_pg_map_pgexpr_vars(qual.cast::<PgNode>().as_ref(), &mut vars)? {
                 return Ok(false);
             }
-            let Some(opened) = open_rcol_expr(state, qual, vars, cache_slot, nquals, i as c_int)? else {
+            let Some(opened) = open_rcol_expr(
+                state,
+                &*qual.cast::<PgNode>(),
+                vars.as_mut(),
+                cache_slot.as_deref_mut(),
+                nquals,
+                i as c_int,
+            )?
+            else {
                 return Ok(false);
             };
             state.dim_ctx.resid_uses_elem0 |= opened.src_kind[..opened.nin as usize].contains(&MJ_SRC_ELEM0);

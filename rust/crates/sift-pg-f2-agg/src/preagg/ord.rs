@@ -401,7 +401,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_survey(s: *const CSiftHybrid
                 state.n_ext_preds.set(n_ext_preds);
                 state.bridge_parts_skipped.set(ptr::null_mut());
             }
-            let n = sift_f2_scan_survey(scan.as_ptr().cast());
+            let n = sift_f2_scan_survey(scan.as_ptr().cast::<sift_abi::HostF2Scan>().as_mut());
             pg_rs_call(ptr::null_mut(), |eb| scan::sift_pg_f2scan_index_endscan(scan.as_ptr().cast(), eb));
             n
         }
@@ -437,7 +437,12 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_zone_bind_quals_tramp(
         pg_rs_call(ptr::null_mut(), |eb| {
             scan::sift_pg_f2scan_f2_store_open(heap.cast(), (&raw mut sr_ptr1).cast(), eb)
         });
-        sift_f2_store_bind_quals(heap.cast(), sr_ptr1.cast(), q.cast(), econtext.cast());
+        sift_f2_store_bind_quals(
+            &*heap,
+            sr_ptr1.cast::<sift_pg_table::types::CSiftF2Store>().as_ref(),
+            &mut *q.cast(),
+            econtext.as_mut(),
+        );
     }
 }
 type HybridScanRef<'a> = crate::preagg::core::views::ValidRef<'a, CSiftHybridScan>;

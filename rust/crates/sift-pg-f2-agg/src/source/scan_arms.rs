@@ -380,7 +380,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
         let is_table = index.is_null();
         let host =
             index.as_ref().or(rows_rel).ok_or_else(|| SiftError::invariant("missing fused aggregate relation"))?;
-        let store = call_eb(|eb| sift_f2as_pg_store_open(host.as_ptr(), eb))?;
+        let store = call_eb(|eb| sift_f2as_pg_store_open(host, eb))?;
         if store.is_null() {
             return Ok(());
         }

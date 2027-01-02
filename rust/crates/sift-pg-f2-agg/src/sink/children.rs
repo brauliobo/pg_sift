@@ -196,19 +196,11 @@ impl Pull {
         if nruns > 0 {
             let cur_idx = self.nchild_cur;
             self.nchild_cur = cur_idx + 1;
-            let ccur = ptr::from_mut(&mut self.child_cursors[cur_idx]);
+            let ccur = &mut self.child_cursors[cur_idx];
             // SAFETY: `granule.view` is open and `ccur` is a dedicated slot in `child_cursors`.
             unsafe {
                 call_eb(|eb| {
-                    sift_f2as_pg_vec_cursor_open(
-                        ptr::from_mut(&mut self.granule.view).cast(),
-                        ptr::null_mut(),
-                        child_spec.leaf,
-                        vtype,
-                        ccur.cast(),
-                        false,
-                        eb,
-                    );
+                    sift_f2as_pg_vec_cursor_open(&self.granule.view, None, child_spec.leaf, vtype, ccur, false, eb);
                 })?;
                 let pwords = (self.granule.n as usize).div_ceil(64) + 1;
                 let valid_sl = opt_slice_mut(out_valid, vwords);
@@ -222,15 +214,7 @@ impl Pull {
                         let cnt = (run[1] - at).min(VEC_LEN as u32) as u16;
                         let mut exc_mask = ptr::null();
                         call_eb(|eb| {
-                            sift_f2as_pg_vec_cursor_decode(
-                                ccur.cast(),
-                                at,
-                                cnt,
-                                &mut tmp,
-                                &mut exc_mask,
-                                ptr::null_mut(),
-                                eb,
-                            );
+                            sift_f2as_pg_vec_cursor_decode(ccur, at, cnt, &mut tmp, Some(&mut exc_mask), None, eb);
                         })?;
                         if !exc_mask.is_null() && k == 0 && at == run[0] {
                             let offs = opt_slice(lay.offsets, (lay.n_parents as usize) + 1);

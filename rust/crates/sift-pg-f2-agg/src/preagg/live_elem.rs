@@ -87,8 +87,7 @@ pub(crate) fn elem_patch_matches_group_rs(
     unsafe {
         let Some(cd) = cd else { return Ok(false) };
         let Some(patch) = patch else { return Ok(false) };
-        let p = ptr::from_ref(patch).cast::<c_void>();
-        if !sift_r3_pg_live_elem_is_group_replace(p.cast()) {
+        if !sift_r3_pg_live_elem_is_group_replace(&*ptr::from_ref(patch).cast()) {
             return Ok(false);
         }
         let cols = o.columns();
@@ -97,7 +96,7 @@ pub(crate) fn elem_patch_matches_group_rs(
             return Ok(false);
         }
         let mut mc = MatchGroupCtx { cols, parent, matched: false };
-        call_eb(|eb| sift_r3_pg_live_elem_walk_group(p, match_group_cb, ptr::addr_of_mut!(mc).cast(), eb))?;
+        call_eb(|eb| sift_r3_pg_live_elem_walk_group(patch, match_group_cb, &mut mc, eb))?;
         Ok(mc.matched)
     }
 }
@@ -422,9 +421,7 @@ pub(crate) fn sift_r3_rs_preagg_elem_live_replay_row(
             leaves.push(ElemPatchLeaf::default());
         }
         let mut pctx = ElemPatchRowCtx { cols, parent: target_parent, leaves, elem_count: 0, has_elem: false };
-        call_eb(|eb| {
-            sift_r3_pg_live_elem_walk_row_patches(o, cd_ptr, row, collect_row_cb, ptr::addr_of_mut!(pctx).cast(), eb)
-        })?;
+        call_eb(|eb| sift_r3_pg_live_elem_walk_row_patches(o, cd, row, collect_row_cb, &mut pctx, eb))?;
         let is_elem_leaf = |leaf: usize| cols.get(leaf).is_some_and(|col| i32::from(col.parent) == target_parent);
         for d in 0..usize::from(cd.ndims) {
             let leaf = usize::from(cd.dim_leaf[d]);
@@ -476,14 +473,7 @@ pub(crate) fn sift_r3_rs_preagg_elem_live_replay_row(
                 } else {
                     let (mut val, mut isnull) = (0i64, true);
                     call_eb(|eb| {
-                        sift_r3_pg_live_elem_point_int(
-                            ptr::from_ref(v.raw()).cast(),
-                            dleaf as i32,
-                            row,
-                            &mut val,
-                            &mut isnull,
-                            eb,
-                        )
+                        sift_r3_pg_live_elem_point_int(v.raw(), dleaf as i32, row, &mut val, &mut isnull, eb)
                     })?;
                     dist_nulls[d] = isnull;
                     dist_vals[d] = val;
@@ -525,9 +515,7 @@ pub(crate) fn sift_r3_rs_preagg_elem_live_replay_row(
                     }
                 } else if dk == SIFT_PDIM_DICT32 {
                     let mut sc = CSiftStrCell { p: ptr::null(), len: 0, isnull: true };
-                    call_eb(|eb| {
-                        sift_r3_pg_live_elem_point_str(ptr::from_ref(v.raw()).cast(), leaf as i32, row, &mut sc, eb)
-                    })?;
+                    call_eb(|eb| sift_r3_pg_live_elem_point_str(v.raw(), leaf as i32, row, &mut sc, eb))?;
                     isnull = sc.isnull;
                     if !isnull {
                         let kd = dicts.get_mut(d);
@@ -541,16 +529,7 @@ pub(crate) fn sift_r3_rs_preagg_elem_live_replay_row(
                     || dk == SIFT_PDIM_MONTH
                     || preagg_trunc_stride(dk) != 0
                 {
-                    call_eb(|eb| {
-                        sift_r3_pg_live_elem_point_int(
-                            ptr::from_ref(v.raw()).cast(),
-                            leaf as i32,
-                            row,
-                            &mut val,
-                            &mut isnull,
-                            eb,
-                        )
-                    })?;
+                    call_eb(|eb| sift_r3_pg_live_elem_point_int(v.raw(), leaf as i32, row, &mut val, &mut isnull, eb))?;
                 } else {
                     return Ok(false);
                 }
@@ -594,9 +573,7 @@ pub(crate) fn sift_r3_rs_preagg_elem_live_replay_row(
                     }
                 } else {
                     let mut sc = CSiftStrCell { p: ptr::null(), len: 0, isnull: true };
-                    call_eb(|eb| {
-                        sift_r3_pg_live_elem_point_str(ptr::from_ref(v.raw()).cast(), leaf as i32, row, &mut sc, eb)
-                    })?;
+                    call_eb(|eb| sift_r3_pg_live_elem_point_str(v.raw(), leaf as i32, row, &mut sc, eb))?;
                     if !sc.isnull {
                         ep = sc.p;
                         elen = sc.len;

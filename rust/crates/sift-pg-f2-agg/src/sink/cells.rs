@@ -164,46 +164,36 @@ impl Pull {
         }
     }
 
-    pub(crate) unsafe fn put_cell(
+    pub(crate) fn put_cell(
         &mut self,
         vtype: u32,
-        data: *mut u8,
+        data: &mut [u8],
         j: u32,
         cell: &CSiftCell,
         bools: bool,
     ) -> Result<(), SiftError> {
         let iv = if cell.isnull { 0 } else { cell.i };
         let idx = j as usize;
-        // SAFETY: `data` has room for at least `idx + 1` elements of `vtype`.
-        unsafe {
-            match vtype {
-                SVEC_BOOL => {
-                    opt_slice_mut(data, idx + 1)[idx] = u8::from(iv != 0);
-                }
-                SVEC_I32 => {
-                    ptr::write_unaligned(data.cast::<i32>().add(idx), iv as i32);
-                }
-                SVEC_I64 | SVEC_NUM64 => {
-                    ptr::write_unaligned(data.cast::<i64>().add(idx), iv);
-                }
-                SVEC_F64 => {
-                    ptr::write_unaligned(data.cast::<f64>().add(idx), if cell.isnull { 0.0 } else { cell.f });
-                }
-                SVEC_STRVIEW => {
-                    let sv = if cell.isnull {
-                        EMPTY_STRVIEW
-                    } else if bools {
-                        bool_text(iv)
-                    } else {
-                        make_strview(cell.s, cell.slen)
-                    };
-                    let sv_ptr: *mut MaybeUninit<CSiftStrView> = data.cast();
-                    opt_slice_mut(sv_ptr, idx + 1)[idx].write(sv);
-                }
-                _ => {
-                    self.unholdable()?;
-                }
+        match vtype {
+            SVEC_BOOL => data[idx] = u8::from(iv != 0),
+            SVEC_I32 => data[idx * 4..idx * 4 + 4].copy_from_slice(&(iv as i32).to_ne_bytes()),
+            SVEC_I64 | SVEC_NUM64 => data[idx * 8..idx * 8 + 8].copy_from_slice(&iv.to_ne_bytes()),
+            SVEC_F64 => {
+                let f = if cell.isnull { 0.0 } else { cell.f };
+                data[idx * 8..idx * 8 + 8].copy_from_slice(&f.to_ne_bytes());
             }
+            SVEC_STRVIEW => {
+                let sv = if cell.isnull {
+                    EMPTY_STRVIEW
+                } else if bools {
+                    bool_text(iv)
+                } else {
+                    make_strview(cell.s, cell.slen)
+                };
+                let sv_ptr: *mut MaybeUninit<CSiftStrView> = data.as_mut_ptr().cast();
+                unsafe { opt_slice_mut(sv_ptr, idx + 1)[idx].write(sv) };
+            }
+            _ => self.unholdable()?,
         }
         Ok(())
     }
@@ -343,8 +333,8 @@ impl Pull {
                 self.put_nan(idx, j, isnull, tag)?;
                 if !isnull || self.granule.is_slab() {
                     let cell = reader.cell(row_at);
-                    // SAFETY: `v_data` holds `VEC_LEN` cells of `v_type`.
-                    self.put_cell(v_type, v_data, j, &cell, is_bools)?;
+                    let v_bytes = opt_slice_mut(v_data, sift_vec::VEC_LEN * vec_cell_size(v_type));
+                    self.put_cell(v_type, v_bytes, j, &cell, is_bools)?;
                 }
             }
             let v = &mut self.vec[idx];
@@ -390,15 +380,13 @@ impl Pull {
                     } else {
                         v_ty
                     };
-                    // SAFETY: `granule.view` is open and `columns[idx].cursor` is in `cx`.
-
                     call_eb(|eb| {
                         sift_f2as_pg_vec_cursor_open(
-                            ptr::from_mut(&mut self.granule.view).cast(),
-                            gcx,
+                            &self.granule.view,
+                            gcx.as_mut(),
                             col_spec.leaf,
                             ct,
-                            ptr::from_mut(&mut self.columns[idx].cursor).cast(),
+                            &mut self.columns[idx].cursor,
                             false,
                             eb,
                         );
@@ -406,31 +394,19 @@ impl Pull {
 
                     self.columns[idx].cursor_open = true;
                 }
-                let cur_ptr = ptr::from_mut(&mut self.columns[idx].cursor);
+                let jtype_ty = col_spec.jtype.then(|| self.raw_jtype_vec_type(col_spec.leaf));
+                let cur_ref = &mut self.columns[idx].cursor;
                 let mut decode_into = |dst: &mut CSiftVec| -> Result<(), SiftError> {
-                    // SAFETY: `cur_ptr` is an open cursor for this granule.
-
                     call_eb(|eb| {
-                        sift_f2as_pg_vec_cursor_decode(
-                            cur_ptr.cast(),
-                            u32::from(off),
-                            cnt,
-                            dst,
-                            ptr::null_mut(),
-                            &mut has_exc,
-                            eb,
-                        );
+                        sift_f2as_pg_vec_cursor_decode(cur_ref, u32::from(off), cnt, dst, None, Some(&mut has_exc), eb);
                     })?;
-                    (*cur_ptr).dict.gcx_gen = gcx_gen;
+                    cur_ref.dict.gcx_gen = gcx_gen;
 
                     Ok(())
                 };
-                if col_spec.jtype {
+                if let Some(jty) = jtype_ty {
                     // SAFETY: `self.vec[idx]` buffers live in `cx`.
-                    let mut b = CSiftVec::from_parts(CSiftVecParts {
-                        r#type: self.raw_jtype_vec_type(col_spec.leaf),
-                        ..self.vec[idx].parts()
-                    })?;
+                    let mut b = CSiftVec::from_parts(CSiftVecParts { r#type: jty, ..self.vec[idx].parts() })?;
                     decode_into(&mut b)?;
                     // SAFETY: `b.valid` lives in `cx` or `gran_cx`.
                     self.vec[idx] = CSiftVec::from_parts(CSiftVecParts {
@@ -508,15 +484,13 @@ impl Pull {
                     }
                 } else {
                     if !self.masks[midx].cursor_open {
-                        // SAFETY: `granule.view` is open and `masks[midx].cursor` is in `cx`.
-
                         call_eb(|eb| {
                             sift_f2as_pg_vec_cursor_open(
-                                ptr::from_mut(&mut self.granule.view).cast(),
-                                gcx,
+                                &self.granule.view,
+                                gcx.as_mut(),
                                 leaf,
                                 0,
-                                ptr::from_mut(&mut self.masks[midx].cursor).cast(),
+                                &mut self.masks[midx].cursor,
                                 true,
                                 eb,
                             );
@@ -524,14 +498,13 @@ impl Pull {
 
                         self.masks[midx].cursor_open = true;
                     }
-                    // SAFETY: `masks[midx].cursor` is open for key-present decoding.
 
                     call_eb(|eb| {
                         sift_f2as_pg_vec_cursor_key_present(
-                            ptr::from_mut(&mut self.masks[midx].cursor).cast(),
+                            &mut self.masks[midx].cursor,
                             off,
                             cnt,
-                            mb,
+                            opt_slice_mut(mb, VEC_WORDS),
                             eb,
                         )
                     })?;
@@ -572,17 +545,8 @@ impl Pull {
             if !pull_holds_payload(tag, SIFT_COLTAG_STRING, SIFT_COLTAG_ARRAY) {
                 return Ok(ptr::null());
             }
-            // SAFETY: `granule.view` is open and `gran_cx` is live.
-
             call_eb(|eb| {
-                sift_f2as_pg_gran_exc_payload(
-                    ptr::from_mut(&mut self.granule.view).cast(),
-                    self.gran_cx.raw(),
-                    leaf,
-                    at as i32,
-                    len,
-                    eb,
-                )
+                sift_f2as_pg_gran_exc_payload(&self.granule.view, self.gran_cx.raw().as_mut(), leaf, at as i32, len, eb)
             })
         }
     }

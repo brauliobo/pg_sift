@@ -202,13 +202,13 @@ pub(crate) fn sift_agg_preagg_bind_cond_agg(
             return Ok(false);
         }
         sift_f2e_pg_bind_cond_stream(
-            ptr::from_ref(pa).cast(),
+            pa,
             o,
-            ptr::from_ref(pb).cast(),
+            &*ptr::from_ref(pb).cast::<sift_abi::HostPreaggBlock>(),
             a.fclause,
             leaf,
             star,
-            pb.agg.add(j).cast(),
+            &mut *pb.agg.add(j),
         )
     }
 }

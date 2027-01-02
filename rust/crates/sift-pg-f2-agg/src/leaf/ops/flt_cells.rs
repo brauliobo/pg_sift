@@ -87,14 +87,14 @@ pub(crate) fn sift_f2e_pg_col_def_flags(d: &SiftColDef, is_wide_out: &mut bool, 
     *has_path_out = a.flag1;
 }
 
-pub(crate) unsafe fn sift_f2e_pg_bind_cond_stream(
-    pa: *const c_void,
+pub(crate) fn sift_f2e_pg_bind_cond_stream<P, B>(
+    pa: &P,
     o: &GranuleOffer<'_>,
-    pb: *const sift_abi::HostPreaggBlock,
+    pb: &sift_abi::HostPreaggBlock,
     fclause: c_int,
     leaf_idx: c_int,
     is_count_star: bool,
-    out_agg_bind: *mut c_void,
+    out_agg_bind: &mut B,
 ) -> Result<bool, SiftError> {
     let mut a = preaggregate::PreaggCondParseExpr::new(
         fclause,
@@ -103,7 +103,7 @@ pub(crate) unsafe fn sift_f2e_pg_bind_cond_stream(
         host_arg(pa),
         host_arg(o),
         host_arg(pb),
-        out_agg_bind.cast(),
+        ptr::from_mut(out_agg_bind).cast(),
     );
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.flag0)

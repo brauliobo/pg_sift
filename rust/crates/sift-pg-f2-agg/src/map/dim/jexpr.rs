@@ -78,11 +78,11 @@ fn bind_rcol(mr: &mut CMapPreagg<'_>, rc: &CSiftAggCol, attr_slot: c_int) -> Opt
     Some((kind, pay, CMapAggPgIn { typid: rc.typid, scale: rc.scale }))
 }
 /// Opens an expression over read columns, or answers `None` when a column of it has no source.
-pub(crate) unsafe fn open_rcol_expr(
+pub(crate) fn open_rcol_expr(
     mr: &mut CMapPreagg<'_>,
-    e: *mut core::ffi::c_void,
-    vars: *mut sift_abi::PgList,
-    cache_slot: *mut *mut *mut CSiftAggPgExpr,
+    e: &sift_abi::PgNode,
+    vars: Option<&mut sift_abi::PgList>,
+    cache_slot: Option<&mut *mut *mut CSiftAggPgExpr>,
     ncache: c_int,
     idx: c_int,
 ) -> Result<Option<CMapResidExpr>, sift_host::SiftError> {
@@ -90,20 +90,28 @@ pub(crate) unsafe fn open_rcol_expr(
         let (rcol, rslot) = (&mr.run.ext().rcol, (*mr.run.pipe()).rslot);
         let mut opened: CMapResidExpr = FromZeros::new_zeroed();
         let mut pin = [CMapAggPgIn { typid: 0, scale: 0 }; SIFT_AGG_MAX_COLS];
-        let vars_iter = sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(vars.cast());
+        let vars_p = vars.map_or(ptr::null_mut(), ptr::from_mut);
+        let vars_iter = sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(vars_p.cast());
         let nin = vars_iter.len();
         opened.nin = nin as c_int;
         for (c, v) in vars_iter.enumerate() {
             let ridx = (sift_pg_map_var_attno(v.cast::<sift_abi::PgNode>().as_ref()) - 1) as usize;
             let Some(bound) = bind_rcol(mr, &rcol[ridx], rslot[ridx]) else {
-                sift_pg_map_list_free(vars);
+                sift_pg_map_list_free(vars_p);
                 return Ok(None);
             };
             (opened.src_kind[c], opened.pay[c], pin[c]) = bound;
         }
-        (opened.pg, opened.owned) =
-            crate::map::dpred::map_dim_open_pgexpr(mr.run.spec(), e, vars, &pin[..nin], cache_slot, ncache, idx)?;
-        sift_pg_map_list_free(vars);
+        (opened.pg, opened.owned) = crate::map::dpred::map_dim_open_pgexpr(
+            mr.run.spec(),
+            e,
+            vars_p.as_mut(),
+            &pin[..nin],
+            cache_slot,
+            ncache,
+            idx,
+        )?;
+        sift_pg_map_list_free(vars_p);
         Ok((!opened.pg.is_null()).then_some(opened))
     }
 }
@@ -139,9 +147,9 @@ pub(super) fn init_jexpr(mr: &mut CMapPreagg<'_>) -> Result<bool, sift_host::Sif
                 return Ok(false);
             }
             let slot = mr.dim_ctx.njexpr as usize;
-            let cache_slot =
-                if let Some(ex) = exec.as_mut() { ptr::addr_of_mut!(ex.map_joined) } else { ptr::null_mut() };
-            let Some(opened) = open_rcol_expr(mr, je, vars, cache_slot, nj, ji)? else {
+            let cache_slot = exec.as_mut().map(|ex| &mut ex.map_joined);
+            let Some(opened) = open_rcol_expr(mr, &*je.cast::<sift_abi::PgNode>(), vars.as_mut(), cache_slot, nj, ji)?
+            else {
                 return Ok(false);
             };
             let m_cx = crate::leaf::ops::sift_pg_map_chunk_cx(ptr::from_mut(mr).cast());

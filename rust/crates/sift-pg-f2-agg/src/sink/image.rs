@@ -26,35 +26,33 @@ fn bit_set(bits: &mut [u64], i: u32) {
     bits[(i >> 6) as usize] |= 1u64 << (i & 63);
 }
 
-unsafe fn put_elems(
+fn put_elems(
     img: &CSiftStrCell,
     kind: u32,
     mut at: u32,
-    ival: *mut i64,
-    sval: *mut CSiftStrView,
+    ival: &mut [i64],
+    sval: &mut [CSiftStrView],
     valid: &mut [u64],
 ) -> bool {
-    // SAFETY: `img.p` has `img.len` bytes; `ival`/`sval` and `valid` have room for all decoded elements.
-    unsafe {
-        let Some(mut a) = SiftArrImg::open(kind, sift_pg_base::guard::opt_slice(img.p.cast(), img.len as usize)) else {
-            return false;
-        };
-        loop {
-            match a.step() {
-                SiftArrStep::Bad => return false,
-                SiftArrStep::End => return true,
-                SiftArrStep::Null => {}
-                SiftArrStep::Text(bytes) => {
-                    bit_set(valid, at);
-                    *sval.add(at as usize) = make_strview(bytes.as_ptr().cast(), bytes.len() as u32);
-                }
-                SiftArrStep::Integer(v) => {
-                    bit_set(valid, at);
-                    *ival.add(at as usize) = v;
-                }
+    let bytes = unsafe { opt_slice(img.p.cast(), img.len as usize) };
+    let Some(mut a) = SiftArrImg::open(kind, bytes) else {
+        return false;
+    };
+    loop {
+        match a.step() {
+            SiftArrStep::Bad => return false,
+            SiftArrStep::End => return true,
+            SiftArrStep::Null => {}
+            SiftArrStep::Text(bytes) => {
+                bit_set(valid, at);
+                sval[at as usize] = make_strview(bytes.as_ptr().cast(), bytes.len() as u32);
             }
-            at += 1;
+            SiftArrStep::Integer(v) => {
+                bit_set(valid, at);
+                ival[at as usize] = v;
+            }
         }
+        at += 1;
     }
 }
 
@@ -103,18 +101,16 @@ impl Pull {
             let valid_words = (total as usize).div_ceil(64) + 1;
             let valid = self.gran_cx.alloc_huge(valid_words * size_of::<u64>(), 8, true)?.cast::<u64>();
             let valid_sl = opt_slice_mut(valid, valid_words);
+            let (ival_sl, sval_sl) = if text {
+                (&mut [][..], opt_slice_mut(data.as_ptr().cast::<CSiftStrView>(), total as usize))
+            } else {
+                (opt_slice_mut(data.as_ptr().cast::<i64>(), total as usize), &mut [][..])
+            };
             for (r, img_cell) in imgs.iter().enumerate().take(n as usize) {
                 let is_doc = ((doc_valid_sl[r >> 6] >> (r & 63)) & 1) != 0;
                 if is_doc {
                     let at = offsets_sl[r];
-                    if !put_elems(
-                        img_cell,
-                        kind,
-                        at,
-                        data.as_ptr().cast::<i64>(),
-                        data.as_ptr().cast::<CSiftStrView>(),
-                        valid_sl,
-                    ) {
+                    if !put_elems(img_cell, kind, at, ival_sl, sval_sl, valid_sl) {
                         bit_set(poison_sl, r as u32);
                     }
                 }

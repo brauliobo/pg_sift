@@ -70,15 +70,13 @@ fn mark_stored_part_rejected(m: &mut CMapPreagg<'_>, stored: Option<&CSiftPreagg
 pub(super) fn bind_payload_cb_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
-    stored: Option<&mut CSiftPreaggStored>,
+    mut stored: Option<&mut CSiftPreaggStored>,
     stored_idx: c_int,
     rec: Option<&SiftDerivedRecord>,
     incompat: Option<&mut bool>,
 ) -> Result<bool, sift_host::SiftError> {
-    let stored = stored.map_or(ptr::null_mut(), ptr::from_mut);
-    let incompat = incompat.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
-        if !map_bind_payload_rs(mr, o, stored, stored_idx, rec, incompat)? {
+        if !map_bind_payload_rs(mr, o, stored.as_deref_mut(), stored_idx, rec, incompat)? {
             return Ok(false);
         }
         let mr_u = mr.run;
@@ -100,7 +98,7 @@ pub(super) fn bind_payload_cb_rs(
         )? == PredicatePass::Full;
         if !pass {
             if sift_agg_preagg_preds_unusable_in_part(o, preds, psets, pred_dim, Some(cd), pbind, false)? {
-                mark_stored_part_rejected(mr, stored.as_ref());
+                mark_stored_part_rejected(mr, stored.as_deref());
             }
             return Ok(false);
         }
@@ -114,7 +112,7 @@ pub(super) fn bind_payload_cb_rs(
                 if mr.pb.db.req[i].dim < 0
                     && !sift_agg_preagg_zone_const_part_ok(o, mr.dim_ctx.req[i].raw_leaf, mr.pb.db.req[i].phys_leaf)?
                 {
-                    mark_stored_part_rejected(mr, stored.as_ref());
+                    mark_stored_part_rejected(mr, stored.as_deref());
                     break;
                 }
             }

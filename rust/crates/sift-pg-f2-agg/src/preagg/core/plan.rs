@@ -90,7 +90,8 @@ fn refuse_month_only_cand(
 ) -> Result<(), SiftError> {
     unsafe {
         if elem_unnest {
-            sr.derived_list_veto = veto_append(sr.derived_list_veto, ix_oid, c"derived_shape".as_ptr())?;
+            sr.derived_list_veto =
+                veto_append(sr.derived_list_veto.cast::<sift_abi::PgList>().as_mut(), ix_oid, c"derived_shape")?;
         }
         refuse_preagg_cand_rs(cand, AGG_REFUSE_DERIVED_SHAPE, relname, true)
     }
@@ -152,8 +153,11 @@ pub extern "C" fn sift_agg_preagg_choose(
                         let idx = pp_index_open(ix_oid, ACCESS_SHARE_LOCK)?;
                         let info = rel_info(idx.cast::<sift_abi::HostRel>().as_ref(), false);
                         if closed(info, pp_index_close(&*idx, ACCESS_SHARE_LOCK))?.has_list_lookup {
-                            sr.derived_list_veto =
-                                veto_append(sr.derived_list_veto, ix_oid, c"derived_shape".as_ptr())?;
+                            sr.derived_list_veto = veto_append(
+                                sr.derived_list_veto.cast::<sift_abi::PgList>().as_mut(),
+                                ix_oid,
+                                c"derived_shape",
+                            )?;
                         }
                     }
                 }
@@ -247,8 +251,11 @@ pub extern "C" fn sift_agg_preagg_choose(
                         query_gl,
                     ) {
                         if elem_unnest && pc.is_list_lookup {
-                            sr.derived_list_veto =
-                                veto_append(sr.derived_list_veto, ix_oid, c"derived_shape".as_ptr())?;
+                            sr.derived_list_veto = veto_append(
+                                sr.derived_list_veto.cast::<sift_abi::PgList>().as_mut(),
+                                ix_oid,
+                                c"derived_shape",
+                            )?;
                         }
                         if env.arms_noted {
                             refuse_preagg_cand_rs(
@@ -343,8 +350,11 @@ pub extern "C" fn sift_agg_preagg_choose(
                                 cand.linked_ratio = cost.linked_ratio;
                                 price_plan_cand(&cand, cand_cost, normal)?;
                             } else {
-                                sr.derived_list_veto =
-                                    veto_append(sr.derived_list_veto, ix_oid, c"derived_shape".as_ptr())?;
+                                sr.derived_list_veto = veto_append(
+                                    sr.derived_list_veto.cast::<sift_abi::PgList>().as_mut(),
+                                    ix_oid,
+                                    c"derived_shape",
+                                )?;
                                 refuse_preagg_cand_rs(&cand, AGG_REFUSE_DERIVED_SHAPE, name, true)?;
                             }
                             continue;
@@ -432,14 +442,15 @@ pub extern "C" fn sift_agg_preagg_choose(
                     };
                     if elem_unnest && !env.agg_force {
                         let veto_msg = if cost.cost_veto {
-                            Some(c"cube_cost_exceeds_raw".as_ptr())
+                            Some(c"cube_cost_exceeds_raw")
                         } else if cost.shape_veto {
-                            Some(c"derived_shape".as_ptr())
+                            Some(c"derived_shape")
                         } else {
                             None
                         };
                         if let Some(msg) = veto_msg {
-                            sr.derived_list_veto = veto_append(sr.derived_list_veto, ix_oid, msg)?;
+                            sr.derived_list_veto =
+                                veto_append(sr.derived_list_veto.cast::<sift_abi::PgList>().as_mut(), ix_oid, msg)?;
                         }
                     }
                     if env.agg_force && cost.cube >= 0 && cost.rows >= rows {
@@ -472,18 +483,20 @@ pub extern "C" fn sift_agg_preagg_choose(
                 }
                 if elem_unnest && !env.agg_force {
                     let (mut cs, mut m_oid) = (0.0f64, 0u32);
+                    let mut veto_list = sr.derived_list_veto.cast::<sift_abi::PgList>();
                     crate::leaf::ops::granule_filter::sift_rs_map_month_day_pair(
-                        ptr::from_ref(root).cast_mut().cast(),
-                        rel.map_or(ptr::null_mut(), |r| ptr::from_ref(r).cast_mut()).cast(),
-                        heap.cast(),
-                        base.cast(),
-                        ptr::from_ref(sr).cast(),
-                        indexes.cast(),
+                        Some(&mut *ptr::from_ref(root).cast_mut()),
+                        rel,
+                        &*heap,
+                        &*base,
+                        Some(sr),
+                        indexes.cast::<sift_abi::PgList>().as_ref(),
                         rows,
-                        ptr::addr_of_mut!(sr.derived_list_veto).cast(),
-                        &mut cs,
+                        Some(&mut veto_list),
+                        Some(&mut cs),
                         &mut m_oid,
                     )?;
+                    sr.derived_list_veto = veto_list.cast();
                     if m_oid != 0 && sr.derived_preagg == 0 {
                         sr.derived_preagg = m_oid;
                     }

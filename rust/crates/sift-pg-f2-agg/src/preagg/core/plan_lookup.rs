@@ -519,7 +519,10 @@ pub(super) fn load_cand_lookup(
         for i in 0..2 {
             entry.lookup_raw_leaf[i] =
                 find_lookup_raw(schema, def.group_leaf, sift_pg_base::guard::cstr_or_empty(decl.raw[i]));
-            entry.lookup_relid[i] = pp_lookup_relid(decl.schema[i], decl.relation[i])?;
+            entry.lookup_relid[i] = pp_lookup_relid(
+                sift_pg_base::cstr::opt_c_str(decl.schema[i]),
+                sift_pg_base::cstr::opt_c_str(decl.relation[i]),
+            )?;
         }
         let nc = def.plan.ncubes.max(0) as usize;
         let mut flags = Vec::with_capacity(nc);
@@ -622,9 +625,11 @@ pub(super) fn plan_cand_get<'a>(
                 if rbase == base_oid {
                     let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                     let copy_res = (|| -> Result<(), SiftError> {
-                        entry.relname = copy_relname(ri.relname)?.cast();
-                        if ix_has_pred && !ri.indpred.is_null() {
-                            entry.indpred = copy_predicate(ri.indpred)?.cast();
+                        entry.relname = copy_relname(sift_pg_base::cstr::opt_c_str(ri.relname))?.cast();
+                        if ix_has_pred {
+                            if let Some(pred) = ri.indpred.cast::<sift_abi::PgNode>().as_ref() {
+                                entry.indpred = copy_predicate(pred)?.cast();
+                            }
                         }
                         if entry.has_unnest {
                             let sc = rel_schema(Some(heap), base)?.schema;

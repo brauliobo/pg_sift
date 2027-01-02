@@ -188,26 +188,26 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_export_view(fv: *const c_void, out: &m
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_f2e_pg_repatch_apply(
-    cd: *const CSiftPreaggCubeDesc,
+pub(crate) fn sift_f2e_pg_repatch_apply<G>(
+    cd: &CSiftPreaggCubeDesc,
     o: &GranuleOffer<'_>,
-    gran: *mut c_void,
-    want: *const bool,
+    gran: &mut G,
+    want: &[bool],
     m: c_int,
-    rows: *const u16,
-    values: *const i64,
-    isnull: *const bool,
-    n: u16,
+    rows: &[u16],
+    values: &[i64],
+    isnull: &[bool],
 ) -> Result<bool, SiftError> {
     let mut a = preaggregate::AggCorrectionView {
-        oid1: u32::from(n),
+        oid1: rows.len() as u32,
         index1: m,
         arg0: crate::common::host_arg(cd),
         arg1: crate::common::host_arg(o),
-        arg2: gran.cast(),
+        arg2: core::ptr::from_mut(gran).cast(),
         ..Default::default()
     };
-    (a.arg3, a.arg4, a.arg5, a.arg6) = (want.cast_mut(), rows.cast_mut(), values.cast_mut(), isnull.cast_mut());
+    (a.arg3, a.arg4, a.arg5, a.arg6) =
+        (want.as_ptr().cast_mut(), rows.as_ptr().cast_mut(), values.as_ptr().cast_mut(), isnull.as_ptr().cast_mut());
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.flag0)
 }

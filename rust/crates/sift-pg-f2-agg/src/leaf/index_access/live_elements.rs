@@ -6,32 +6,33 @@ use crate::preagg::scope::CSiftPreaggGroupHdr;
 use core::mem::size_of;
 use sift_f2_preagg::wire::measure::PreaggMeasure;
 use sift_pg_f2_storage::host::GranuleOffer;
-pub unsafe fn sift_r3_pg_live_elem_is_group_replace(p: *const CSiftColDeltaPatch) -> bool {
-    let flags: u8 = unsafe { (*p).flags }; // SiftColDeltaPatch.flags
-    (flags & 0x20) != 0 // SIFT_CDCOL_GROUP_REPLACE == (1 << 5)
+pub fn sift_r3_pg_live_elem_is_group_replace(p: &CSiftColDeltaPatch) -> bool {
+    (p.flags & 0x20) != 0 // SIFT_CDCOL_GROUP_REPLACE == (1 << 5)
 }
 pub fn sift_r3_pg_live_elem_part_ncols(o: &GranuleOffer<'_>) -> c_int {
     let part = o.record().part;
     unsafe { (*part).hdr().ncols as c_int }
 }
-pub unsafe fn sift_r3_pg_live_elem_pag_cell_size(cd: *const CSiftPreaggCubeDesc) -> u32 {
-    unsafe { (*cd).cell_size() as u32 }
+pub fn sift_r3_pg_live_elem_pag_cell_size(cd: &CSiftPreaggCubeDesc) -> u32 {
+    cd.cell_size() as u32
 }
-pub unsafe fn sift_r3_pg_live_elem_walk_group(
-    p: *const c_void,
+pub fn sift_r3_pg_live_elem_walk_group<P, C>(
+    p: &P,
     cb: unsafe extern "C" fn(u16, u32, bool, u32, u32, *const sift_pg_agg_exec::f2_proj::CSiftCell, *mut c_void),
-    ctx: *mut c_void,
-    err: *mut SiftErrBuf,
+    ctx: &mut C,
+    err: &mut SiftErrBuf,
 ) {
-    let _ = unsafe { scan::sift_pg_f2scan_cdi_walk_group(host_arg(p), host_arg(cb as *const ()), ctx.cast(), err) };
+    let _ = unsafe {
+        scan::sift_pg_f2scan_cdi_walk_group(host_arg(p), host_arg(cb as *const ()), ptr::from_mut(ctx).cast(), err)
+    };
 }
-pub unsafe fn sift_r3_pg_live_elem_walk_row_patches(
+pub fn sift_r3_pg_live_elem_walk_row_patches<C>(
     o: &GranuleOffer<'_>,
-    cd: *const CSiftPreaggCubeDesc,
+    cd: &CSiftPreaggCubeDesc,
     row: u16,
     cb: unsafe extern "C" fn(u16, u32, bool, u32, u32, *const sift_pg_agg_exec::f2_proj::CSiftCell, *mut c_void),
-    ctx: *mut c_void,
-    err: *mut SiftErrBuf,
+    ctx: &mut C,
+    err: &mut SiftErrBuf,
 ) {
     let _ = unsafe {
         scan::sift_pg_f2scan_col_delta_patches_all(
@@ -39,34 +40,30 @@ pub unsafe fn sift_r3_pg_live_elem_walk_row_patches(
             host_arg(o),
             host_arg(cd),
             host_arg(cb as *const ()),
-            ctx.cast(),
+            ptr::from_mut(ctx).cast(),
             u32::from(row),
             err,
         )
     };
 }
-pub unsafe fn sift_r3_pg_live_elem_point_str(
-    v: *const c_void,
-    leaf: c_int,
-    row: u16,
-    out: *mut CSiftStrCell,
-    err: *mut SiftErrBuf,
-) {
-    let _ = unsafe { scan::sift_pg_f2scan_granule_point_strs(host_arg(v), out.cast(), u32::from(row), leaf, err) };
+pub fn sift_r3_pg_live_elem_point_str<V>(v: &V, leaf: c_int, row: u16, out: &mut CSiftStrCell, err: &mut SiftErrBuf) {
+    let _ = unsafe {
+        scan::sift_pg_f2scan_granule_point_strs(host_arg(v), ptr::from_mut(out).cast(), u32::from(row), leaf, err)
+    };
 }
-pub unsafe fn sift_r3_pg_live_elem_point_int(
-    v: *const c_void,
+pub fn sift_r3_pg_live_elem_point_int<V>(
+    v: &V,
     leaf: c_int,
     row: u16,
-    val_out: *mut i64,
-    isnull_out: *mut bool,
-    err: *mut SiftErrBuf,
+    val_out: &mut i64,
+    isnull_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) {
     let _ = unsafe {
         scan::sift_pg_f2scan_granule_point_ints(
             host_arg(v),
-            val_out.cast(),
-            isnull_out.cast(),
+            ptr::from_mut(val_out).cast(),
+            ptr::from_mut(isnull_out).cast(),
             u32::from(row),
             leaf,
             err,

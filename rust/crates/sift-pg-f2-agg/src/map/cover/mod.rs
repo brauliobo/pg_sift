@@ -406,7 +406,7 @@ fn bind_granule_rs(
             let mut emb_incompat = false;
             let no_emb = or.desc().is_some_and(|d| d.level > 0)
                 || !sift_pg_map_rel_has_embedded_preagg(or.record().rel.as_ref());
-            if map_bind_payload_rs(mr, or, ptr::null_mut(), -1, None, &mut emb_incompat)? {
+            if map_bind_payload_rs(mr, or, None, -1, None, Some(&mut emb_incompat))? {
                 return map_try_bound_rs(mr, or, None, miss);
             }
             if emb_incompat || (mr.pb.pp.is_null() && no_emb) {
@@ -421,7 +421,7 @@ fn bind_granule_rs(
         if mr.emb_unusable {
             return Ok(false);
         }
-        if map_bind_payload_rs(mr, or, ptr::null_mut(), -1, None, ptr::null_mut())? {
+        if map_bind_payload_rs(mr, or, None, -1, None, None)? {
             return map_try_bound_rs(mr, or, None, miss);
         }
         Ok(false)

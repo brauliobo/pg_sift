@@ -19,13 +19,11 @@ use sift_pg_f2_storage::storage::abi::consts::SIFT_CDCOL_HAS_TAG;
 use sift_vec::VEC_WORDS;
 
 #[inline]
-unsafe fn set_valid_bit(bits: *mut u64, ju: usize, set: bool) {
-    // SAFETY: `bits` holds `VEC_WORDS` u64s and `ju < VEC_LEN`.
-    let sl = unsafe { opt_slice_mut(bits, VEC_WORDS) };
+fn set_valid_bit(bits: &mut [u64], ju: usize, set: bool) {
     if set {
-        sl[ju >> 6] |= 1u64 << (ju & 63);
+        bits[ju >> 6] |= 1u64 << (ju & 63);
     } else {
-        sl[ju >> 6] &= !(1u64 << (ju & 63));
+        bits[ju >> 6] &= !(1u64 << (ju & 63));
     }
 }
 
@@ -45,8 +43,8 @@ fn walk_group_root_cells(
     })
 }
 
-unsafe fn for_each_cd_patch(
-    gm: *const CSiftColDeltaGranMap,
+fn for_each_cd_patch(
+    gm: &CSiftColDeltaGranMap,
     attno: Option<i16>,
     want_grp: bool,
     off: u16,
@@ -57,9 +55,9 @@ unsafe fn for_each_cd_patch(
     unsafe {
         let mut it = cd_patch_iter_empty();
         if let Some(a) = attno {
-            sift_col_delta_patches_of(&mut it, gm.as_ref(), a);
+            sift_col_delta_patches_of(&mut it, Some(gm), a);
         } else {
-            sift_col_delta_patches_all(&mut it, gm);
+            sift_col_delta_patches_all(&mut it, ptr::from_ref(gm));
         }
         loop {
             let pt = cd_patch_next(&mut it);
@@ -184,8 +182,7 @@ impl Pull {
                 let _ = self.granule_tags(idx)?;
                 let tag_idx = usize::from(self.granule.slice_off) + ju;
                 opt_slice_mut(self.columns[idx].xtag, tag_idx + 1)[tag_idx] = tag;
-                set_valid_bit(v_valid, ju, !isnull);
-
+                set_valid_bit(opt_slice_mut(v_valid, VEC_WORDS), ju, !isnull);
                 return Ok(());
             }
             self.put_nan(idx, u32::from(j), isnull, tag)?;
@@ -194,9 +191,9 @@ impl Pull {
                 self.unholdable()?;
             }
             let is_bools = !self.columns[idx].bools.is_null();
-            self.put_cell(v_type, v_data, u32::from(j), cell, is_bools)?;
-            set_valid_bit(v_valid, ju, !isnull);
-
+            let v_bytes = opt_slice_mut(v_data, sift_vec::VEC_LEN * crate::sink::cells::vec_cell_size(v_type));
+            self.put_cell(v_type, v_bytes, u32::from(j), cell, is_bools)?;
+            set_valid_bit(opt_slice_mut(v_valid, VEC_WORDS), ju, !isnull);
             Ok(())
         }
     }
@@ -210,7 +207,7 @@ impl Pull {
         let end = off.saturating_add(cnt);
         // SAFETY: `gm` is live for the current granule; group patches are applied before single-column patches.
         unsafe {
-            for_each_cd_patch(gm, None, true, off, end, |pd| {
+            for_each_cd_patch(&*gm, None, true, off, end, |pd| {
                 let j = pd.row_ordinal - off;
                 let want_leaf = leaf as u16;
                 walk_group_root_cells(pd, &mut |leaf_idx, cl| {
@@ -223,7 +220,7 @@ impl Pull {
                     self.put_patch(idx, j, cl.isnull, cl.tag, cl)
                 })
             })?;
-            for_each_cd_patch(gm, Some((leaf + 1) as i16), false, off, end, |pd| {
+            for_each_cd_patch(&*gm, Some((leaf + 1) as i16), false, off, end, |pd| {
                 if self.vec[idx].all_valid || self.vec[idx].valid_mut_ptr() != self.columns[idx].valid {
                     self.own_valid(idx, cnt)?;
                 }
@@ -254,18 +251,18 @@ impl Pull {
         let end = off.saturating_add(cnt);
         // SAFETY: `gm` is live and `mb` holds `VEC_WORDS` u64s.
         unsafe {
-            for_each_cd_patch(gm, Some((leaf + 1) as i16), false, off, end, |pd| {
+            for_each_cd_patch(&*gm, Some((leaf + 1) as i16), false, off, end, |pd| {
                 let j = usize::from(pd.row_ordinal - off);
                 let isnull = (pd.flags & SIFT_CDCOL_IS_NULL) != 0;
                 let tag = if (pd.flags & SIFT_CDCOL_HAS_TAG) != 0 { pd.tag } else { 0 };
-                set_valid_bit(mb, j, key_row_present(isnull, tag));
+                set_valid_bit(opt_slice_mut(mb, VEC_WORDS), j, key_row_present(isnull, tag));
                 Ok(())
             })?;
-            for_each_cd_patch(gm, None, true, off, end, |pd| {
+            for_each_cd_patch(&*gm, None, true, off, end, |pd| {
                 let j = usize::from(pd.row_ordinal - off);
                 walk_group_root_cells(pd, &mut |leaf_idx, cl| {
                     if c_int::from(leaf_idx) == leaf {
-                        set_valid_bit(mb, j, key_row_present(cl.isnull, cl.tag));
+                        set_valid_bit(opt_slice_mut(mb, VEC_WORDS), j, key_row_present(cl.isnull, cl.tag));
                     }
                     Ok(())
                 })

@@ -140,7 +140,7 @@ impl Pull {
             self.place.entry.tail = tail;
             self.place.entry.manifest_version = plan.manifest_version;
             let parts = plan.parts_vec(&*self.rel, ent)?;
-            self.place.entry.parts = self.entry_cx.dup_slice(parts.as_ptr(), parts.len() as c_int)?;
+            self.place.entry.parts = self.entry_cx.dup_slice(&parts)?;
             self.place.entry.nparts = parts.len();
             self.place.entry.next_part = 0;
             self.place.entry.px = px;
@@ -158,7 +158,7 @@ impl Pull {
         unsafe {
             let _mcxt = self.part_cx.switch();
             let mut cache_stats = self.stats.cache;
-            let prev_cache = sift_f2as_pg_cache_stats_push(cache_stats.as_mut_ptr().cast());
+            let prev_cache = sift_f2as_pg_cache_stats_push(&mut cache_stats);
             let res = (|| -> Result<bool, SiftError> {
                 let pi = self.place.entry.next_part;
                 self.place.entry.next_part = pi + 1;
@@ -205,12 +205,12 @@ impl Pull {
                 };
                 let cd = call_eb(|eb| {
                     sift_f2as_pg_cdi_snapshot_map(
-                        self.rel,
-                        ptr::from_ref(&self.place.entry.head),
-                        ptr::from_ref(&self.place.entry.tail),
+                        &*self.rel,
+                        &self.place.entry.head,
+                        Some(&self.place.entry.tail),
                         self.place.entry.manifest_version,
-                        part,
-                        ptr::from_mut(&mut self.xids).cast(),
+                        &mut *part,
+                        &mut self.xids,
                         eb,
                     )
                 })?;
@@ -285,8 +285,7 @@ impl Pull {
         };
         // SAFETY: `self.place` has an open part with valid `dir`, `cd`, `dv`, `tix`, `prune`.
         unsafe {
-            let dg =
-                if !self.place.dv.is_null() { sift_f2as_pg_dv_granule(self.place.dv.cast(), g) } else { ptr::null() };
+            let dg = self.place.dv.as_ref().map_or(ptr::null(), |dv| sift_f2as_pg_dv_granule(dv, g));
             let prune = &self.prune;
             let np = prune.npred.max(0) as usize;
             let mut zones_vec: Vec<*const SiftZone> = Vec::new();

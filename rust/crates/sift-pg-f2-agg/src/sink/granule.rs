@@ -109,8 +109,7 @@ impl Pull {
             let _mcxt = self.gran_cx.switch();
             let mut dead = [0u64; SIFT_DV_MASK_WORDS];
             let g = self.granule.g;
-            let dg =
-                if !self.place.dv.is_null() { sift_f2as_pg_dv_granule(self.place.dv.cast(), g) } else { ptr::null() };
+            let dg = self.place.dv.as_ref().map_or(ptr::null(), |dv| sift_f2as_pg_dv_granule(dv, g));
             call_eb(|eb| {
                 sift_f2as_pg_lazy_gran_open(
                     self.rel,
@@ -179,11 +178,11 @@ impl Pull {
             })?;
             let gm = sift_f2as_pg_cdi_changes(self.place.cd, g);
             self.granule.changes = gm;
-            if !gm.is_null() {
-                call_eb(|eb| sift_f2as_pg_cdi_remap_tids(gm, tids, nrows as i32, eb))?;
+            if let Some(gm_ref) = gm.as_ref() {
+                call_eb(|eb| sift_f2as_pg_cdi_remap_tids(gm_ref, opt_slice_mut(tids, nrows as usize), eb))?;
             }
             let px = self.place.entry.px;
-            let any_pdel = cdi_gran_remaps(gm)
+            let any_pdel = cdi_gran_remaps(gm.as_ref())
                 || (!px.is_null() && !self.place.tix.is_null() && pdel_may_hit(px, self.place.tix.add(g as usize)));
             self.granule.tids = tids;
             self.apply_pending_deletes(any_pdel);
@@ -205,10 +204,10 @@ impl Pull {
                         let ok = leaf >= 0
                             && call_eb(|eb| {
                                 sift_f2as_pg_array_layout_valid(
-                                    ptr::from_mut(&mut self.granule.view).cast(),
+                                    &self.granule.view,
                                     leaf,
                                     &mut self.groups[gu].lay,
-                                    doc_valid,
+                                    opt_slice_mut(doc_valid, words + 1),
                                     eb,
                                 )
                             })?;
@@ -319,18 +318,17 @@ impl Pull {
         let ncols = f.ncols().max(1);
         let mut want = vec![false; ncols];
         self.mark_spec_col_mask_leaves(&mut want);
-        // SAFETY: `self.rel`, `self.snap`, `f.spec`, and `self.granule.rb` are valid.
         unsafe {
             call_eb(|eb| {
                 sift_f2as_pg_l0_slab_read(
-                    self.rel,
+                    &*self.rel,
                     self.place.entry.head.part_id,
-                    ptr::null(),
+                    None,
                     self.place.entry.tail.l0_head,
                     &mut self.granule.rb,
                     &f.spec,
-                    self.snap,
-                    want.as_ptr(),
+                    self.snap.as_ref(),
+                    Some(&want),
                     false,
                     eb,
                 )
@@ -352,14 +350,14 @@ impl Pull {
             self.granule.rb = ptr::null_mut();
             call_eb(|eb| {
                 sift_f2as_pg_l0_slab_read(
-                    self.rel,
+                    &*self.rel,
                     0,
-                    ptr::null(),
+                    None,
                     u32::MAX,
                     &mut self.granule.rb,
                     &f.spec,
-                    ptr::null_mut(),
-                    ptr::null(),
+                    None,
+                    None,
                     false,
                     eb,
                 );

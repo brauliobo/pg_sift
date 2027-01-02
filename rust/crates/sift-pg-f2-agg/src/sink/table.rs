@@ -21,9 +21,15 @@ use sift_pg_f2_storage::consts::SIFT_F2_PULL_MAX_CHILD;
 use sift_vec::{VEC_ALIGN, VEC_PAD};
 
 #[inline]
-unsafe fn sift_array_layout_from_lengths(lens: *const i64, isnull: *const bool, n: u32, out: *mut CSiftArrayLayout) {
-    // SAFETY: forwards to `sift_pg_col` helper with valid pointers for `n` parents.
-    unsafe { sift_pg_col::gran::tramps_b::sift_array_layout_from_lengths(lens, isnull, n, out.cast()) };
+fn sift_array_layout_from_lengths(lens: &[i64], isnull: &[bool], out: &mut CSiftArrayLayout) {
+    unsafe {
+        sift_pg_col::gran::tramps_b::sift_array_layout_from_lengths(
+            lens.as_ptr(),
+            isnull.as_ptr(),
+            lens.len() as u32,
+            ptr::from_mut(out).cast(),
+        )
+    };
 }
 
 impl Pull {
@@ -152,7 +158,7 @@ impl Pull {
                             dv_sl[r >> 6] |= 1u64 << (r & 63);
                         }
                     }
-                    sift_array_layout_from_lengths(lcv.i, lcv.isnull, bn, &mut gr.lay);
+                    sift_array_layout_from_lengths(opt_slice(lcv.i, bnu), opt_slice(lcv.isnull, bnu), &mut gr.lay);
                     gr.n_elems = gr.lay.n_elems;
                     (gr.n_elems as usize, gr.lay.offsets)
                 };
@@ -171,7 +177,8 @@ impl Pull {
                     let ewords = ne.div_ceil(64) + 1;
                     let cvalid = self.gran_cx.alloc_zeroed::<u64>(ewords)?;
                     let es = vec_cell_size(vt);
-                    let cdata = self.gran_cx.alloc_aligned((ne * es).max(1) + VEC_PAD, VEC_ALIGN, true)?;
+                    let cdata_bytes = (ne * es).max(1) + VEC_PAD;
+                    let cdata = self.gran_cx.alloc_aligned(cdata_bytes, VEC_ALIGN, true)?;
                     {
                         let gr = &mut self.groups[gu];
                         gr.child_type[cu] = vt;
@@ -181,6 +188,7 @@ impl Pull {
                     }
                     let reader = ColViewReader::new(ccv, ne);
                     let cvalid_sl = opt_slice_mut(cvalid, ewords);
+                    let cdata_sl = opt_slice_mut(cdata, cdata_bytes);
                     for r in 0..bnu {
                         let lo = offs[r] as usize;
                         let hi = offs[r + 1] as usize;
@@ -188,13 +196,11 @@ impl Pull {
                             let isnull = reader.is_null(e);
                             let tg = reader.tag(e);
                             if pc.kind {
-                                ptr::write_unaligned(
-                                    cdata.cast::<i64>().add(e),
-                                    elem_kind_val(isnull, tg, SIFT_COLTAG_JNULL),
-                                );
+                                let v = elem_kind_val(isnull, tg, SIFT_COLTAG_JNULL);
+                                cdata_sl[e * 8..e * 8 + 8].copy_from_slice(&v.to_ne_bytes());
                             } else if !isnull {
                                 let cell = reader.cell(e);
-                                self.put_cell(vt, cdata, e as u32, &cell, false)?;
+                                self.put_cell(vt, cdata_sl, e as u32, &cell, false)?;
                             }
                             if !pc.kind && elem_unheld(isnull, tg, SIFT_COLTAG_JNULL) {
                                 opt_slice_mut(p_poison, words)[r >> 6] |= 1u64 << (r & 63);
@@ -234,11 +240,11 @@ impl Pull {
             };
             let got = call_eb(|eb| {
                 sift_f2as_pg_store_scan_next(
-                    tbl.scan,
+                    &mut *tbl.scan.cast(),
                     &mut tbl.part,
                     &mut tbl.run,
                     &mut tbl.at,
-                    ptr::from_mut(&mut tbl.batch),
+                    &mut tbl.batch,
                     eb,
                 )
             })?;
@@ -256,8 +262,7 @@ impl Pull {
             if !tbl.scan.is_null() {
                 let scan = tbl.scan;
                 tbl.scan = ptr::null_mut();
-                // SAFETY: `scan` was opened by `sift_f2as_pg_store_scan_open`.
-                unsafe { call_eb(|eb| sift_f2as_pg_store_scan_close(scan, eb))? };
+                unsafe { call_eb(|eb| sift_f2as_pg_store_scan_close(&mut *scan.cast(), eb))? };
             }
         }
         Ok(())
@@ -294,7 +299,7 @@ impl Pull {
                     }
                 }
             }
-            let store = call_eb(|eb| sift_f2as_pg_store_open(self.rel, eb))?;
+            let store = call_eb(|eb| sift_f2as_pg_store_open(&*self.rel, eb))?;
             if store.is_null() {
                 return Ok(());
             }

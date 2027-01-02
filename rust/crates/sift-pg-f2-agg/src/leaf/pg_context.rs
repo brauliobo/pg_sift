@@ -12,7 +12,8 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::ffi::CSiftArrayLayout;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::handles::SiftStoreScan;
+use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::zero::FromZeros;
@@ -25,6 +26,7 @@ use sift_pg_col::gran::tramps::{
     sift_granule_array_layout_valid, sift_granule_exc_payload, sift_granule_tids, sift_granule_tids_head,
     sift_lazy_granule_load, sift_vec_cursor_open,
 };
+use sift_pg_col::host::types::{CGranVecCursor, CGranuleView};
 use sift_pg_f2_storage::consts::{SIFT_MASK_ALL_ONE, SIFT_MASK_BITS};
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::manifest::col_delta_overlay::{CSiftColDeltaGranMap, CSiftColDeltaPartMap};
@@ -48,6 +50,7 @@ use sift_pg_f2_storage::storage::root::trampolines::{
 use sift_pg_f2_storage::storage::store::scan::{
     sift_f2_store_part_next, sift_f2_store_scan_next_run, sift_f2_store_scan_open,
 };
+use sift_pg_table::types::CXidCache;
 unsafe extern "C" {
     static mut sift_active_cache_stats: *mut c_void;
     pub(crate) fn MemoryContextGetParent(cx: *mut HostMemCtx) -> *mut HostMemCtx;
@@ -163,13 +166,14 @@ pub unsafe fn sift_f2as_pg_col_rel(
     let _ = unsafe { scan::sift_pg_f2scan_col_rel_private(rel.cast(), &raw mut r_ptr1, cx.cast(), priv_copy, err) };
     r_ptr1.cast()
 }
-pub unsafe fn sift_f2as_pg_store_open(rel: *mut HostRel, err: *mut SiftErrBuf) -> *mut CSiftF2Store {
+pub fn sift_f2as_pg_store_open(rel: &HostRel, err: &mut SiftErrBuf) -> *mut CSiftF2Store {
     let mut r_ptr1 = ptr::null_mut();
-    let _ = unsafe { scan::sift_pg_f2scan_f2_store_open(rel.cast(), &raw mut r_ptr1, err) };
+    let _ = unsafe { scan::sift_pg_f2scan_f2_store_open(rel.as_ptr().cast(), &raw mut r_ptr1, err) };
     r_ptr1.cast()
 }
-pub unsafe fn sift_f2as_pg_xid_cache_init(xc: *mut c_void, snap: *mut sift_abi::HostSnap) {
-    unsafe { (crate::host().sift_xid_cache_init)(xc.cast(), snap) };
+pub fn sift_f2as_pg_xid_cache_init(xc: &mut CXidCache, snap: Option<&HostSnap>) {
+    let snap = snap.map_or(ptr::null_mut(), HostSnap::as_ptr);
+    unsafe { (crate::host().sift_xid_cache_init)(ptr::from_mut(xc).cast(), snap) };
 }
 pub unsafe fn sift_f2as_pg_err_raise(
     kind: c_int,
@@ -330,23 +334,23 @@ pub unsafe fn sift_f2as_pg_pin_exc(
         }
     }
 }
-pub unsafe fn sift_f2as_pg_cdi_snapshot_map(
-    rel: *mut HostRel,
-    e: *const CSiftPartitionEntry,
-    tv: *const CSiftPartTailView,
+pub fn sift_f2as_pg_cdi_snapshot_map(
+    rel: &HostRel,
+    e: &CSiftPartitionEntry,
+    tv: Option<&CSiftPartTailView>,
     mver: u64,
-    part: *mut CSiftPart,
-    xc: *mut c_void,
-    err: *mut SiftErrBuf,
+    part: &mut CSiftPart,
+    xc: &mut CXidCache,
+    err: &mut SiftErrBuf,
 ) -> *mut CSiftColDeltaPartMap {
     let mut r_ptr5 = ptr::null_mut();
     let _ = unsafe {
         scan::sift_pg_f2scan_cdi_snapshot_map(
-            rel.cast(),
+            rel.as_ptr().cast(),
             host_arg(e),
-            host_arg(tv),
-            part.cast(),
-            xc.cast(),
+            host_arg(tv.map_or(ptr::null(), ptr::from_ref)),
+            ptr::from_mut(part).cast(),
+            ptr::from_mut(xc).cast(),
             &raw mut r_ptr5,
             mver,
             err,
@@ -355,19 +359,8 @@ pub unsafe fn sift_f2as_pg_cdi_snapshot_map(
     r_ptr5.cast()
 }
 pub use sift_pg_f2_storage::manifest::col_delta_overlay::iter::sift_col_delta_gran_map as sift_f2as_pg_cdi_changes;
-pub unsafe fn sift_f2as_pg_cdi_remap_tids(
-    gm: *const CSiftColDeltaGranMap,
-    tids: *mut u64,
-    n: c_int,
-    err: *mut SiftErrBuf,
-) {
-    let _ = unsafe {
-        try_pg_err(err, || {
-            if !tids.is_null() {
-                sift_cdi_remap_tids(gm.as_ref(), sift_pg_base::guard::opt_slice_mut(tids, n as usize))
-            }
-        })
-    };
+pub fn sift_f2as_pg_cdi_remap_tids(gm: &CSiftColDeltaGranMap, tids: &mut [u64], err: &mut SiftErrBuf) {
+    let _ = unsafe { try_pg_err(err, || sift_cdi_remap_tids(Some(gm), tids)) };
 }
 pub fn sift_f2as_pg_cdi_patch_granule(
     gm: &CSiftColDeltaGranMap,
@@ -452,21 +445,21 @@ pub unsafe fn sift_f2as_pg_gran_read(
     };
     if st == SiftStatus::Ok { count } else { 0 }
 }
-pub unsafe fn sift_f2as_pg_gran_exc_payload(
-    gv: *const c_void,
-    cx: *mut HostMemCtx,
+pub fn sift_f2as_pg_gran_exc_payload(
+    gv: &CGranuleView,
+    cx: Option<&mut HostMemCtx>,
     leaf: c_int,
     at: c_int,
-    len: *mut u32,
-    err: *mut SiftErrBuf,
+    len: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> *const c_char {
+    let cx = cx.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
         let mut r_oid0: u32 = 0;
-        let (st, out) = try_pg_in_mcxt(cx, err, || sift_granule_exc_payload(gv.cast(), leaf, at, &raw mut r_oid0));
+        let (st, out) =
+            try_pg_in_mcxt(cx, err, || sift_granule_exc_payload(ptr::from_ref(gv).cast(), leaf, at, &raw mut r_oid0));
         if let (SiftStatus::Ok, Some(val)) = (st, out) {
-            if !len.is_null() {
-                *len = r_oid0;
-            }
+            *len = r_oid0;
             val
         } else {
             ptr::null()
@@ -481,43 +474,44 @@ pub unsafe fn sift_f2as_pg_dv_mask64(
 ) -> c_int {
     unsafe { try_pg_or(err, 0, || c_int::from(sift_dv_mask64(dg.cast(), snap, dead.as_mut_ptr()))) }
 }
-pub unsafe fn sift_f2as_pg_dv_granule(dv: *const c_void, g: u32) -> *const c_void {
-    unsafe { sift_dv_granule(&*dv.cast(), g).map_or(ptr::null(), |dg| ptr::from_ref(dg).cast()) }
+pub fn sift_f2as_pg_dv_granule<D>(dv: &D, g: u32) -> *const c_void {
+    unsafe { sift_dv_granule(&*ptr::from_ref(dv).cast(), g).map_or(ptr::null(), |dg| ptr::from_ref(dg).cast()) }
 }
-pub unsafe fn sift_f2as_pg_vec_cursor_open(
-    gv: *const c_void,
-    cx: *mut HostMemCtx,
+pub fn sift_f2as_pg_vec_cursor_open(
+    gv: &CGranuleView,
+    cx: Option<&mut HostMemCtx>,
     leaf: c_int,
     vt: u32,
-    cur: *mut c_void,
+    cur: &mut CGranVecCursor,
     key_present: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
+    let cx = cx.map_or(ptr::null_mut(), ptr::from_mut);
     let _ = unsafe {
         try_pg_in_mcxt(cx, err, || {
             if key_present {
-                sift_vec_cursor_open_key_present(gv.cast(), leaf, cur.cast());
+                sift_vec_cursor_open_key_present(ptr::from_ref(gv).cast(), leaf, ptr::from_mut(cur).cast());
             } else {
-                sift_vec_cursor_open(gv.cast(), leaf, vt as c_int, cur.cast());
+                sift_vec_cursor_open(ptr::from_ref(gv).cast(), leaf, vt as c_int, ptr::from_mut(cur).cast());
             }
         })
     };
 }
-pub unsafe fn sift_f2as_pg_vec_cursor_decode(
-    cur: *mut c_void,
+pub fn sift_f2as_pg_vec_cursor_decode(
+    cur: &mut CGranVecCursor,
     off: u32,
     cnt: u16,
-    dst: *mut CSiftVec,
-    exc_mask_out: *mut *const u64,
-    has_exc_out: *mut bool,
-    err: *mut SiftErrBuf,
+    dst: &mut CSiftVec,
+    exc_mask_out: Option<&mut *const u64>,
+    has_exc_out: Option<&mut bool>,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let mut r_ptr2 = ptr::null_mut();
         let mut r_flag0: bool = Default::default();
         if scan::sift_pg_f2scan_vec_cursor_decode(
-            cur.cast(),
-            dst.cast(),
+            ptr::from_mut(cur).cast(),
+            ptr::from_mut(dst).cast(),
             &raw mut r_ptr2,
             &raw mut r_flag0,
             off,
@@ -525,80 +519,88 @@ pub unsafe fn sift_f2as_pg_vec_cursor_decode(
             err,
         ) == SiftStatus::Ok
         {
-            if !exc_mask_out.is_null() {
-                *exc_mask_out = r_ptr2.cast();
+            if let Some(out) = exc_mask_out {
+                *out = r_ptr2.cast();
             }
-            if !has_exc_out.is_null() {
-                *has_exc_out = r_flag0;
+            if let Some(out) = has_exc_out {
+                *out = r_flag0;
             }
         }
     }
 }
-pub unsafe fn sift_f2as_pg_vec_cursor_key_present(
-    cur: *mut c_void,
+pub fn sift_f2as_pg_vec_cursor_key_present(
+    cur: &mut CGranVecCursor,
     off: u16,
     cnt: u16,
-    bits_out: *mut u64,
-    err: *mut SiftErrBuf,
+    bits_out: &mut [u64],
+    err: &mut SiftErrBuf,
 ) {
-    let _ =
-        unsafe {
-            try_pg_err(err, || {
-                let ms = sift_vec_cursor_key_present(cur.cast(), off, cnt, bits_out);
-                if ms != SIFT_MASK_BITS as i32 {
-                    sift_pg_base::guard::opt_slice_mut(bits_out, SIFT_VEC_WORDS)
-                        .fill(if ms == SIFT_MASK_ALL_ONE as i32 { u64::MAX } else { 0 });
-                }
-            })
-        };
+    let _ = unsafe {
+        try_pg_err(err, || {
+            let ms = sift_vec_cursor_key_present(ptr::from_mut(cur).cast(), off, cnt, bits_out.as_mut_ptr());
+            if ms != SIFT_MASK_BITS as i32 {
+                let n = bits_out.len().min(SIFT_VEC_WORDS);
+                bits_out[..n].fill(if ms == SIFT_MASK_ALL_ONE as i32 { u64::MAX } else { 0 });
+            }
+        })
+    };
 }
-pub unsafe fn sift_f2as_pg_vec_cursor_close(cur: *mut c_void, _err: *mut SiftErrBuf) {
-    unsafe { sift_vec_cursor_close(cur.cast()) };
+pub fn sift_f2as_pg_vec_cursor_close(cur: &mut CGranVecCursor, _err: &mut SiftErrBuf) {
+    unsafe { sift_vec_cursor_close(ptr::from_mut(cur).cast()) };
 }
-pub unsafe fn sift_f2as_pg_array_layout_valid(
-    gv: *const c_void,
+pub fn sift_f2as_pg_array_layout_valid(
+    gv: &CGranuleView,
     gl: c_int,
-    lay: *mut CSiftArrayLayout,
-    doc_valid: *mut u64,
-    err: *mut SiftErrBuf,
-) -> bool {
-    unsafe { try_pg_or(err, false, || sift_granule_array_layout_valid(gv.cast(), gl, lay, doc_valid)) }
-}
-pub unsafe fn sift_f2as_pg_l0_slab_read(
-    rel: *mut HostRel,
-    pid: u64,
-    e: *const CSiftPartitionEntry,
-    mut l0_head: u32,
-    rb_io: *mut *mut CSiftRowBuf,
-    spec: *const CSiftPartSpec,
-    snap: *mut sift_abi::HostSnap,
-    want: *const bool,
-    sort_rb: bool,
-    err: *mut SiftErrBuf,
+    lay: &mut CSiftArrayLayout,
+    doc_valid: &mut [u64],
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let rb = &mut *rb_io;
+        try_pg_or(err, false, || {
+            sift_granule_array_layout_valid(ptr::from_ref(gv).cast(), gl, lay, doc_valid.as_mut_ptr())
+        })
+    }
+}
+pub fn sift_f2as_pg_l0_slab_read(
+    rel: &HostRel,
+    pid: u64,
+    e: Option<&CSiftPartitionEntry>,
+    mut l0_head: u32,
+    rb: &mut *mut CSiftRowBuf,
+    spec: &CSiftPartSpec,
+    snap: Option<&HostSnap>,
+    want: Option<&[bool]>,
+    sort_rb: bool,
+    err: &mut SiftErrBuf,
+) -> bool {
+    unsafe {
         if rb.is_null() {
-            let (st, rb_out) = try_pg_err(err, || sift_rowbuf_new(spec.cast()));
+            let (st, rb_out) = try_pg_err(err, || sift_rowbuf_new(ptr::from_ref(spec).cast()));
             let (SiftStatus::Ok, Some(new_rb)) = (st, rb_out) else {
                 return false;
             };
             *rb = new_rb.cast();
         }
-        if l0_head == u32::MAX && !e.is_null() {
-            let mut hr_oid0: u32 = Default::default();
-            let e_m = e.cast_mut();
-            if scan::sift_pg_f2scan_part_l0_head(rel.cast(), e_m.cast(), &raw mut hr_oid0, err) != SiftStatus::Ok {
-                return false;
+        if l0_head == u32::MAX {
+            if let Some(entry) = e {
+                let mut hr_oid0: u32 = Default::default();
+                if scan::sift_pg_f2scan_part_l0_head(
+                    rel.as_ptr().cast(),
+                    ptr::from_ref(entry).cast_mut().cast(),
+                    &raw mut hr_oid0,
+                    err,
+                ) != SiftStatus::Ok
+                {
+                    return false;
+                }
+                l0_head = hr_oid0;
             }
-            l0_head = hr_oid0;
         }
         let mut ok = false;
-        if !want.is_null() {
+        if let Some(want) = want {
             let read = || {
-                let spec = &*spec.cast::<sift_pg_base::abi::CSiftPartSpec>();
-                let want = sift_pg_base::guard::opt_slice(want, spec.ncols.max(0) as usize);
-                ok = show_slab(&*rel, pid, l0_head, spec, snap.as_ref(), Some(want), sort_rb, &mut *(*rb).cast())?;
+                let spec = &*ptr::from_ref(spec).cast::<sift_pg_base::abi::CSiftPartSpec>();
+                ok = show_slab(rel, pid, l0_head, spec, snap, Some(want), sort_rb, &mut *(*rb).cast())?;
                 Ok(())
             };
             if sift_pg_base::guard::run_ffi(err, read) != SiftStatus::Ok {
@@ -654,10 +656,10 @@ pub unsafe fn sift_f2as_pg_call_void_cb(
     let mut r = expr::F2AsInvoke { callback: host_arg(f as *const ()), context: (arg).cast() };
     let _ = unsafe { sift_f2as_invoke(&mut r, err) };
 }
-pub unsafe fn sift_f2as_pg_cache_stats_push(st: *mut c_void) -> *mut c_void {
+pub fn sift_f2as_pg_cache_stats_push(st: &mut [u64; 8]) -> *mut c_void {
     unsafe {
         let prev = sift_active_cache_stats;
-        sift_active_cache_stats = st;
+        sift_active_cache_stats = st.as_mut_ptr().cast();
         prev
     }
 }
@@ -687,26 +689,29 @@ pub(crate) fn sift_f2as_pg_par_ref_unpack(
     tail.has_col_delta = part.entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA != 0;
     (entry, tail)
 }
-pub unsafe fn sift_f2as_pg_store_scan_open(o: *const CSiftStoreScanOpts, err: *mut SiftErrBuf) -> *mut c_void {
-    unsafe { try_pg_or(err, ptr::null_mut(), || sift_f2_store_scan_open(&*o.cast()).as_ptr().cast()) }
+pub fn sift_f2as_pg_store_scan_open(o: &CSiftStoreScanOpts, err: &mut SiftErrBuf) -> *mut c_void {
+    unsafe { try_pg_or(err, ptr::null_mut(), || sift_f2_store_scan_open(&*ptr::from_ref(o).cast()).as_ptr().cast()) }
 }
-pub unsafe fn sift_f2as_pg_store_scan_close(sc: *mut c_void, err: *mut SiftErrBuf) {
-    let _ = unsafe { scan::sift_pg_f2scan_f2_store_scan_close(sc.cast(), err) };
+pub fn sift_f2as_pg_store_scan_close(sc: &mut SiftStoreScan, err: &mut SiftErrBuf) {
+    let _ = unsafe { scan::sift_pg_f2scan_f2_store_scan_close(sc.as_ptr().cast(), err) };
 }
-pub unsafe fn sift_f2as_pg_store_scan_next(
-    sc: *mut c_void,
+pub fn sift_f2as_pg_store_scan_next(
+    sc: &mut SiftStoreScan,
     part_io: &mut *mut c_void,
     run_io: &mut *mut sift_abi::PgList,
     at_io: &mut c_int,
-    b_out: *mut CF2Batch,
-    err: *mut SiftErrBuf,
+    b_out: &mut CF2Batch,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         loop {
             let p = *part_io;
             if !p.is_null() {
                 let (st, out) = try_pg_err(err, || {
-                    sift_f2_store_part_next(sift_pg_base::pg::borrow::PgRef::from_raw(p.cast()), &mut *b_out.cast())
+                    sift_f2_store_part_next(
+                        sift_pg_base::pg::borrow::PgRef::from_raw(p.cast()),
+                        &mut *ptr::from_mut(b_out).cast(),
+                    )
                 });
                 let (SiftStatus::Ok, Some(next_ok)) = (st, out) else {
                     return false;
@@ -725,7 +730,7 @@ pub unsafe fn sift_f2as_pg_store_scan_next(
             }
             *part_io = ptr::null_mut();
             let (st, nr_out) = try_pg_err(err, || {
-                sift_pg_base::pg::borrow::PgRefOpt::as_ptr(sift_f2_store_scan_next_run(&mut *sc.cast(), false))
+                sift_pg_base::pg::borrow::PgRefOpt::as_ptr(sift_f2_store_scan_next_run(&mut *sc.as_ptr().cast(), false))
             });
             let (SiftStatus::Ok, Some(nr_ptr1)) = (st, nr_out) else {
                 return false;

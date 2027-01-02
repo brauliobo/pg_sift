@@ -35,17 +35,19 @@ use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_DERIVED_BASE_DICT_REF;
 
 use sift_pg_f2_storage::storage::preagg::v2_read::section::PreaggSection;
-unsafe fn bind_cubes_rs(
+fn bind_cubes_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
     part: Option<&CPreaggPart>,
-    derived: *mut SiftDerivedListPart,
-    stored: *mut CSiftPreaggStored,
+    derived: Option<&mut SiftDerivedListPart>,
+    stored: Option<&mut CSiftPreaggStored>,
     dict: &GranuleOffer<'_>,
     n_nf_preds: c_int,
     bind_cx: Option<&HostMemCtx>,
 ) -> Result<bool, sift_host::SiftError> {
     let Some(cr) = part else { return Ok(false) };
+    let derived = derived.map_or(ptr::null_mut(), ptr::from_mut);
+    let stored = stored.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
         let u = mr.run;
         let cubes = ptr::from_ref(cr);
@@ -240,14 +242,15 @@ fn resolve_key_eq_rs(mr: &mut CMapPreagg<'_>, pp: &CPreaggPart) -> Result<(), si
         })
     }
 }
-pub(crate) unsafe fn map_bind_payload_rs(
+pub(crate) fn map_bind_payload_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
-    stored: *mut CSiftPreaggStored,
+    stored: Option<&mut CSiftPreaggStored>,
     stored_idx: c_int,
     rec_in: Option<&SiftDerivedRecord>,
-    schema_incompat: *mut bool,
+    schema_incompat: Option<&mut bool>,
 ) -> Result<bool, sift_host::SiftError> {
+    let stored = stored.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
         let dgen = rec_in.map_or(0, |r| r.link.derived_gen);
         let dict_gen = rec_in.map_or(0, |r| if (r.link.flags & SIFT_DERIVED_BASE_DICT_REF) == 0 { dgen } else { 0 });
@@ -261,7 +264,13 @@ pub(crate) unsafe fn map_bind_payload_rs(
         };
         let (pay_cx, bind_cx) =
             if let Some(cer) = ce.as_ref() { (cer.cx, cer.cx) } else { (mr.payload_cx.cast(), mr.bcx.cast()) };
-        sift_pg_base::guard::write_opt(schema_incompat, false);
+        if let Some(out) = schema_incompat.as_deref() {
+            let _ = out;
+        }
+        let mut schema_incompat = schema_incompat;
+        if let Some(out) = schema_incompat.as_deref_mut() {
+            *out = false;
+        }
         if let Some(cer) = ce.as_ref()
             && cer.derived_gen == dgen
             && (!mr.list_ext.is_null() || cer.pb.pp.as_ref().is_some_and(|p| p.sec_tag == want_tag))
@@ -379,8 +388,8 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 mr,
                 or,
                 pp,
-                derived,
-                stored,
+                derived.as_mut(),
+                stored.as_mut(),
                 &dict,
                 n_nf_preds,
                 bind_cx.cast::<sift_abi::HostMemCtx>().as_ref(),
@@ -391,7 +400,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 let cd = &pp.cube[mr.pb.cube as usize];
                 (mr.pb.cd_att_bloom, mr.pb.cd_inputs) = map_cd_filter_rs(mr, or, stored, Some((cd, &mr.pb)))?;
             }
-            if !schema_incompat.is_null()
+            if let Some(incompat_out) = schema_incompat.as_deref_mut()
                 && pp.is_some_and(|p| p.hdr.ncubes > 0)
                 && !mr.pb.usable
                 && !schema_ok
@@ -416,11 +425,11 @@ pub(crate) unsafe fn map_bind_payload_rs(
                     }
                 }
                 if all_leaves {
-                    *schema_incompat = true;
+                    *incompat_out = true;
                 }
             }
             if ce.is_null() {
-                if mr.pb.usable || (!schema_incompat.is_null() && *schema_incompat) {
+                if mr.pb.usable || schema_incompat.as_deref().copied().unwrap_or(false) {
                     map_bind_save_layout(&mut mr.layout, pp);
                 } else {
                     mr.layout.ncubes = 0;

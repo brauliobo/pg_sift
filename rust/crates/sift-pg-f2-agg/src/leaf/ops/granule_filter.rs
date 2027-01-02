@@ -5,32 +5,30 @@ use sift_host::SiftError;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::storage::leaf;
-pub unsafe fn sift_rs_map_month_day_pair(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut HostRel,
-    heap: *mut HostRel,
-    base: *mut sift_abi::HostRel,
-    spec: *const sift_abi::handles::SiftAggSpec,
-    indexes: *mut sift_abi::PgList,
+pub fn sift_rs_map_month_day_pair(
+    root: Option<&mut sift_abi::HostPlannerInfo>,
+    rel: Option<&sift_abi::HostRelOptInfo>,
+    heap: &HostRel,
+    base: &HostRel,
+    spec: Option<&sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec>,
+    indexes: Option<&sift_abi::PgList>,
     rows: f64,
-    veto_io: *mut *mut sift_abi::PgList,
-    cover_share_out: *mut f64,
-    out: *mut u32,
+    veto_io: Option<&mut *mut sift_abi::PgList>,
+    cover_share_out: Option<&mut f64>,
+    out: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
         *out = 0;
-        if rows <= 0.0 || spec.is_null() {
+        let Some(spec_ref) = spec.filter(|_| rows > 0.0) else {
             return Ok(());
-        }
-        let spec_ref = &*spec.cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec>();
-        let base_idx = if spec_ref.is_table { ptr::null_mut() } else { base };
-        let spec_m = spec.cast_mut();
+        };
+        let base_idx = if spec_ref.is_table { ptr::null_mut() } else { base.as_ptr() };
         let mut rd = leaf::preaggregate::AggSpecRangeDays::new(
-            root.cast(),
-            rel.cast(),
-            heap.cast(),
+            root.map_or(ptr::null_mut(), ptr::from_mut).cast(),
+            rel.map_or(ptr::null_mut(), sift_abi::HostRelOptInfo::as_ptr).cast(),
+            heap.as_ptr().cast(),
             base_idx.cast(),
-            spec_m.cast(),
+            ptr::from_ref(spec_ref).cast_mut().cast(),
         );
         pg_try(|eb| rd.call(eb))?;
         let (full_days, window_days) = (rd.cost0, rd.cost1);
@@ -45,7 +43,8 @@ pub unsafe fn sift_rs_map_month_day_pair(
         let group_leaf = (&*spec_ref.ext).elem.group_leaf;
         let mut month_oid = 0u32;
         let mut day_oid = 0u32;
-        for ix in list_iter_ptr::<c_void>(indexes.cast()) {
+        let indexes_p = indexes.map_or(ptr::null_mut(), |l| ptr::from_ref(l).cast_mut());
+        for ix in list_iter_ptr::<c_void>(indexes_p.cast()) {
             if month_oid != 0 && day_oid != 0 {
                 break;
             }
@@ -55,7 +54,11 @@ pub unsafe fn sift_rs_map_month_day_pair(
             ix_a.index0 = 1; // AccessShareLock
             pg_try(|eb| ix_a.call(eb))?;
             let idx_rel = ix_a.arg0;
-            let mut da = leaf::preaggregate::AggDerivedPreaggCatalogDef::new(heap.cast(), idx_rel.cast(), base.cast());
+            let mut da = leaf::preaggregate::AggDerivedPreaggCatalogDef::new(
+                heap.as_ptr().cast(),
+                idx_rel.cast(),
+                base.as_ptr().cast(),
+            );
             let da_res = pg_try(|eb| da.call(eb));
             let def = da.arg0;
             let mut cl = leaf::primitives::IndexClose::new(1, idx_rel.cast());
@@ -77,8 +80,8 @@ pub unsafe fn sift_rs_map_month_day_pair(
         if month_oid == 0 || day_oid == 0 {
             return Ok(());
         }
-        if !veto_io.is_null() && (!(*veto_io).is_null()) {
-            let vl = *veto_io;
+        if let Some(veto_slot) = veto_io.filter(|v| !(**v).is_null()) {
+            let vl = *veto_slot;
             for check_oid in [month_oid, day_oid] {
                 let mut va = leaf::preaggregate::PreaggVetoReason::new(check_oid, vl.cast());
                 pg_try(|eb| va.call(eb))?;
@@ -102,10 +105,10 @@ pub unsafe fn sift_rs_map_month_day_pair(
                 pg_try(|eb| ap.call(eb))?;
                 kept = ap.arg0.cast();
             }
-            *veto_io = kept.cast();
+            *veto_slot = kept.cast();
         }
-        if !cover_share_out.is_null() {
-            *cover_share_out = full_days / window_days;
+        if let Some(cs) = cover_share_out {
+            *cs = full_days / window_days;
         }
         *out = month_oid;
         Ok(())

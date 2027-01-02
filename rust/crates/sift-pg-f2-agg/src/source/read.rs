@@ -111,8 +111,16 @@ fn gran_tids_impl(ctx: AggCtxRef<'_>, st: &mut CF2AggGranState, head: Option<c_i
         st.gran.tid = tids;
         let (op, count) = head.map_or((0, 0), |h| (1, h));
         call_eb(|eb| sift_f2as_pg_gran_read(st.v.as_ptr().cast(), 0, op, tids.cast(), ptr::null_mut(), count, eb))?;
-        if head.is_none() && !st.gm.is_null() {
-            call_eb(|eb| sift_f2as_pg_cdi_remap_tids(st.gm, tids, st.gran.n, eb))?;
+        if head.is_none() {
+            if let Some(gm) = st.gm.as_ref() {
+                call_eb(|eb| {
+                    sift_f2as_pg_cdi_remap_tids(
+                        gm,
+                        sift_pg_base::guard::opt_slice_mut(tids, st.gran.n.max(0) as usize),
+                        eb,
+                    )
+                })?;
+            }
         }
         Ok(())
     }
@@ -201,7 +209,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_begin(
         };
         let gm = sift_f2as_pg_cdi_changes(agg_part.cd, g);
         let pend_hit = if !agg_part.px.is_null() {
-            if cdi_gran_remaps(gm) {
+            if cdi_gran_remaps(gm.as_ref()) {
                 true
             } else {
                 let tix =
@@ -365,7 +373,7 @@ pub(crate) fn sift_r3_rs_f2agg_begin(
         agg_ctx.plan = plan.cast();
         agg_ctx.snap = snapshot;
         agg_ctx.staged_px = staged_px;
-        sift_f2as_pg_xid_cache_init((&raw mut agg_ctx.xc).cast(), snapshot);
+        sift_f2as_pg_xid_cache_init(&mut agg_ctx.xc, snap);
         call_eb(|eb| {
             sift_f2as_pg_vet_begin(
                 &mut agg_ctx.vet,
@@ -443,8 +451,8 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_part_open(
         let ngranules = dir.len() as u32;
         let ctx = &mut *c;
         let tv = sift_f2as_pg_cd_view_tail(ctx.plan.cast::<sift_pg_sys::pg::Plan>().as_ref(), &*e);
-        let xc = (&raw mut ctx.xc).cast();
-        let cd = call_eb(|eb| sift_f2as_pg_cdi_snapshot_map(index, e, tv, mver, part, xc, eb))?;
+        let cd =
+            call_eb(|eb| sift_f2as_pg_cdi_snapshot_map(&*index, &*e, tv.as_ref(), mver, &mut *part, &mut ctx.xc, eb))?;
         drop(_old_mcxt);
         let ctx = &mut *c;
         ctx.vm_untrusted = ctx.vm_untrusted || dvd_part_takes(&*d);

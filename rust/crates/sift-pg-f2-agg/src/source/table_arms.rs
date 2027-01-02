@@ -236,7 +236,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_morsels<'a>(
     let snapshot = snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr);
     unsafe {
         let agg_scan = &mut *s.cast::<CAggScan<'_>>();
-        let store = call_eb(|eb| sift_f2as_pg_store_open(rel.as_ptr(), eb))?;
+        let store = call_eb(|eb| sift_f2as_pg_store_open(rel, eb))?;
         let store_ref = store.as_ref().ok_or_else(|| SiftError::invariant("aggregate scan requires a table store"))?;
         let q = quals;
         if q.recheck {
@@ -327,7 +327,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run<'a>(
         let mut original = None;
         let scan = s.cast::<CAggScan<'_>>();
         let res = (|| -> Result<(), SiftError> {
-            let store = call_eb(|eb| sift_f2as_pg_store_open(rel.as_ptr(), eb))?;
+            let store = call_eb(|eb| sift_f2as_pg_store_open(rel, eb))?;
             if store.is_null() {
                 return Ok(());
             }
@@ -540,7 +540,10 @@ pub(crate) unsafe fn sift_r3_rs_agg_fold_begin<'a>(
             let Some(rel) = cr.cast::<CSiftColRel>().as_ref() else { return Ok(ptr::null_mut()) };
             ScanSchema::new(rel.schema.as_ref(), sift_pg_base::guard::opt_slice(rel.first.add(1), rel.natts as usize))
         } else {
-            let Some(store) = call_eb(|eb| sift_f2as_pg_store_open(heap, eb))?.as_ref() else {
+            let Some(heap_ref) = rows_rel else {
+                return Ok(ptr::null_mut());
+            };
+            let Some(store) = call_eb(|eb| sift_f2as_pg_store_open(heap_ref, eb))?.as_ref() else {
                 return Ok(ptr::null_mut());
             };
             ScanSchema::from_store(store)

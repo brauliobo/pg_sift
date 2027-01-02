@@ -282,13 +282,19 @@ fn prepare_and_match<'plan>(
                            cov: Option<&mut CSiftMapCubeCoverage>|
          -> Result<bool, SiftError> {
             if let Some(cov) = cov {
+                let cs = (!stats.is_empty()).then(|| {
+                    sift_pg_base::guard::opt_slice(
+                        stats.as_ptr().cast::<crate::map::abi::CMapPreaggCubeStats>(),
+                        stats.len(),
+                    )
+                });
                 return crate::map::contract::plan::sift_rs_map_preagg_plan_match(
-                    spec_ptr.cast(),
-                    base.as_ptr().cast(),
-                    ptr::from_ref(def).cast(),
-                    if stats.is_empty() { ptr::null() } else { stats.as_ptr().cast() },
-                    &mut matched.cube,
-                    ptr::from_mut(cov).cast(),
+                    Some(&*spec_ptr.cast()),
+                    base,
+                    Some(&*ptr::from_ref(def).cast()),
+                    cs,
+                    Some(&mut matched.cube),
+                    Some(&mut *ptr::from_mut(cov).cast()),
                 );
             }
             let Some(store) = store else { return Ok(false) };

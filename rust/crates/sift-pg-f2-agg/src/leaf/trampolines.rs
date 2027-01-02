@@ -114,14 +114,21 @@ pub unsafe extern "C" fn sift_f2_store_compile_quals(
         pg_global::result(|| sift_r3_pg_store_compile_quals(r, st, q.cast(), jq.cast(), cx, out.cast()));
     }
 }
-pub(crate) unsafe fn sift_f2_store_bind_quals(
-    r: *mut sift_abi::HostRel,
-    st: *const sift_pg_table::types::CSiftF2Store,
-    q: *mut sift_pg_f2_scope::shared::CSiftStoreQuals,
-    ec: *mut sift_abi::PgExprContext,
+pub(crate) fn sift_f2_store_bind_quals(
+    r: &sift_abi::HostRel,
+    st: Option<&sift_pg_table::types::CSiftF2Store>,
+    q: &mut sift_pg_f2_scope::shared::CSiftStoreQuals,
+    ec: Option<&mut sift_abi::PgExprContext>,
 ) {
     unsafe {
-        pg_global::result(|| sift_r3_pg_store_bind_quals(r.cast(), st, q.cast(), ec.cast()));
+        pg_global::result(|| {
+            sift_r3_pg_store_bind_quals(
+                r.as_ptr().cast(),
+                st.map_or(core::ptr::null(), core::ptr::from_ref),
+                core::ptr::from_mut(q).cast(),
+                ec.map_or(core::ptr::null_mut(), core::ptr::from_mut).cast(),
+            )
+        });
     }
 }
 pub(crate) unsafe fn sift_agg_proj_plan_rest_rows(h: CSiftAggProjHost, name: *const c_char, all: f64) -> f64 {

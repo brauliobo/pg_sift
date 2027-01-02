@@ -45,20 +45,26 @@ pub(crate) fn sift_pg_pp_env(o: &mut CPgEnvState) {
     };
 }
 
-pub(crate) unsafe fn copy_relname(name: *const c_char) -> Result<*mut c_char, SiftError> {
-    let mut copy = name.cast_mut();
+pub(crate) fn copy_relname(name: Option<&core::ffi::CStr>) -> Result<*mut c_char, SiftError> {
+    let mut copy = name.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut());
     pg_try(|eb| unsafe { primitives::pstrdup(&mut copy, eb) })?;
     Ok(copy.cast())
 }
 
-pub(crate) unsafe fn copy_predicate(pred: *mut c_void) -> Result<*mut c_void, SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::copyObjectImpl(pred.cast()).cast()) }
+pub(crate) fn copy_predicate(pred: &sift_abi::PgNode) -> Result<*mut c_void, SiftError> {
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::copyObjectImpl(ptr::from_ref(pred).cast()).cast())
+    }
 }
 
-pub(crate) unsafe fn veto_append(veto: *mut c_void, oid: u32, reason: *const c_char) -> Result<*mut c_void, SiftError> {
-    let mut result = veto;
-    pg_try(|eb| unsafe { preaggregate::preagg_veto_append((&raw mut result).cast(), reason.cast_mut(), oid, eb) })?;
-    Ok(result)
+pub(crate) fn veto_append(
+    veto: Option<&mut sift_abi::PgList>,
+    oid: u32,
+    reason: &core::ffi::CStr,
+) -> Result<*mut c_void, SiftError> {
+    let mut result = veto.map_or(ptr::null_mut(), ptr::from_mut);
+    pg_try(|eb| unsafe { preaggregate::preagg_veto_append(&raw mut result, reason.as_ptr().cast_mut(), oid, eb) })?;
+    Ok(result.cast())
 }
 
 pub(crate) fn sift_preagg_stored_oid_allowed(oid: u32, veto: Option<&sift_abi::PgList>) -> bool {
@@ -156,8 +162,15 @@ pub(crate) fn pp_rel_attno(rel: &HostRel, attno: c_int) -> Result<c_int, SiftErr
     Ok(a.index1)
 }
 
-pub(crate) unsafe fn pp_lookup_relid(schema: *const c_char, relname: *const c_char) -> Result<u32, SiftError> {
-    let mut a = primitives::OidIsValid216::new(6, schema.cast_mut(), relname.cast_mut());
+pub(crate) fn pp_lookup_relid(
+    schema: Option<&core::ffi::CStr>,
+    relname: Option<&core::ffi::CStr>,
+) -> Result<u32, SiftError> {
+    let mut a = primitives::OidIsValid216::new(
+        6,
+        schema.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut()),
+        relname.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut()),
+    );
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.oid0)
 }
@@ -357,7 +370,7 @@ pub(crate) fn pp_expr_vqual_absent_leaf(clause: &sift_abi::PgNode) -> Result<c_i
 
 pub(crate) fn pp_expr_replace_rhs_placeholder(clause: &sift_abi::PgNode) -> Result<Option<*mut c_void>, SiftError> {
     unsafe {
-        let node = copy_predicate(ptr::from_ref(clause).cast_mut().cast())?;
+        let node = copy_predicate(clause)?;
         if node.is_null() {
             return Ok(None);
         }
