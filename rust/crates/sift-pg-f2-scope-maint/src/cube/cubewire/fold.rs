@@ -152,7 +152,7 @@ pub(crate) fn init_ext_entry(
     se.min2_pack = 0;
     se.max2_pack = 0;
     if want_counts {
-        if mn == mx || meas_cmp_shape(sh, m, mn, mx) == 0 {
+        if mn == mx || (mm_test(sh.float_meas, m) && meas_cmp_shape(sh, m, mn, mx) == 0) {
             let v = if nn <= u64::from(u32::MAX) { nn as u32 } else { 0 };
             se.min_cnt = v;
             se.max_cnt = v;

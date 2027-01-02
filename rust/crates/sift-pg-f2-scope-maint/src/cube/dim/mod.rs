@@ -226,27 +226,60 @@ pub(in crate::cube) fn sift_sdim_merge(
         let limit = dim_limit_of(ddr);
         sift_sdim_sort(s, ddr);
         sift_sdim_sort(s, sdr);
-        if sdr.ngroups == 0 {
+        let sn = sdr.ngroups;
+        if sn == 0 {
             return Ok(());
         }
-        if ddr.ngroups == 0 {
-            let bytes = (sdr.ngroups as usize) * gs;
-            if ddr.cap < sdr.ngroups {
+        let dn = ddr.ngroups;
+        if dn == 0 {
+            let bytes = (sn as usize) * gs;
+            if ddr.cap < sn {
                 pfree(core::mem::take(&mut ddr.groups));
                 ddr.cap = 0;
-                ddr.groups = palloc_checked(bytes)?.cast::<c_char>();
-                ddr.cap = sdr.ngroups;
+                let cap = grown_cap(0, gs).max(sn).min(limit);
+                ddr.groups = palloc_checked((cap as usize) * gs)?.cast::<c_char>();
+                ddr.cap = cap;
             }
             sift_pg_base::guard::copy_opt(sdr.groups.cast::<u8>(), ddr.groups.cast::<u8>(), bytes);
-            ddr.ngroups = sdr.ngroups;
+            ddr.ngroups = sn;
             return Ok(());
+        }
+        let d_base = ddr.groups;
+        let s_base = sdr.groups;
+        // Fast galloping path when merging a small dim into a larger accumulated dim:
+        // binary search each source key monotonically; if all match, merge in-place in O(M log N).
+        if sn <= 64 && sn.saturating_mul(4) < dn {
+            let mut hits = [0u32; 64];
+            let (mut lo, mut misses) = (0usize, 0u32);
+            let dn_u = dn as usize;
+            for si in 0..(sn as usize) {
+                let y = s_base.add(si * gs);
+                let found =
+                    sift_host::sort::binary_search_usize(lo, dn_u, |mid| cmp_rec_keys(d_base.add(mid * gs), y, nk));
+                match found {
+                    Ok(idx) => {
+                        hits[si] = idx as u32;
+                        lo = idx + 1;
+                    }
+                    Err(ins) => {
+                        misses += 1;
+                        lo = ins;
+                    }
+                }
+            }
+            if misses == 0 {
+                for si in 0..(sn as usize) {
+                    scube_group_merge_inner(s, d_base.add(hits[si] as usize * gs), s_base.add(si * gs), nk);
+                }
+                return Ok(());
+            }
         }
         let (mut i, mut j, mut union_n) = (0u32, 0u32, 0u32);
         loop {
-            if i >= ddr.ngroups || j >= sdr.ngroups {
+            if i >= dn || j >= sn {
                 break;
             }
-            match cmp_rec_keys(dim_rec(s, ddr, i), dim_rec(s, sdr, j), nk) {
+            match cmp_rec_keys(d_base.add(i as usize * gs), s_base.add(j as usize * gs), nk) {
                 Ordering::Less => i += 1,
                 Ordering::Equal => {
                     i += 1;
@@ -256,17 +289,17 @@ pub(in crate::cube) fn sift_sdim_merge(
             }
             union_n += 1;
         }
-        union_n += (ddr.ngroups - i) + (sdr.ngroups - j);
+        union_n += (dn - i) + (sn - j);
         if union_n > limit {
             sift_sdim_overflow(ddr);
             return Ok(());
         }
-        if union_n == ddr.ngroups {
+        if union_n == dn {
             let mut di = 0u32;
-            for si in 0..sdr.ngroups {
-                let y = dim_rec(s, sdr, si);
-                while di != ddr.ngroups {
-                    let x = dim_rec(s, ddr, di);
+            for si in 0..sn {
+                let y = s_base.add(si as usize * gs);
+                while di != dn {
+                    let x = d_base.add(di as usize * gs);
                     match cmp_rec_keys(x, y, nk) {
                         Ordering::Less => di += 1,
                         Ordering::Equal => {
@@ -281,15 +314,60 @@ pub(in crate::cube) fn sift_sdim_merge(
             return Ok(());
         }
         if ddr.cap < union_n {
-            ddr.groups = repalloc_checked(ddr.groups.cast(), (union_n as usize) * gs)?.cast::<c_char>();
-            ddr.cap = union_n;
+            let new_cap = grown_cap(ddr.cap, gs).max(union_n).min(limit);
+            let new_buf = palloc_checked((new_cap as usize) * gs)?.cast::<c_char>();
+            let (mut ii, mut jj, mut out_i) = (0usize, 0usize, 0usize);
+            let (dn_u, sn_u) = (dn as usize, sn as usize);
+            loop {
+                if ii >= dn_u || jj >= sn_u {
+                    break;
+                }
+                let x = d_base.add(ii * gs);
+                let y = s_base.add(jj * gs);
+                let dst = new_buf.add(out_i * gs);
+                match cmp_rec_keys(x, y, nk) {
+                    Ordering::Less => {
+                        sift_pg_base::guard::copy_opt(x.cast::<u8>(), dst.cast::<u8>(), gs);
+                        ii += 1;
+                    }
+                    Ordering::Equal => {
+                        sift_pg_base::guard::copy_opt(x.cast::<u8>(), dst.cast::<u8>(), gs);
+                        scube_group_merge_inner(s, dst, y, nk);
+                        ii += 1;
+                        jj += 1;
+                    }
+                    Ordering::Greater => {
+                        sift_pg_base::guard::copy_opt(y.cast::<u8>(), dst.cast::<u8>(), gs);
+                        jj += 1;
+                    }
+                }
+                out_i += 1;
+            }
+            if ii < dn_u {
+                sift_pg_base::guard::copy_opt(
+                    d_base.add(ii * gs).cast::<u8>(),
+                    new_buf.add(out_i * gs).cast::<u8>(),
+                    (dn_u - ii) * gs,
+                );
+            } else if jj < sn_u {
+                sift_pg_base::guard::copy_opt(
+                    s_base.add(jj * gs).cast::<u8>(),
+                    new_buf.add(out_i * gs).cast::<u8>(),
+                    (sn_u - jj) * gs,
+                );
+            }
+            pfree(d_base);
+            ddr.groups = new_buf;
+            ddr.cap = new_cap;
+            ddr.ngroups = union_n;
+            return Ok(());
         }
-        let (mut i, mut j, mut n) = (ddr.ngroups, sdr.ngroups, union_n);
+        let (mut i, mut j, mut n) = (dn, sn, union_n);
         ddr.ngroups = union_n;
         while j > 0 {
             n -= 1;
-            let (dst, y) = (dim_rec(s, ddr, n), dim_rec(s, sdr, j - 1));
-            let x = if i > 0 { dim_rec(s, ddr, i - 1) } else { ptr::null_mut() };
+            let (dst, y) = (d_base.add(n as usize * gs), s_base.add((j - 1) as usize * gs));
+            let x = if i > 0 { d_base.add((i - 1) as usize * gs) } else { ptr::null_mut() };
             let c = if x.is_null() { Ordering::Less } else { cmp_rec_keys(x, y, nk) };
             let pick = if c == Ordering::Less { y } else { x };
             if pick != dst {

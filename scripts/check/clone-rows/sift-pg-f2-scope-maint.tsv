@@ -181,7 +181,6 @@
 6	fn	sift_host_derived_open_part_rec
 8	fn	sift_list_lookup_source
 8	fn	sift_lookup_bloom_mask
-44	fn	sift_opt_get_dim_meas_tail
 15	fn	sift_pck2_overlay_pairmap
 14	fn	sift_pg_part_dict_load
 11	fn	sift_pg_scope_key_datum
@@ -198,7 +197,6 @@
 15	fn	sift_rs_f2a_scope_excl_year_cube_mask_stored
 9	fn	sift_rs_f2a_scope_rmask_members
 26	fn	sift_rs_f2a_scope_take_rows
-13	fn	sift_rs_f2a_scube_read_bytes
 9	fn	sift_rs_f2b_am_covers
 4	fn	sift_rs_f2b_lineage_eval_folded
 4	fn	sift_rs_f2b_mm_key_known

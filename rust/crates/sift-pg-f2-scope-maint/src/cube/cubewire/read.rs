@@ -555,6 +555,15 @@ fn decode_cube(
     }
     Ok(true)
 }
+struct InPlaceCubeGuard<'a>(&'a mut SiftScopeCubeAccC, bool);
+impl Drop for InPlaceCubeGuard<'_> {
+    fn drop(&mut self) {
+        if self.1 {
+            crate::f2::cube::cube::scube_free_inner(self.0);
+            *self.0 = SiftScopeCubeAccC::default();
+        }
+    }
+}
 pub fn sift_rs_f2a_scube_read_ext(
     m: Option<&crate::cube::abi::SiftScopeMetaC>,
     s: Section<'_>,
@@ -564,10 +573,12 @@ pub fn sift_rs_f2a_scube_read_ext(
     a: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let cube = scube_read_ext_inner(m, s, off, len, need)?;
-    *ok_out = cube.is_some();
-    if let Some(cube) = cube {
-        *a = cube.into_inner();
+    *a = SiftScopeCubeAccC::default();
+    let mut guard = InPlaceCubeGuard(a, true);
+    let ok = decode_cube(m, s, off, len, need, guard.0)?;
+    if ok {
+        guard.1 = false;
     }
+    *ok_out = ok;
     Ok(())
 }

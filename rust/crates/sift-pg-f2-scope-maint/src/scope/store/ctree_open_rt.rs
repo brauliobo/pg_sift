@@ -35,6 +35,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use std::ffi::CString;
 pub(crate) const OPEN_CHECK_EM: u32 = 4;
+pub(crate) const OPEN_SKIP_EM: u32 = 8;
 /* ---- pack & chunk_tree_open ---- */
 extern "C" fn ctree_close_cb(_arg: Option<&mut CScopeChunkReader>) {}
 extern "C" fn ctree_trim_cb(arg: Option<&mut CScopeChunkReader>) {
@@ -191,36 +192,42 @@ crate::scope::store::pg::pg_safe_fns! {
         if !spans_ok {
             return Ok(false);
         }
-        if !cow.is_null() && r.em_start < r.route_start && !sift_rs_f2b_ctree_read_em_dir(r, packed_len)? {
+        let skip_em = (flags & OPEN_SKIP_EM) != 0;
+        if !skip_em && !cow.is_null() && r.em_start < r.route_start && !sift_rs_f2b_ctree_read_em_dir(r, packed_len)? {
             return Ok(false);
         }
         let spans = opt_slice(r.em_spans, r.nem_spans as usize);
         let obj = Section::shared(r, r.rawlen);
-        if sift_rs_f2a_scope_meta_open_range(m_ptr, obj, flags & !OPEN_CHECK_EM)? {
+        if sift_rs_f2a_scope_meta_open_range(m_ptr, obj, flags & !(OPEN_CHECK_EM | OPEN_SKIP_EM))? {
             let m = m_ptr;
-            let sec = m.entity_month.get();
-            if m.hdr.flags & SIFT_SMETA_EM_DAY_MASKS != 0
-                && missing_mask_bytes(spans, || em_read_header(sec), |at| sec.read(at))?
-            {
+            if skip_em {
                 m.entity_month.set(Section::EMPTY);
                 m.hdr.flags &= !(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
-                if flags & OPEN_CHECK_EM != 0 {
-                    return sift_pg_corrupt(
-                        rel.as_ptr(),
-                        c"Entity-month section damaged by an older version. REINDEX the index.".as_ptr(),
-                    )
-                    .map(|()| false);
-                }
-                if !sift_host_preagg_is_parallel_worker()
-                    && super::open::first_em_warning(sift_host_derived_rel_oid(Some(rel)))
+            } else {
+                let sec = m.entity_month.get();
+                if m.hdr.flags & SIFT_SMETA_EM_DAY_MASKS != 0
+                    && missing_mask_bytes(spans, || em_read_header(sec), |at| sec.read(at))?
                 {
-                    ereport_pg(
-                        PDL_ELEVEL_WARNING,
-                        PDL_ERR_OBJ_NOT_IN_STATE,
-                        &format!("ignoring damaged entity-month summary in sift index \"{}\"", rel_name(rel.as_ptr())),
-                        None,
-                        Some("Run REINDEX INDEX on the sift_scope index to rebuild the summary."),
-                    )?;
+                    m.entity_month.set(Section::EMPTY);
+                    m.hdr.flags &= !(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
+                    if flags & OPEN_CHECK_EM != 0 {
+                        return sift_pg_corrupt(
+                            rel.as_ptr(),
+                            c"Entity-month section damaged by an older version. REINDEX the index.".as_ptr(),
+                        )
+                        .map(|()| false);
+                    }
+                    if !sift_host_preagg_is_parallel_worker()
+                        && super::open::first_em_warning(sift_host_derived_rel_oid(Some(rel)))
+                    {
+                        ereport_pg(
+                            PDL_ELEVEL_WARNING,
+                            PDL_ERR_OBJ_NOT_IN_STATE,
+                            &format!("ignoring damaged entity-month summary in sift index \"{}\"", rel_name(rel.as_ptr())),
+                            None,
+                            Some("Run REINDEX INDEX on the sift_scope index to rebuild the summary."),
+                        )?;
+                    }
                 }
             }
             m.chunk_reader = r_raw.cast();

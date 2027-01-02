@@ -273,93 +273,133 @@ pub(crate) fn ext_merge_group_fast(
         *dst = *src;
         return;
     }
-    if is_flt {
-        let dmin = f64::from_bits(dst.min as u64);
-        let smin = f64::from_bits(src.min as u64);
-        let dmax = f64::from_bits(dst.max as u64);
-        let smax = f64::from_bits(src.max as u64);
-        if !dmin.is_nan() && !smin.is_nan() && !dmax.is_nan() && !smax.is_nan() {
-            if smin < dmin {
-                dst.min = src.min;
-                dst.min_cnt = src.min_cnt;
-            } else if smin == dmin {
-                dst.min_cnt = if dst.min_cnt == 0 || src.min_cnt == 0 {
-                    0
-                } else {
-                    dst.min_cnt.checked_add(src.min_cnt).unwrap_or(0)
-                };
-            }
-            if smax > dmax {
-                dst.max = src.max;
-                dst.max_cnt = src.max_cnt;
-            } else if smax == dmax {
-                dst.max_cnt = if dst.max_cnt == 0 || src.max_cnt == 0 {
-                    0
-                } else {
-                    dst.max_cnt.checked_add(src.max_cnt).unwrap_or(0)
-                };
-            }
-            dst.min2_pack = 0;
-            dst.max2_pack = 0;
-            return;
+    if !is_flt {
+        if src.min < dst.min {
+            dst.min = src.min;
+            dst.min_cnt = src.min_cnt;
+        } else if src.min == dst.min {
+            dst.min_cnt = if dst.min_cnt == 0 || src.min_cnt == 0 {
+                0
+            } else {
+                dst.min_cnt.checked_add(src.min_cnt).unwrap_or(0)
+            };
         }
+        if src.max > dst.max {
+            dst.max = src.max;
+            dst.max_cnt = src.max_cnt;
+        } else if src.max == dst.max {
+            dst.max_cnt = if dst.max_cnt == 0 || src.max_cnt == 0 {
+                0
+            } else {
+                dst.max_cnt.checked_add(src.max_cnt).unwrap_or(0)
+            };
+        }
+        dst.min2_pack = 0;
+        dst.max2_pack = 0;
+        return;
+    }
+    let dmin = f64::from_bits(dst.min as u64);
+    let smin = f64::from_bits(src.min as u64);
+    let dmax = f64::from_bits(dst.max as u64);
+    let smax = f64::from_bits(src.max as u64);
+    if !dmin.is_nan() && !smin.is_nan() && !dmax.is_nan() && !smax.is_nan() {
+        if smin < dmin {
+            dst.min = src.min;
+            dst.min_cnt = src.min_cnt;
+        } else if smin == dmin {
+            dst.min_cnt = if dst.min_cnt == 0 || src.min_cnt == 0 {
+                0
+            } else {
+                dst.min_cnt.checked_add(src.min_cnt).unwrap_or(0)
+            };
+        }
+        if smax > dmax {
+            dst.max = src.max;
+            dst.max_cnt = src.max_cnt;
+        } else if smax == dmax {
+            dst.max_cnt = if dst.max_cnt == 0 || src.max_cnt == 0 {
+                0
+            } else {
+                dst.max_cnt.checked_add(src.max_cnt).unwrap_or(0)
+            };
+        }
+        dst.min2_pack = 0;
+        dst.max2_pack = 0;
+        return;
     }
     crate::f2::cube::extrema::ext_merge_group(shape, m, true, dst, src);
 }
 
 pub(crate) unsafe fn scube_group_merge_inner(shape: &SiftScopeShapeC, drec: *mut c_char, srec: *const c_char, nk: u32) {
     unsafe {
-        let ((dm, de, db), (sm, se, sb)) = (rec_agg_ptrs(shape, drec, nk), rec_agg_ptrs(shape, srec.cast_mut(), nk));
-        *rec_cnt_mut(drec, nk) += *rec_cnt_mut(srec.cast_mut(), nk);
+        let m_base = (nk as usize + 1) * size_of::<i64>();
         let nmeas = u32::from(shape.nmeas);
-        let has_ext = !de.is_null();
-        let has_bins = !db.is_null();
         let nmeas_usize = usize::from(shape.nmeas);
-        let dm = sift_pg_base::guard::opt_slice_mut(dm, nmeas_usize);
-        let sm = sift_pg_base::guard::opt_slice(sm, nmeas_usize);
-        let de = sift_pg_base::guard::opt_slice_mut(de, nmeas_usize);
-        let se = sift_pg_base::guard::opt_slice(se, nmeas_usize);
-        let mut had_dst = [0u64; 2];
-        let mut src_has = [0u64; 2];
-        for m in 0..nmeas {
-            let mi = m as usize;
-            let sg = &sm[mi];
-            if sg.nn == 0 {
-                continue;
+        *rec_cnt_mut(drec, nk) += *rec_cnt_mut(srec.cast_mut(), nk);
+        let dm = sift_pg_base::guard::opt_slice_mut(
+            drec.add(m_base).cast::<crate::f2::cube::abi::SiftScopeGroupMC>(),
+            nmeas_usize,
+        );
+        let sm = sift_pg_base::guard::opt_slice(
+            srec.add(m_base).cast::<crate::f2::cube::abi::SiftScopeGroupMC>(),
+            nmeas_usize,
+        );
+        let e_base = m_base + nmeas_usize * size_of::<crate::f2::cube::abi::SiftScopeGroupMC>();
+        let flt_w = shape.float_meas.w;
+        if shape.minmax {
+            let de = sift_pg_base::guard::opt_slice_mut(
+                drec.add(e_base).cast::<crate::f2::cube::abi::SiftScopeGroupExtC>(),
+                nmeas_usize,
+            );
+            let se = sift_pg_base::guard::opt_slice(
+                srec.add(e_base).cast::<crate::f2::cube::abi::SiftScopeGroupExtC>(),
+                nmeas_usize,
+            );
+            for m in 0..nmeas {
+                let mi = m as usize;
+                let sg = &sm[mi];
+                if sg.nn == 0 {
+                    continue;
+                }
+                let dg = &mut dm[mi];
+                let had_dst = dg.nn > 0;
+                dg.nn += sg.nn;
+                let is_flt = ((flt_w[(m >> 6) as usize] >> (m & 63)) & 1) != 0;
+                if is_flt {
+                    dg.val.sum_f += sg.val.sum_f;
+                } else {
+                    dg.val.sum = i128_to_a8(i128_from_a8(dg.val.sum).wrapping_add(i128_from_a8(sg.val.sum)));
+                }
+                ext_merge_group_fast(shape, m, is_flt, had_dst, &mut de[mi], &se[mi]);
             }
-            let w = (m >> 6) as usize;
-            let bit = 1u64 << (m & 63);
-            src_has[w] |= bit;
-            let dg = &mut dm[mi];
-            if dg.nn > 0 {
-                had_dst[w] |= bit;
-            }
-            dg.nn += sg.nn;
-            if mm_test(shape.float_meas, m) {
-                dg.val.sum_f += sg.val.sum_f;
-            } else {
-                let s = i128_from_a8(dg.val.sum).wrapping_add(i128_from_a8(sg.val.sum));
-                dg.val.sum = i128_to_a8(s);
-            }
-        }
-        if has_ext {
-            for (w, &mut_bits) in src_has.iter().enumerate() {
-                let mut bits = mut_bits;
-                let hd = had_dst[w];
-                let flt = shape.float_meas.w[w];
-                while bits != 0 {
-                    let b = bits.trailing_zeros();
-                    bits &= bits - 1;
-                    let m = ((w as u32) << 6) | b;
-                    let mi = m as usize;
-                    ext_merge_group_fast(shape, m, ((flt >> b) & 1) != 0, ((hd >> b) & 1) != 0, &mut de[mi], &se[mi]);
+        } else {
+            for m in 0..nmeas {
+                let mi = m as usize;
+                let sg = &sm[mi];
+                if sg.nn == 0 {
+                    continue;
+                }
+                let dg = &mut dm[mi];
+                dg.nn += sg.nn;
+                if ((flt_w[(m >> 6) as usize] >> (m & 63)) & 1) != 0 {
+                    dg.val.sum_f += sg.val.sum_f;
+                } else {
+                    dg.val.sum = i128_to_a8(i128_from_a8(dg.val.sum).wrapping_add(i128_from_a8(sg.val.sum)));
                 }
             }
         }
-        if has_bins {
+        if shape.dim_bins && mm_any(shape.bin_meas) {
+            let ext_sz = if shape.minmax { size_of::<crate::f2::cube::abi::SiftScopeGroupExtC>() } else { 0 };
+            let b_base = e_base + nmeas_usize * ext_sz;
             let nbins = crate::f2::cube::extrema::shape_nbins(shape) as usize;
-            let d_bins = sift_pg_base::guard::opt_slice_mut(db, nbins);
-            let s_bins = sift_pg_base::guard::opt_slice(sb, nbins);
+            let d_bins = sift_pg_base::guard::opt_slice_mut(
+                drec.add(b_base).cast::<crate::f2::cube::abi::SiftScopeGroupBinsC>(),
+                nbins,
+            );
+            let s_bins = sift_pg_base::guard::opt_slice(
+                srec.add(b_base).cast::<crate::f2::cube::abi::SiftScopeGroupBinsC>(),
+                nbins,
+            );
             for (dbin, sbin) in d_bins.iter_mut().zip(s_bins) {
                 for b in 0..5 {
                     dbin.bin_n[b] += sbin.bin_n[b];

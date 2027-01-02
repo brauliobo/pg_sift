@@ -249,7 +249,12 @@ crate::scope::store::pg::pg_safe_fns! {
             }
         }
         if !ok {
-            ok = sift_f2_scope_open_part(rel.as_ptr(), part, (&raw mut meta).cast(), SIFT_SMETA_OPEN_LAZY_TOPK);
+            ok = sift_f2_scope_open_part(
+                rel.as_ptr(),
+                part,
+                (&raw mut meta).cast(),
+                SIFT_SMETA_OPEN_LAZY_TOPK | crate::scope::store::ctree_open_rt::OPEN_SKIP_EM,
+            );
         }
         drop(_mcxt);
         if !ok {

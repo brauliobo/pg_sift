@@ -338,6 +338,19 @@ pub(in crate::cube) fn sift_opt_get_dim_meas_tail(
         }
     }
 }
+#[derive(Default)]
+struct SparseDimScratch {
+    bits: Vec<u8>,
+    nns: Vec<u64>,
+    diff: Vec<u32>,
+}
+
+sift_pg_base::pg_backend_local! {
+    static SPARSE_DIM_SCRATCH: core::cell::RefCell<SparseDimScratch> = const {
+        core::cell::RefCell::new(SparseDimScratch { bits: Vec::new(), nns: Vec::new(), diff: Vec::new() })
+    };
+}
+
 pub(in crate::cube) fn sift_opt_get_dim_sparse(
     cr: &mut WireCursor<'_>,
     a: &mut SiftScopeCubeAccC,
@@ -350,8 +363,7 @@ pub(in crate::cube) fn sift_opt_get_dim_sparse(
     unsafe {
         use crate::f2::cube::abi::{SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC};
         use crate::f2::cube::cubewire::fold::{
-            DimRecLayout, fast_get_extrema, fast_get_f64, init_ext_entry, read_dim_bins_buf, read_ext_counts_for_diff,
-            read_sparse_nns, slice_or_vec,
+            DimRecLayout, fast_get_extrema, fast_get_f64, init_ext_entry, read_ext_counts_for_diff, read_sparse_nns,
         };
         let Some((ar, dr)) = sift_opt_get_dim_head(cr, a, i)? else {
             return Ok(());
@@ -361,116 +373,136 @@ pub(in crate::cube) fn sift_opt_get_dim_sparse(
         let lay = DimRecLayout::new(&ar.shape, nk);
         let (gs, m_base, e_base, b_base) = (lay.gs, lay.m_base, lay.e_base, lay.b_base);
         let mask_bytes = ng_u.div_ceil(8);
-        let mut stack_bits = [0u8; 256];
-        let mut heap_bits = Vec::new();
-        let nn_bits = slice_or_vec(&mut stack_bits, &mut heap_bits, mask_bytes, 0u8);
-        let mut stack_nns = [0u64; 256];
-        let mut heap_nns = Vec::new();
-        let nns = slice_or_vec(&mut stack_nns, &mut heap_nns, ng_u, 0u64);
-        let mut stack_diff = [0u32; 256];
-        let mut heap_diff = Vec::new();
-        let diff_g = if ar.shape.minmax { slice_or_vec(&mut stack_diff, &mut heap_diff, ng_u, 0u32) } else { &mut [] };
-        let mut stack_bins = [[0u64; 5]; 256];
-        let mut heap_bins = Vec::new();
-        let want_counts = (ext_mode & SIFT_EXT_WIRE_COUNTS) != 0;
-        let base = dr.groups;
-        for m in 0..u32::from(ar.shape.nmeas) {
-            if cr.bad {
-                break;
-            }
-            let Some(mode) = next_sparse_mode(cr) else {
-                return Ok(());
+        let mut fallback = SparseDimScratch::default();
+        SPARSE_DIM_SCRATCH.with(|cell| {
+            let mut guard = cell.try_borrow_mut();
+            let sc: &mut SparseDimScratch = match guard.as_deref_mut() {
+                Ok(v) => v,
+                Err(_) => &mut fallback,
             };
-            if mode == 0 {
-                continue;
+            if sc.bits.len() < mask_bytes {
+                sc.bits.resize(mask_bytes, 0);
             }
-            if mode == 2 {
-                cr.get_bytes(nn_bits);
+            if sc.nns.len() < ng_u {
+                sc.nns.resize(ng_u, 0);
+            }
+            if ar.shape.minmax && sc.diff.len() < ng_u {
+                sc.diff.resize(ng_u, 0);
+            }
+            let nn_bits = &mut sc.bits[..mask_bytes];
+            let nns = &mut sc.nns[..ng_u];
+            let diff_g = if ar.shape.minmax { &mut sc.diff[..ng_u] } else { &mut [] };
+            let want_counts = (ext_mode & SIFT_EXT_WIRE_COUNTS) != 0;
+            let base = dr.groups;
+            for m in 0..u32::from(ar.shape.nmeas) {
                 if cr.bad {
-                    return Ok(());
+                    break;
                 }
-            }
-            if !mm_test(want_meas, m) {
-                let nn_cnt = if mode == 1 { u64::from(dr.ngroups) } else { count_nn_bits(nn_bits, dr.ngroups) };
-                skip_dim_meas_after_mode(cr, ar, dr.ngroups, m, nn_cnt, wire_dim_bins, float_bits, ext_mode);
-                continue;
-            }
-            let Some(nn_cnt) = read_sparse_nns(cr, mode, nn_bits, nns) else {
-                return Ok(());
-            };
-            let mi = m as usize;
-            let is_flt = mm_test(ar.shape.float_meas, m);
-            let m_off = m_base + mi * size_of::<SiftScopeGroupMC>();
-            let mut rec = base;
-            for &nn in nns.iter() {
-                if nn != 0 {
-                    let cnt = *rec_cnt_mut(rec, nk);
-                    if nn > cnt {
-                        cr.bad = true;
-                    }
-                    let gm = &mut *rec.add(m_off).cast::<SiftScopeGroupMC>();
-                    gm.nn = nn;
-                    if is_flt {
-                        gm.val.sum_f = fast_get_f64(cr);
-                    } else {
-                        gm.val.sum = i128_to_a8(wire_unzig128(cr.get_var128()));
+                let Some(mode) = next_sparse_mode(cr) else {
+                    return;
+                };
+                if mode == 0 {
+                    continue;
+                }
+                if mode == 2 {
+                    cr.get_bytes(nn_bits);
+                    if cr.bad {
+                        return;
                     }
                 }
-                rec = rec.add(gs);
-            }
-            if cr.bad {
-                return Ok(());
-            }
-            if ar.shape.minmax {
-                let e_off = e_base + mi * size_of::<SiftScopeGroupExtC>();
-                let flt_wire = float_bits && is_flt;
-                let mut nnc = 0usize;
+                if !mm_test(want_meas, m) {
+                    let nn_cnt = if mode == 1 { u64::from(dr.ngroups) } else { count_nn_bits(nn_bits, dr.ngroups) };
+                    skip_dim_meas_after_mode(cr, ar, dr.ngroups, m, nn_cnt, wire_dim_bins, float_bits, ext_mode);
+                    continue;
+                }
+                let Some(nn_cnt) = read_sparse_nns(cr, mode, nn_bits, nns) else {
+                    return;
+                };
+                let mi = m as usize;
+                let is_flt = mm_test(ar.shape.float_meas, m);
+                let m_off = m_base + mi * size_of::<SiftScopeGroupMC>();
                 let mut rec = base;
-                for (g, &nn) in nns.iter().enumerate() {
-                    if nn != 0 {
-                        let (mn, mx) = fast_get_extrema(cr, flt_wire);
-                        let ext = &mut *rec.add(e_off).cast::<SiftScopeGroupExtC>();
-                        init_ext_entry(&ar.shape, m, g, nn, mn, mx, want_counts, ext, diff_g, &mut nnc);
-                    }
-                    rec = rec.add(gs);
-                }
-                if cr.bad {
-                    return Ok(());
-                }
-                if want_counts
-                    && !read_ext_counts_for_diff(cr, nns, &diff_g[..nnc], |g, lo, hi| {
-                        let ext = &mut *base.add(g * gs + e_off).cast::<SiftScopeGroupExtC>();
-                        ext.min_cnt = lo;
-                        ext.max_cnt = hi;
-                    })
-                {
-                    return Ok(());
-                }
-                if (ext_mode & SIFT_EXT_WIRE_TOP2) != 0 && !cr.bad {
-                    get_dim_ext_top2(cr, ar, dr, m);
-                }
-            }
-            if wire_dim_bins && mm_test(ar.shape.bin_meas, m) {
-                if !ar.shape.dim_bins {
-                    cr.skip_vars(nn_cnt.saturating_mul(5));
-                } else {
-                    let ord = shape_bin_ord(&ar.shape, m) as usize;
-                    let b_off = b_base + ord * size_of::<SiftScopeGroupBinsC>();
-                    let bins_buf = slice_or_vec(&mut stack_bins, &mut heap_bins, ng_u, [0u64; 5]);
-                    if !read_dim_bins_buf(cr, mode, nns, bins_buf) {
-                        return Ok(());
-                    }
-                    let mut rec = base;
-                    for (g, &nn) in nns.iter().enumerate() {
+                if is_flt {
+                    for &nn in nns.iter() {
                         if nn != 0 {
-                            let bp = &mut *rec.add(b_off).cast::<SiftScopeGroupBinsC>();
-                            bp.bin_n = bins_buf[g];
+                            if nn > *rec_cnt_mut(rec, nk) {
+                                cr.bad = true;
+                            }
+                            let gm = &mut *rec.add(m_off).cast::<SiftScopeGroupMC>();
+                            gm.nn = nn;
+                            gm.val.sum_f = fast_get_f64(cr);
+                        }
+                        rec = rec.add(gs);
+                    }
+                } else {
+                    for &nn in nns.iter() {
+                        if nn != 0 {
+                            if nn > *rec_cnt_mut(rec, nk) {
+                                cr.bad = true;
+                            }
+                            let gm = &mut *rec.add(m_off).cast::<SiftScopeGroupMC>();
+                            gm.nn = nn;
+                            gm.val.sum = i128_to_a8(wire_unzig128(cr.get_var128()));
                         }
                         rec = rec.add(gs);
                     }
                 }
+                if cr.bad {
+                    return;
+                }
+                if ar.shape.minmax {
+                    let e_off = e_base + mi * size_of::<SiftScopeGroupExtC>();
+                    let flt_wire = float_bits && is_flt;
+                    let mut nnc = 0usize;
+                    let mut rec = base;
+                    for (g, &nn) in nns.iter().enumerate() {
+                        if nn != 0 {
+                            let (mn, mx) = fast_get_extrema(cr, flt_wire);
+                            let ext = &mut *rec.add(e_off).cast::<SiftScopeGroupExtC>();
+                            init_ext_entry(&ar.shape, m, g, nn, mn, mx, want_counts, ext, diff_g, &mut nnc);
+                        }
+                        rec = rec.add(gs);
+                    }
+                    if cr.bad {
+                        return;
+                    }
+                    if want_counts
+                        && !read_ext_counts_for_diff(cr, nns, &diff_g[..nnc], |g, lo, hi| {
+                            let ext = &mut *base.add(g * gs + e_off).cast::<SiftScopeGroupExtC>();
+                            ext.min_cnt = lo;
+                            ext.max_cnt = hi;
+                        })
+                    {
+                        return;
+                    }
+                    if (ext_mode & SIFT_EXT_WIRE_TOP2) != 0 && !cr.bad {
+                        get_dim_ext_top2(cr, ar, dr, m);
+                    }
+                }
+                if wire_dim_bins && mm_test(ar.shape.bin_meas, m) {
+                    if !ar.shape.dim_bins {
+                        cr.skip_vars(nn_cnt.saturating_mul(5));
+                    } else {
+                        let ord = shape_bin_ord(&ar.shape, m) as usize;
+                        let b_off = b_base + ord * size_of::<SiftScopeGroupBinsC>();
+                        for b in 0..5 {
+                            let mut rec = base;
+                            for &nn in nns.iter() {
+                                if mode == 1 || nn != 0 {
+                                    let v = cr.get_var();
+                                    if cr.bad || v > nn {
+                                        cr.bad = true;
+                                        return;
+                                    }
+                                    (*rec.add(b_off).cast::<SiftScopeGroupBinsC>()).bin_n[b] = v;
+                                }
+                                rec = rec.add(gs);
+                            }
+                        }
+                    }
+                }
             }
-        }
+        });
     }
     Ok(())
 }
