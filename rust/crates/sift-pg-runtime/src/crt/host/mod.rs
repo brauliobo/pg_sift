@@ -62,6 +62,14 @@ macro_rules! host_fns {
 }
 pub(super) use host_fns;
 #[inline]
+pub(super) fn ne_u32(b: &[u8], o: usize) -> u32 {
+    u32::from_ne_bytes(b[o..o + 4].try_into().unwrap_or_default())
+}
+#[inline]
+pub(super) fn ne_u64(b: &[u8], o: usize) -> u64 {
+    u64::from_ne_bytes(b[o..o + 8].try_into().unwrap_or_default())
+}
+#[inline]
 pub(crate) fn pg_err(sqlstate: u32, msg: &str, detail: Option<&str>, hint: Option<&str>) -> SiftError {
     SiftError::host_sqlstate(sqlstate, msg).with_detail(detail.unwrap_or("")).with_hint(hint.unwrap_or(""))
 }

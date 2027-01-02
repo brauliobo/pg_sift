@@ -49,11 +49,7 @@ pub(crate) unsafe extern "C" fn sift_crt_worker_connected(p0: *const c_char, p1:
             let ty = core::ffi::CStr::from_ptr(p0).to_bytes();
             let nm = core::ffi::CStr::from_ptr(p1).to_bytes();
             let target = nm.get(ty.len() + 1..).unwrap_or(b"");
-            let mut cmd = Vec::with_capacity(ty.len() + 4 + target.len() + 1);
-            cmd.extend_from_slice(ty);
-            cmd.extend_from_slice(b" of ");
-            cmd.extend_from_slice(target);
-            cmd.push(0);
+            let cmd = [ty, b" of ", target, b"\0"].concat();
             super::pg_syms::pgstat_report_activity(3, cmd.as_ptr().cast());
         }
     })

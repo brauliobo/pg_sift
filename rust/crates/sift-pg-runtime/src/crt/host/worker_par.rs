@@ -35,6 +35,7 @@ use core::sync::atomic::{AtomicU32, AtomicU64};
 use sift_abi::handles::SiftParBarrier;
 use sift_abi::{HostParallelLeader, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
 use sift_pg_base::pg::types::LockMode;
 use sift_pg_base::pg::xact;
@@ -121,36 +122,28 @@ fn par_setup(ldr: &mut CSiftParLeader, setup: &ParSetup<'_>) -> Result<bool, Sif
             if setup.snapshot.is_null() { 0 } else { sift_pg_sys::pg::EstimateSnapshotSpace(setup.snapshot.cast()) };
         let prog = progress_ops::sift_progress_plan(setup.nworkers);
         let handle_sz = if prog.slot >= 0 { mem::size_of::<progress::CProgressHandle>() } else { 0 };
-        let mut sizes = Vec::with_capacity(6);
-        if handle_sz > 0 {
-            sizes.push(handle_sz);
-        }
-        sizes.extend([setup.shared_size, setup.parts_size]);
-        if snap_sz > 0 {
-            sizes.push(snap_sz);
-        }
-        sizes.extend([wal_bytes, buffer_bytes]);
+        let sizes = [handle_sz, setup.shared_size, setup.parts_size, snap_sz, wal_bytes, buffer_bytes];
         let ok = sift_pg_base::pg::guard(|| {
             let pcxt = &mut *ldr.pcxt.cast::<ParallelContext>();
             let q = sift_pg_sys::pg::debug_query_string;
             let qlen = if q.is_null() { 0 } else { sift_pg_base::cstr::cstr_bytes(q).len() + 1 };
             let align32 = |sz: usize| (sz + 31) & !31;
             for &sz in &sizes {
-                pcxt.estimator.space_for_chunks = pcxt.estimator.space_for_chunks.saturating_add(align32(sz));
+                if sz > 0 {
+                    pcxt.estimator.space_for_chunks = pcxt.estimator.space_for_chunks.saturating_add(align32(sz));
+                }
             }
             if qlen > 0 {
                 pcxt.estimator.space_for_chunks = pcxt.estimator.space_for_chunks.saturating_add(align32(qlen));
             }
-            pcxt.estimator.number_of_keys =
-                pcxt.estimator.number_of_keys.saturating_add(sizes.len() + usize::from(qlen > 0));
+            let nkeys = 4 + usize::from(handle_sz > 0) + usize::from(snap_sz > 0) + usize::from(qlen > 0);
+            pcxt.estimator.number_of_keys = pcxt.estimator.number_of_keys.saturating_add(nkeys);
             sift_pg_sys::pg::InitializeParallelDSM(pcxt);
             if !pcxt.seg.is_null() && qlen > 0 {
-                let dst = sift_pg_sys::pg::shm_toc_allocate(pcxt.toc, qlen).cast::<u8>();
-                for (i, &b) in sift_pg_base::cstr::cstr_bytes(q).iter().enumerate() {
-                    *dst.add(i) = b;
-                }
-                *dst.add(qlen - 1) = 0;
-                sift_pg_sys::pg::shm_toc_insert(pcxt.toc, 0x5100_0000_0000_0006, dst.cast());
+                let dst = opt_slice_mut(sift_pg_sys::pg::shm_toc_allocate(pcxt.toc, qlen).cast::<u8>(), qlen);
+                dst[..qlen - 1].copy_from_slice(sift_pg_base::cstr::cstr_bytes(q));
+                dst[qlen - 1] = 0;
+                sift_pg_sys::pg::shm_toc_insert(pcxt.toc, 0x5100_0000_0000_0006, dst.as_mut_ptr().cast());
             }
             !pcxt.seg.is_null()
         })?;
@@ -222,11 +215,12 @@ fn par_wait(ldr: &mut CSiftParLeader) -> Result<(), SiftError> {
         sift_maint_aux_workers(-ldr.aux_workers);
         ldr.aux_workers = 0;
         progress_ops::sift_progress_pause();
-        let worker_wal = (0..launched(ldr)).fold(0u64, |sum, i| {
-            let bu = ldr.bufferusage.cast::<sift_pg_sys::pg::BufferUsage>().add(i);
-            let wu = ldr.walusage.cast::<sift_pg_sys::pg::WalUsage>().add(i);
+        let n = launched(ldr);
+        let bus = opt_slice_mut(ldr.bufferusage.cast::<sift_pg_sys::pg::BufferUsage>(), n);
+        let wus = opt_slice_mut(ldr.walusage.cast::<sift_pg_sys::pg::WalUsage>(), n);
+        let worker_wal = bus.iter_mut().zip(wus.iter_mut()).fold(0u64, |sum, (bu, wu)| {
             sift_pg_sys::pg::InstrAccumParallelQuery(bu, wu);
-            sum.wrapping_add((*wu).wal_bytes)
+            sum.wrapping_add(wu.wal_bytes)
         });
         if ldr.paced && worker_wal > 0 {
             super::pg_syms::sift_f2_pace_advance_wal(worker_wal);
@@ -341,10 +335,9 @@ fn worker_end(w: &mut CSiftParWorker) {
             let (buffers, wal) = (chunk(SIFT_PAR_KEY_BUFFERUSAGE), chunk(SIFT_PAR_KEY_WALUSAGE));
             if !buffers.is_null() && !wal.is_null() {
                 let idx = super::pg_syms::ParallelWorkerNumber as usize;
-                sift_pg_sys::pg::InstrEndParallelQuery(
-                    buffers.cast::<sift_pg_sys::pg::BufferUsage>().add(idx),
-                    wal.cast::<sift_pg_sys::pg::WalUsage>().add(idx),
-                );
+                let bus = opt_slice_mut(buffers.cast::<sift_pg_sys::pg::BufferUsage>(), idx + 1);
+                let wus = opt_slice_mut(wal.cast::<sift_pg_sys::pg::WalUsage>(), idx + 1);
+                sift_pg_sys::pg::InstrEndParallelQuery(&mut bus[idx], &mut wus[idx]);
             }
         }
         if w.restored && !w.snapshot.is_null() {
@@ -480,12 +473,16 @@ pub(crate) use crate::crt::host::leaf::op_par::init_workers as sift_worker_init;
 /// The two counters of a barrier of ours, and its condition variable behind the second.
 fn barrier_words(b: &SiftParBarrier) -> (&AtomicU32, &AtomicU32, *mut ConditionVariable) {
     let layout = sift_pg_base::sys::pg_layout();
-    let base = ptr::from_ref(b).cast::<u8>().cast_mut();
+    let cv_off = layout.par_barrier_aborted + mem::size_of::<u32>();
     // SAFETY: the barrier lives in shared memory while `b` does, and its words follow each other.
     unsafe {
-        let joined = base.byte_add(layout.par_barrier_joined);
-        let aborted = base.byte_add(layout.par_barrier_aborted);
-        (&*joined.cast(), &*aborted.cast(), aborted.add(4).cast())
+        let bytes =
+            opt_slice_mut(ptr::from_ref(b).cast::<u8>().cast_mut(), cv_off + mem::size_of::<ConditionVariable>());
+        (
+            &*bytes[layout.par_barrier_joined..].as_ptr().cast(),
+            &*bytes[layout.par_barrier_aborted..].as_ptr().cast(),
+            bytes[cv_off..].as_mut_ptr().cast(),
+        )
     }
 }
 pub(crate) fn sift_r3_host_par_barrier_ptrs(b: &SiftParBarrier) -> (&AtomicU32, &AtomicU32) {
@@ -576,8 +573,8 @@ pub unsafe fn sift_par_terminate(ldr: *mut HostParallelLeader) {
     }
 }
 pub unsafe fn sift_par_stop(ldr: *mut HostParallelLeader) {
-    if let Some(ldr) = leader(unsafe { ldr.as_mut() }) {
-        unsafe {
+    unsafe {
+        if let Some(ldr) = leader(ldr.as_mut()) {
             super::pg::sift_crt_pg_hold_interrupts();
             terminate_workers(ldr, true);
             super::pg::sift_crt_pg_resume_interrupts();

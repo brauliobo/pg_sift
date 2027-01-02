@@ -32,11 +32,12 @@ sift_pg_base::pg_backend_local! {
 unsafe extern "C" fn progress_dsm_init(ptr: *mut c_void, _arg: *mut c_void) {
     // SAFETY: PostgreSQL gives the new segment of `PROGRESS_TOTAL` bytes.
     unsafe {
-        sift_pg_base::zero::zero_slice(ptr.cast::<u8>(), PROGRESS_TOTAL);
-        ptr.cast::<i64>().write_unaligned(crate::crt::host::sift_r3_host_now_us());
-        pg::sift_crt_pg_spin_init(ptr.cast::<u8>().add(8).cast());
-        for i in 0..256usize {
-            pg::sift_crt_pg_spin_init(ptr.cast::<u8>().add(4096 + i * 2048).cast());
+        let buf = sift_pg_base::guard::opt_slice_mut(ptr.cast::<u8>(), PROGRESS_TOTAL);
+        buf.fill(0);
+        buf[..8].copy_from_slice(&crate::crt::host::sift_r3_host_now_us().to_ne_bytes());
+        pg::sift_crt_pg_spin_init(buf[8..].as_mut_ptr().cast());
+        for slot in buf[4096..].chunks_exact_mut(2048) {
+            pg::sift_crt_pg_spin_init(slot.as_mut_ptr().cast());
         }
     }
 }
@@ -129,14 +130,10 @@ macro_rules! test_setting {
     }};
 }
 pub(crate) use sift_pg_base::pg::bounds::{CSiftPhase, CSiftResource, StaticStr};
-fn mcxt_link(cx: &HostMemCtx, off: usize) -> Option<&HostMemCtx> {
-    // SAFETY: `cx` is a live MemoryContextData and `off` is a link field offset from `sift_pg_layout`.
-    unsafe { cx.as_ptr().cast::<u8>().byte_add(off).cast::<*const HostMemCtx>().read().as_ref() }
-}
 super::host_fns! { safe
-    pub(crate) fn parent(cx: &HostMemCtx) -> Option<&HostMemCtx> => mcxt_link(cx, sift_pg_base::sys::sift_pg_layout.mcxt_parent);
-    pub(crate) fn first_child(cx: &HostMemCtx) -> Option<&HostMemCtx> => mcxt_link(cx, sift_pg_base::sys::sift_pg_layout.mcxt_firstchild);
-    pub(crate) fn next_child(cx: &HostMemCtx) -> Option<&HostMemCtx> => mcxt_link(cx, sift_pg_base::sys::sift_pg_layout.mcxt_nextchild);
+    pub(crate) fn parent(cx: &HostMemCtx) -> Option<&HostMemCtx> => (*cx.as_ptr().cast::<sift_pg_sys::pg::MemoryContextHeader>()).parent.cast::<HostMemCtx>().as_ref();
+    pub(crate) fn first_child(cx: &HostMemCtx) -> Option<&HostMemCtx> => (*cx.as_ptr().cast::<sift_pg_sys::pg::MemoryContextHeader>()).firstchild.cast::<HostMemCtx>().as_ref();
+    pub(crate) fn next_child(cx: &HostMemCtx) -> Option<&HostMemCtx> => (*cx.as_ptr().cast::<sift_pg_sys::pg::MemoryContextHeader>()).nextchild.cast::<HostMemCtx>().as_ref();
     pub(crate) fn set_parent(cx: &HostMemCtx, parent: Option<&HostMemCtx>) => {
         super::pg_syms::MemoryContextSetParent(cx.as_ptr(), parent.map_or(ptr::null_mut(), HostMemCtx::as_ptr))
     };
@@ -334,9 +331,11 @@ pub(crate) fn sift_r3_host_prog_gate_check_build(key: i32) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_create_context_in(parent: *mut HostMemCtx, name: *const c_char) -> *mut HostMemCtx {
-    super::create_context(unsafe { parent.as_ref() }, unsafe { crate::csys::sql_api::opt_cstr(name) }, |p, n| unsafe {
-        pg::sift_crt_pg_create_cache_child(p, n)
-    })
+    unsafe {
+        super::create_context(parent.as_ref(), crate::csys::sql_api::opt_cstr(name), |p, n| {
+            pg::sift_crt_pg_create_cache_child(p, n)
+        })
+    }
 }
 pub fn sift_cache_root_context() -> *mut HostMemCtx {
     pg_global::result_out(ptr::null_mut(), |out| {

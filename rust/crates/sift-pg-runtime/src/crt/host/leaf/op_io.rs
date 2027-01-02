@@ -162,7 +162,7 @@ impl CSiftWriteTarget {
                 };
                 *cap = ncap;
             }
-            list.add(*n as usize).write(extent);
+            sift_pg_base::guard::opt_slice_mut(*list, *cap as usize)[*n as usize] = extent;
         }
         *n += 1;
         Ok(())
@@ -308,15 +308,18 @@ impl CSiftWriteTarget {
             let next_blk = if blk + 1 < first + npages { blk + 1 } else { u32::MAX };
             let page = self.bulk_page()?;
             unsafe {
-                sift_page_init_data(&mut *page.cast(), 8, 0); // SIFT_PT_FREELIST=8
-                page.add(24).cast::<[u32; 2]>().write_unaligned([next_blk, part.len() as u32]);
+                let pg_buf: &mut Page = &mut *page.cast();
+                sift_page_init_data(pg_buf, 8, 0); // SIFT_PT_FREELIST=8
+                pg_buf[24..28].copy_from_slice(&next_blk.to_ne_bytes());
+                pg_buf[28..32].copy_from_slice(&(part.len() as u32).to_ne_bytes());
                 for (j, e) in part.iter().enumerate() {
-                    let free_since_ever = [0u32; 2];
-                    let record = [[e.start, e.nblocks], free_since_ever];
-                    page.add(32 + j * 16).cast::<[[u32; 2]; 2]>().write_unaligned(record);
+                    let rec = &mut pg_buf[32 + j * 16..48 + j * 16];
+                    rec[0..4].copy_from_slice(&e.start.to_ne_bytes());
+                    rec[4..8].copy_from_slice(&e.nblocks.to_ne_bytes());
+                    rec[8..16].fill(0);
                 }
-                sift_page_set_used(&mut *page.cast(), (8 + part.len() * 16) as u16);
-                self.put_bulk(&mut *page.cast(), blk)?;
+                sift_page_set_used(pg_buf, (8 + part.len() * 16) as u16);
+                self.put_bulk(pg_buf, blk)?;
             }
         }
         self.set_meta(48, first.to_ne_bytes());
@@ -422,7 +425,7 @@ pub(crate) fn sr_read_range(sr: &mut CStreamReader, first: u32, end: u32) -> Res
 }
 unsafe fn page_bytes<'a>(data: *const u8, off: usize, len: usize) -> &'a [u8] {
     // SAFETY: caller validated `data` holds at least `off + len` bytes of a pinned page.
-    unsafe { sift_pg_base::guard::opt_slice(data.add(off), len) }
+    unsafe { &sift_pg_base::guard::opt_slice(data, off + len)[off..] }
 }
 /// Fills `dst` from the payloads of the pages from `first` to `end`, starting `in_off` bytes into the first.
 pub(crate) fn sr_copy_stream(

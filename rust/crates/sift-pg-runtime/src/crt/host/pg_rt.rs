@@ -1,6 +1,7 @@
 //! Direct Rust implementations of PostgreSQL runtime helpers formerly in
 //! `postgres/rt/standby.c` and `postgres/rt/inval.c`.
 
+use super::ne_u32;
 use crate::crt::{
     entry::{CSiftMaintOptions, sift_maintenance_wal_rate},
     host::pg_syms::CSiftOwnerSql,
@@ -13,6 +14,7 @@ use core::{
 };
 use sift_abi::xid::xid_precedes;
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::{
     abi::consts_shared::{SIFT_PART_CHANGE, SIFT_PART_FLUSH},
     pg::{dlist, externs, guard},
@@ -36,12 +38,6 @@ pub(crate) fn test_dsm_fail_has(tag: &[u8]) -> bool {
     }
 }
 
-macro_rules! read_at {
-    ($base:expr, $off:expr, $ty:ty) => {
-        $base.byte_add($off).cast::<$ty>().read()
-    };
-}
-
 pub(crate) fn sift_crt_pg_lock_held() -> bool {
     // SAFETY: called on the backend thread while MyProc and its lock lists are live.
     unsafe {
@@ -49,12 +45,15 @@ pub(crate) fn sift_crt_pg_lock_held() -> bool {
             return true;
         }
         let (l, my_proc, excl, mut held) = (sys::pg_layout(), pg::MyProc, 1i32 << pg::ExclusiveLock, false);
+        let lk_len = (l.proclock_holdmask + 4).max(l.proclock_mylock + core::mem::size_of::<*const u8>());
+        let tag_len = l.lock_tag + core::mem::size_of::<pg::LOCKTAG>();
         for i in 0..(l.num_lock_partitions as usize) {
             dlist::for_each(&raw const (*my_proc).myProcLocks[i], |node| {
                 if !held {
-                    let lk = node.cast::<u8>().byte_sub(l.proclock_proclink);
-                    let mask = read_at!(lk, l.proclock_holdmask, i32);
-                    let tg = &*read_at!(lk, l.proclock_mylock, *const u8).byte_add(l.lock_tag).cast::<pg::LOCKTAG>();
+                    let lk = opt_slice(node.cast::<u8>().byte_sub(l.proclock_proclink), lk_len);
+                    let mask = ne_u32(lk, l.proclock_holdmask) as i32;
+                    let mylock = lk[l.proclock_mylock..].as_ptr().cast::<*const u8>().read_unaligned();
+                    let tg = &*opt_slice(mylock, tag_len)[l.lock_tag..].as_ptr().cast::<pg::LOCKTAG>();
                     let f4 = i32::from(tg.locktag_field4);
                     held = mask != 0
                         && i32::from(tg.locktag_type) == pg::LOCKTAG_ADVISORY
@@ -77,19 +76,21 @@ pub(crate) fn sift_crt_pg_standby_xmin() -> u64 {
             return 0;
         }
         let (l, mut oldest) = (sys::pg_layout(), 0u32);
+        let lwlocks =
+            opt_slice_mut(pg::MainLWLockArray, pg::REPLICATION_SLOT_CONTROL_LOCK_IDX.max(pg::PROC_ARRAY_LOCK_IDX) + 1);
         let (slot_ctl, nslots) = (pg::ReplicationSlotCtl, pg::max_replication_slots);
         if !slot_ctl.is_null() && nslots > 0 {
-            let slots = slot_ctl.cast::<u8>().byte_add(l.replslotctl_slots);
-            let lock = &raw mut (*pg::MainLWLockArray.add(pg::REPLICATION_SLOT_CONTROL_LOCK_IDX)).lock;
+            let ctl_bytes =
+                opt_slice_mut(slot_ctl.cast::<u8>(), l.replslotctl_slots + nslots as usize * l.size_replicationslot);
+            let lock = &raw mut lwlocks[pg::REPLICATION_SLOT_CONTROL_LOCK_IDX].lock;
             pg::LWLockAcquire(lock, LWLockMode::LW_SHARED);
-            for i in 0..(nslots as usize) {
-                let s = slots.byte_add(i * l.size_replicationslot);
-                if !read_at!(s, l.replslot_in_use, bool) || read_at!(s, l.replslot_data_database, u32) != 0 {
+            for s in ctl_bytes[l.replslotctl_slots..].chunks_exact_mut(l.size_replicationslot) {
+                if s[l.replslot_in_use] == 0 || ne_u32(s, l.replslot_data_database) != 0 {
                     continue;
                 }
-                let mutex = s.byte_add(l.replslot_mutex).cast();
+                let mutex = s[l.replslot_mutex..].as_mut_ptr().cast();
                 externs::sift_shm_host_spin_lock(mutex);
-                let (eff, dx) = (read_at!(s, l.replslot_effective_xmin, u32), read_at!(s, l.replslot_data_xmin, u32));
+                let (eff, dx) = (ne_u32(s, l.replslot_effective_xmin), ne_u32(s, l.replslot_data_xmin));
                 externs::sift_shm_host_spin_unlock(mutex);
                 let xm = if eff != 0 { eff } else { dx };
                 if xm != 0 && (oldest == 0 || xid_precedes(xm, oldest)) {
@@ -100,14 +101,18 @@ pub(crate) fn sift_crt_pg_standby_xmin() -> u64 {
         }
         let (wal_ctl, nsenders) = (pg::WalSndCtl, pg::max_wal_senders);
         if !wal_ctl.is_null() && nsenders > 0 {
-            let walsnds = wal_ctl.cast::<u8>().byte_add(l.walsndctl_walsnds).cast::<pg::WalSnd>();
-            let proc_lock = &raw mut (*pg::MainLWLockArray.add(pg::PROC_ARRAY_LOCK_IDX)).lock;
-            for i in 0..(nsenders as usize) {
-                let w = walsnds.add(i);
-                externs::sift_shm_host_spin_lock(&raw mut (*w).mutex);
-                let active = crate::maint::pace_crash::sift_standby_sender_active(w.cast());
-                let (pid, ap, rc) = (if active { (*w).pid } else { 0 }, (*w).apply, (*w).write.max((*w).flush));
-                externs::sift_shm_host_spin_unlock(&raw mut (*w).mutex);
+            let ctl_bytes = opt_slice_mut(
+                wal_ctl.cast::<u8>(),
+                l.walsndctl_walsnds + nsenders as usize * core::mem::size_of::<pg::WalSnd>(),
+            );
+            let walsnds =
+                opt_slice_mut(ctl_bytes[l.walsndctl_walsnds..].as_mut_ptr().cast::<pg::WalSnd>(), nsenders as usize);
+            let proc_lock = &raw mut lwlocks[pg::PROC_ARRAY_LOCK_IDX].lock;
+            for w in walsnds {
+                externs::sift_shm_host_spin_lock(&raw mut w.mutex);
+                let active = crate::maint::pace_crash::sift_standby_sender_active(ptr::from_mut(w).cast());
+                let (pid, ap, rc) = (if active { w.pid } else { 0 }, w.apply, w.write.max(w.flush));
+                externs::sift_shm_host_spin_unlock(&raw mut w.mutex);
                 if pid == 0 || (ap == 0 && rc != 0) {
                     continue;
                 }
@@ -191,11 +196,11 @@ pub(crate) fn sift_crt_pg_invalidations() -> Result<Vec<u32>, SiftError> {
         let nm = pg::xactGetCommittedInvalidationMessages(&raw mut ms, &raw mut init_f);
         if nm > 0 && !ms.is_null() {
             let l = sys::pg_layout();
-            let (rc_id, db, base) = (l.sharedinvalrelcache_id as i8, pg::MyDatabaseId, ms.cast::<u8>());
-            for j in 0..(nm as usize) {
-                let msg = base.byte_add(j * l.size_sharedinvalidationmessage);
-                if read_at!(msg, l.sinval_id, i8) == rc_id && read_at!(msg, l.sinval_rc_dbid, u32) == db {
-                    let rel_id = read_at!(msg, l.sinval_rc_relid, u32);
+            let (rc_id, db) = (l.sharedinvalrelcache_id as i8, pg::MyDatabaseId);
+            let msgs = sift_pg_base::guard::opt_slice(ms.cast::<u8>(), nm as usize * l.size_sharedinvalidationmessage);
+            for msg in msgs.chunks_exact(l.size_sharedinvalidationmessage) {
+                if (msg[l.sinval_id] as i8) == rc_id && ne_u32(msg, l.sinval_rc_dbid) == db {
+                    let rel_id = ne_u32(msg, l.sinval_rc_relid);
                     if rel_id != 0 {
                         out.push(rel_id);
                     }

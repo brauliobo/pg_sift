@@ -9,6 +9,7 @@ use sift_abi::handles::{SiftCheck, SiftDirChange, SiftErr, SiftIndexStats, SiftM
 use sift_abi::pg::NAMEDATALEN;
 use sift_abi::{HostCallInfo, HostMemCtx, HostRel, HostSnap, HostWriteTarget, PgErrorData, PgNode, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::{externs, mcxt_current, server};
 use sift_pg_base::sys;
 use sift_pg_bm25::planner_maintenance::pg_syms as bm25_pg;
@@ -36,9 +37,14 @@ unsafe fn strip_relabel(mut n: *mut sys::Node) -> *mut sys::Node {
 }
 
 #[inline]
+fn put_u32s(out: &mut [u8], vals: &[u32]) {
+    for (dst, v) in out.chunks_exact_mut(4).zip(vals) {
+        dst.copy_from_slice(&v.to_ne_bytes());
+    }
+}
+#[inline]
 fn is_mvcc_snap(snap: &HostSnap) -> bool {
-    let layout = sys::pg_layout();
-    unsafe { snap.as_ptr().byte_add(layout.snap_type).cast::<i32>().read() == layout.snapshot_mvcc }
+    unsafe { (*snap.as_ptr().cast::<sys::pg::SnapshotData>()).snapshot_type == sys::pg::SnapshotType::SNAPSHOT_MVCC }
 }
 
 sift_pg_base::pg_try_res_fns! {
@@ -83,7 +89,7 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) sift_crt_pg_exit_parallel() -> () => sys::pg::ExitParallelMode();
     pub(crate) sift_crt_pg_build_info(p0: *mut HostRel, u0: u64) -> *mut u8 => {
         let ii = server::BuildIndexInfo(p0);
-        ii.byte_add(sys::pg_layout().index_concurrent).cast::<bool>().write(u0 != 0);
+        (*ii.cast::<sys::pg::IndexInfo>()).ii_Concurrent = u0 != 0;
         ii.cast()
     };
     pub(crate) sift_crt_pg_expr_type(p0: *mut PgNode) -> u32 => server::exprType(p0);
@@ -105,7 +111,7 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) sift_crt_pg_qual_left(p0: *mut PgNode, p1: *mut PgNode) -> *mut PgNode => {
         let cp = server::copyObjectImpl(p0);
         if let Some(cell) = sys::pg_list_nth_cell(sys::pg_saop_args(cp.cast()), 0) {
-            cell.byte_add(sys::pg_layout().cell_ptr).cast::<*mut sys::Node>().write(strip_relabel(p1.cast()));
+            (*cell.cast::<sys::pg::ListCell>()).ptr_value = strip_relabel(p1.cast()).cast();
         }
         cp
     };
@@ -164,7 +170,7 @@ sift_pg_base::pg_plain_fns! {
     };
     pub(crate) sift_crt_pg_strip_lhs(p0: *const PgNode, p1: *const PgNode) -> u64 => {
         if let Some(cell) = sys::pg_list_nth_cell(sys::pg_op_args(p0.cast()), 0) {
-            cell.byte_add(sys::pg_layout().cell_ptr).cast::<*mut sys::Node>().write(strip_relabel(crate::ffi_ptr(p1)));
+            (*cell.cast::<sys::pg::ListCell>()).ptr_value = strip_relabel(crate::ffi_ptr(p1)).cast();
         }
         0
     };
@@ -174,49 +180,47 @@ sift_pg_base::pg_plain_fns! {
         u64::from(sys::pg_null_row(nt))
     };
     pub(crate) sift_crt_pg_relation_info(p0: *const HostRel, p1: *const c_char) -> u64 => {
-        let (l, rel) = (sys::pg_layout(), p0.cast::<sys::RelationData>());
-        let (relid, rd_idx, rd_rel) = (sys::pg_relation_id(rel), sys::pg_relation_index(rel), sys::pg_relation_class(rel));
-        let u = [relid, if rd_idx.is_null() { relid } else { sys::pg_pg_index_indrelid(rd_idx) }, p0.byte_add(l.relation_number).cast::<u32>().read(), sys::pg_pg_class_am(rd_rel)];
-        sift_pg_base::guard::copy_opt(u.as_ptr().cast::<u8>(), crate::ffi_ptr(p1), 16);
-        sift_pg_base::guard::copy_opt(rd_rel.byte_add(l.class_name).cast::<u8>(), p1.cast::<u8>().cast_mut().add(16), NAMEDATALEN);
+        let rel = &*p0.cast::<sys::RelationData>();
+        let rd_rel = &*rel.rd_rel;
+        let out = opt_slice_mut(p1.cast_mut().cast::<u8>(), 16 + NAMEDATALEN);
+        let heap = if rel.rd_index.is_null() { rel.rd_id } else { (*rel.rd_index).indrelid };
+        put_u32s(&mut out[..16], &[rel.rd_id, heap, rel.rd_locator.relNumber, rd_rel.relam]);
+        out[16..].copy_from_slice(opt_slice(rd_rel.relname.data.as_ptr().cast::<u8>(), NAMEDATALEN));
         0
     };
     pub(crate) sift_crt_pg_locator(p0: *const HostRel, p1: *const u8) -> u64 => {
-        let (l, rel) = (sys::pg_layout(), p0.cast::<sys::RelationData>());
-        let rd_rel = sys::pg_relation_class(rel);
-        let (rk, rp) = (sys::pg_pg_class_relkind(rd_rel), sys::pg_pg_class_persistence(rd_rel));
-        let o = [sys::pg_relation_id(rel), p0.byte_add(l.relation_spc).cast::<u32>().read(), p0.byte_add(l.relation_db).cast::<u32>().read(), p0.byte_add(l.relation_number).cast::<u32>().read(), u32::from(rk) | (u32::from(rp) << 8) | (u32::from(matches!(rk, b'r' | b'i' | b'S' | b't' | b'm')) << 16)];
-        sift_pg_base::guard::copy_opt(o.as_ptr().cast::<u8>(), p1.cast_mut(), 20);
+        let rel = &*p0.cast::<sys::RelationData>();
+        let rd_rel = &*rel.rd_rel;
+        let (rk, rp) = (rd_rel.relkind as u8, rd_rel.relpersistence as u8);
+        let flags = u32::from(rk) | (u32::from(rp) << 8) | (u32::from(matches!(rk, b'r' | b'i' | b'S' | b't' | b'm')) << 16);
+        let loc = &rel.rd_locator;
+        put_u32s(opt_slice_mut(p1.cast_mut(), 20), &[rel.rd_id, loc.spcOid, loc.dbOid, loc.relNumber, flags]);
         0
     };
     pub(crate) sift_crt_pg_const_fields(p0: *const PgNode, p1: *const u64) -> u64 => {
-        let (out, ok) = (p1.cast_mut(), !p0.is_null() && sys::pg_node_tag(p0.cast()) == sys::pg_layout().t_const);
-        *out = u64::from(ok);
+        let (out, ok) = (opt_slice_mut(p1.cast_mut(), 4), !p0.is_null() && sys::pg_node_tag(p0.cast()) == sys::pg_layout().t_const);
+        out[0] = u64::from(ok);
         if ok {
-            let c = p0.cast::<sys::Const>();
-            out.add(1).write(u64::from(sys::pg_const_isnull(c)));
-            out.add(2).write(u64::from(sys::pg_const_type(c)));
-            out.add(3).write(sys::pg_const_value(c) as u64);
+            let c = &*p0.cast::<sys::pg::Const>();
+            (out[1], out[2], out[3]) = (u64::from(c.constisnull), u64::from(c.consttype), c.constvalue as u64);
         }
         0
     };
     pub(crate) sift_crt_pg_var_fields(p0: *const PgNode, p1: *const u64) -> u64 => {
-        let (out, e) = (p1.cast_mut(), strip_relabel(crate::ffi_ptr(p0)));
+        let (out, e) = (opt_slice_mut(p1.cast_mut(), 3), strip_relabel(crate::ffi_ptr(p0)));
         let ok = !e.is_null() && sys::pg_node_tag(e) == sys::pg_layout().t_var;
-        *out = u64::from(ok);
+        out[0] = u64::from(ok);
         if ok {
-            let v = e.cast::<sys::Var>();
-            out.add(1).write(u64::from(sys::pg_var_levelsup(v)));
-            out.add(2).write(u64::from(sys::pg_var_attno(v) as u16));
+            let v = &*e.cast::<sys::pg::Var>();
+            (out[1], out[2]) = (u64::from(v.varlevelsup), u64::from(v.varattno as u16));
         }
         0
     };
     pub(crate) sift_crt_pg_array_fields(p0: *const PgNode, p1: *const u64) -> u64 => {
-        let sa = p0.cast::<sys::ScalarArrayOpExpr>();
-        let (args, out) = (sys::pg_saop_args(sa), p1.cast_mut());
-        *out = sys::pg_list_nth_ptr::<sys::Node>(args, 0).unwrap_or(ptr::null_mut()).addr() as u64;
-        out.add(1).write(sys::pg_list_nth_ptr::<sys::Node>(args, 1).unwrap_or(ptr::null_mut()).addr() as u64);
-        out.add(2).write((u64::from(sys::pg_saop_use_or(sa)) << 32) | u64::from(sys::pg_saop_opno(sa)));
+        let (sa, out) = (&*p0.cast::<sys::pg::ScalarArrayOpExpr>(), opt_slice_mut(p1.cast_mut(), 3));
+        out[0] = sys::pg_list_nth_ptr::<sys::Node>(sa.args.cast(), 0).unwrap_or(ptr::null_mut()).addr() as u64;
+        out[1] = sys::pg_list_nth_ptr::<sys::Node>(sa.args.cast(), 1).unwrap_or(ptr::null_mut()).addr() as u64;
+        out[2] = (u64::from(sa.useOr) << 32) | u64::from(sa.opno);
         0
     };
 }
