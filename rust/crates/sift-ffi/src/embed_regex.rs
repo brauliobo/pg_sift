@@ -19,9 +19,9 @@ const REMAGIC: c_int = 0xfed7;
 #[repr(C)]
 #[derive(Debug)]
 pub struct EmbedRegexT {
-    pub posix: *mut c_void,
-    pub magic: c_int,
-    pub re_info: c_long,
+    posix: *mut c_void,
+    magic: c_int,
+    re_info: c_long,
 }
 
 /// C-ABI mirror of `RxMatch` (`regmatch_t` equivalent for `pg_regexec`).
@@ -44,10 +44,20 @@ fn regcomp_safe(re: &mut EmbedRegexT, pat: &[u32], cflags: c_int) -> c_int {
     }
 }
 
+/// Compiles `pattern[..len]` into `re`.
+///
 /// # Safety
 /// `re` must point to a valid writable `EmbedRegexT`; `pattern` must be valid for `len` `u32`
 /// elements when `len > 0`.
-unsafe fn regcomp_entry(re: *mut EmbedRegexT, pattern: *const u32, len: usize, cflags: c_int) -> c_int {
+#[cfg_attr(feature = "host-embed", unsafe(export_name = "pg_regcomp"))]
+#[cfg_attr(all(not(feature = "host-embed"), feature = "testing"), unsafe(export_name = "sift_embed_regcomp"))]
+pub unsafe extern "C" fn embed_regcomp(
+    re: *mut EmbedRegexT,
+    pattern: *const u32,
+    len: usize,
+    cflags: c_int,
+    _collation: c_uint,
+) -> c_int {
     ffi_catch_or!(RegexError::Assert.code(), {
         if len > 0 && pattern.is_null() {
             return RegexError::InvArg.code();
@@ -58,38 +68,6 @@ unsafe fn regcomp_entry(re: *mut EmbedRegexT, pattern: *const u32, len: usize, c
         };
         regcomp_safe(re, pat, cflags)
     })
-}
-
-/// # Safety
-/// `re` must point to a valid writable `EmbedRegexT`; `pattern` must be valid for `len` `u32`
-/// elements when `len > 0`.
-#[cfg(feature = "host-embed")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pg_regcomp(
-    re: *mut EmbedRegexT,
-    pattern: *const u32,
-    len: usize,
-    cflags: c_int,
-    _collation: c_uint,
-) -> c_int {
-    // SAFETY: forwarded directly from C entry contract.
-    unsafe { regcomp_entry(re, pattern, len, cflags) }
-}
-
-/// # Safety
-/// Same contract as `pg_regcomp`; exported under `testing` for `test/scaling` without colliding
-/// with PostgreSQL's own `pg_regcomp` symbol.
-#[cfg(all(not(feature = "host-embed"), feature = "testing"))]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_embed_regcomp(
-    re: *mut EmbedRegexT,
-    pattern: *const u32,
-    len: usize,
-    cflags: c_int,
-    _collation: c_uint,
-) -> c_int {
-    // SAFETY: forwarded directly from C entry contract.
-    unsafe { regcomp_entry(re, pattern, len, cflags) }
 }
 
 fn regexec_safe(rx: &mut Regex, slice: &[u32], search_start: usize, matches: &mut [EmbedRegMatch]) -> c_int {
@@ -115,17 +93,23 @@ fn regexec_safe(rx: &mut Regex, slice: &[u32], search_start: usize, matches: &mu
     }
 }
 
+/// Executes a compiled regex against `data[..len]` starting at `search_start`.
+///
 /// # Safety
 /// `re` must point to a live `EmbedRegexT` initialized by `pg_regcomp`; `data` must be valid
 /// for `len` `u32` elements when `len > 0`; `pmatch` must be valid for `nmatch` `EmbedRegMatch`
 /// entries when `nmatch > 0` and non-null.
-unsafe fn regexec_entry(
+#[cfg_attr(feature = "host-embed", unsafe(export_name = "pg_regexec"))]
+#[cfg_attr(all(not(feature = "host-embed"), feature = "testing"), unsafe(export_name = "sift_embed_regexec"))]
+pub unsafe extern "C" fn embed_regexec(
     re: *mut EmbedRegexT,
     data: *const u32,
     len: usize,
     search_start: usize,
+    _details: *mut c_void,
     nmatch: usize,
-    pmatch: *mut EmbedRegMatch,
+    pmatch: *mut c_void,
+    _eflags: c_int,
 ) -> c_int {
     ffi_catch_or!(RegexError::Assert.code(), {
         if len > 0 && data.is_null() {
@@ -136,66 +120,30 @@ unsafe fn regexec_entry(
             let Some(re) = opt_ref(re) else { return RegexError::InvArg.code() };
             let Some(rx) = opt_mut(re.posix.cast::<Regex>()) else { return RegexError::InvArg.code() };
             let slice = opt_slice(data, len);
+            let pmatch = pmatch.cast::<EmbedRegMatch>();
             let out = if nmatch == 0 || pmatch.is_null() { &mut [] } else { opt_slice_mut(pmatch, nmatch) };
             regexec_safe(rx, slice, search_start, out)
         }
     })
 }
 
-/// Executes a compiled regex against `data[..len]` starting at `search_start`.
-///
-/// # Safety
-/// `re` must point to a live `EmbedRegexT` initialized by `pg_regcomp`; `data` must be valid
-/// for `len` `u32` elements when `len > 0`; `pmatch` must be valid for `nmatch` `EmbedRegMatch`
-/// entries when `nmatch > 0`.
-#[cfg(feature = "host-embed")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pg_regexec(
-    re: *mut EmbedRegexT,
-    data: *const u32,
-    len: usize,
-    search_start: usize,
-    _details: *mut c_void,
-    nmatch: usize,
-    pmatch: *mut c_void,
-    _eflags: c_int,
-) -> c_int {
-    // SAFETY: forwarded directly from C entry contract.
-    unsafe { regexec_entry(re, data, len, search_start, nmatch, pmatch.cast()) }
-}
-
-/// # Safety
-/// Same contract as `pg_regexec`; exported under `testing` for `test/scaling`.
-#[cfg(all(not(feature = "host-embed"), feature = "testing"))]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_embed_regexec(
-    re: *mut EmbedRegexT,
-    data: *const u32,
-    len: usize,
-    search_start: usize,
-    _details: *mut c_void,
-    nmatch: usize,
-    pmatch: *mut c_void,
-    _eflags: c_int,
-) -> c_int {
-    // SAFETY: forwarded directly from C entry contract.
-    unsafe { regexec_entry(re, data, len, search_start, nmatch, pmatch.cast()) }
-}
-
 /// Extracts the mandatory literal prefix of `re`, allocating `*string` with `palloc`.
-///
-/// # Safety
-/// `re`, `string`, and `slength` must be valid non-null pointers.
 #[cfg(feature = "host-embed")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pg_regprefix(re: *mut EmbedRegexT, string: *mut *mut u32, slength: *mut usize) -> c_int {
+pub extern "C" fn pg_regprefix(
+    re: Option<&EmbedRegexT>,
+    string: Option<&mut *mut u32>,
+    slength: Option<&mut usize>,
+) -> c_int {
     ffi_catch_or!(RegexError::Assert.code(), {
-        // SAFETY: `re`, `re.posix`, `string`, `slength`, and the `palloc` buffer satisfy the entry contract.
+        let (Some(re), Some(string), Some(slength)) = (re, string, slength) else {
+            return RegexError::InvArg.code();
+        };
+        if re.magic != REMAGIC {
+            return REG_NOMATCH;
+        }
+        // SAFETY: `re.posix` was allocated by `regcomp_safe` and `palloc` returns `bytes` writable bytes.
         unsafe {
-            let Some(re) = opt_ref(re) else { return RegexError::InvArg.code() };
-            if string.is_null() || slength.is_null() {
-                return RegexError::InvArg.code();
-            }
             let Some(rx) = opt_ref(re.posix.cast::<Regex>()) else { return REG_NOMATCH };
             let Some(pfx) = rx.prefix() else { return REG_NOMATCH };
             let n = pfx.chars.len();
@@ -208,45 +156,26 @@ pub unsafe extern "C" fn pg_regprefix(re: *mut EmbedRegexT, string: *mut *mut u3
                 return RegexError::ESpace.code();
             }
             sift_pg_base::guard::copy_opt(pfx.chars.as_ptr(), dst, n);
-            sift_pg_base::guard::write_opt(string, dst);
-            sift_pg_base::guard::write_opt(slength, n);
+            *string = dst;
+            *slength = n;
             if exact { REG_EXACT } else { REG_PREFIX }
         }
     })
 }
 
-/// # Safety
-/// `re` must be null or point to a valid `EmbedRegexT` initialized by `pg_regcomp`.
-unsafe fn regfree_entry(re: *mut EmbedRegexT) {
-    ffi_catch_or!((), {
-        // SAFETY: `re` and `re.posix` satisfy the entry contract.
-        unsafe {
-            let Some(re) = opt_mut(re) else { return };
-            sift_pg_base::guard::drop_raw_box(re.posix.cast::<Regex>());
-            re.magic = 0;
-            re.posix = ptr::null_mut();
-        }
-    });
-}
-
 /// Frees the compiled regex owned by `re`.
-///
-/// # Safety
-/// `re` must be null or point to a valid `EmbedRegexT` initialized by `pg_regcomp`.
-#[cfg(feature = "host-embed")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pg_regfree(re: *mut EmbedRegexT) {
-    // SAFETY: forwarded directly from C entry contract.
-    unsafe { regfree_entry(re) };
-}
-
-/// # Safety
-/// Same contract as `pg_regfree`; exported under `testing` for `test/scaling`.
-#[cfg(all(not(feature = "host-embed"), feature = "testing"))]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_embed_regfree(re: *mut EmbedRegexT) {
-    // SAFETY: forwarded directly from C entry contract.
-    unsafe { regfree_entry(re) };
+#[cfg_attr(feature = "host-embed", unsafe(export_name = "pg_regfree"))]
+#[cfg_attr(all(not(feature = "host-embed"), feature = "testing"), unsafe(export_name = "sift_embed_regfree"))]
+pub extern "C" fn embed_regfree(re: Option<&mut EmbedRegexT>) {
+    ffi_catch_or!((), {
+        let Some(re) = re else { return };
+        if re.magic == REMAGIC {
+            // SAFETY: `re.posix` was allocated by `Box::into_raw(Box::new(rx))` in `regcomp_safe`.
+            unsafe { sift_pg_base::guard::drop_raw_box(re.posix.cast::<Regex>()) };
+        }
+        re.magic = 0;
+        re.posix = ptr::null_mut();
+    });
 }
 
 #[cfg(feature = "host-embed")]

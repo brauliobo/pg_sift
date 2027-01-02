@@ -43,11 +43,10 @@ sift-f2-scope-store out_param 14
 sift-f2-tier many_args 1
 sift-f2-wire many_args 1
 sift-f2-wire out_param 10
-sift-ffi extern_c 22
-sift-ffi many_args 2
-sift-ffi out_param 2
-sift-ffi raw_ptr 23
-sift-ffi rust_raw 4
+sift-ffi extern_c 19
+sift-ffi many_args 1
+sift-ffi raw_ptr 12
+sift-ffi rust_raw 1
 sift-gpu many_args 4
 sift-gpu out_param 1
 sift-granule out_param 20

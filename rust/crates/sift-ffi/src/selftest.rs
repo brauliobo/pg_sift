@@ -3,8 +3,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use sift_abi::{HostRel, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_host::{Host, RelHandle, SiftError};
 use sift_pg_base::c::CAbiHost;
-use sift_pg_base::guard::{run_ffi, write_opt};
-use sift_pg_base::require_mut;
+use sift_pg_base::guard::run_ffi;
 use sift_pg_base::{ffi_catch_keep, ffi_catch_or};
 use sift_pg_runtime::csys::par_pool::{sift_par_pool_drain, sift_par_pool_start};
 static HANDLE_LIVE: AtomicU64 = AtomicU64::new(0);
@@ -27,9 +26,20 @@ fn selftest_roundtrip_safe(x: u64, slot: &mut u64) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_selftest_roundtrip(x: u64, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds `out` and `err` pointer contracts.
-    unsafe { run_ffi(err, || Ok(selftest_roundtrip_safe(x, require_mut(out, "out")?))) }
+pub extern "C" fn sift_rs_selftest_roundtrip(
+    x: u64,
+    out: Option<&mut u64>,
+    err: Option<&mut SiftErrBuf>,
+) -> SiftStatus {
+    let err = err.map_or(core::ptr::null_mut(), core::ptr::from_mut);
+    // SAFETY: `err` is null or a valid writable `SiftErrBuf`.
+    unsafe {
+        run_ffi(err, || {
+            let slot = out.ok_or_else(|| SiftError::invalid("out pointer must not be null"))?;
+            selftest_roundtrip_safe(x, slot);
+            Ok(())
+        })
+    }
 }
 fn panic_with(text: &str) {
     let _guard = UnwindGuard;
@@ -110,7 +120,7 @@ extern "C" fn count_stop(_arg: *mut c_void) {
 /// Kind 5 raises a PostgreSQL error in a try frame. Kind 100 + N runs a pool job of 64 items whose item N panics; from
 /// 164 on none does.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_selftest_panic(kind: i32, err: *mut SiftErrBuf) -> SiftStatus {
+pub extern "C" fn sift_rs_selftest_panic(kind: i32, err: Option<&mut SiftErrBuf>) -> SiftStatus {
     use sift_pg_base::pg::{pg_try_call, pg_try_eb};
     use sift_pg_f2_storage::storage::compact::runner::pg_try::pg_try as compact_try;
     let drops = UNWIND_DROPS.load(Ordering::Relaxed);
@@ -119,6 +129,7 @@ pub unsafe extern "C" fn sift_rs_selftest_panic(kind: i32, err: *mut SiftErrBuf)
         ffi_catch_keep!((), panic_with("intentional panic in a callback without a guard"));
         return SiftStatus::Ok;
     }
+    let err = err.map_or(core::ptr::null_mut(), core::ptr::from_mut);
     // SAFETY: every closure keeps its values below its own panic, and `err` is the caller's buffer.
     unsafe {
         run_ffi(err, || {
@@ -170,11 +181,13 @@ pub unsafe extern "C" fn sift_rs_selftest_panic(kind: i32, err: *mut SiftErrBuf)
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_selftest_host_err(
-    rel: *mut HostRel,
+pub extern "C" fn sift_rs_selftest_host_err(
+    rel: Option<&HostRel>,
     bad_blkno: u32,
-    err: *mut SiftErrBuf,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
+    let err = err.map_or(core::ptr::null_mut(), core::ptr::from_mut);
+    let rel = rel.map_or(core::ptr::null_mut(), HostRel::as_ptr);
     unsafe {
         run_ffi(err, || {
             let _guard = UnwindGuard;
@@ -192,8 +205,9 @@ fn selftest_handle_new_safe(tag: u64) -> *mut SelftestHandle {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_selftest_handle_new(tag: u64, err: *mut SiftErrBuf) -> *mut SelftestHandle {
+pub extern "C" fn sift_rs_selftest_handle_new(tag: u64, err: Option<&mut SiftErrBuf>) -> *mut SelftestHandle {
     let mut ptr = core::ptr::null_mut();
+    let err = err.map_or(core::ptr::null_mut(), core::ptr::from_mut);
     // SAFETY: caller upholds `err` pointer contract.
     let st = unsafe { run_ffi(err, || Ok(ptr = selftest_handle_new_safe(tag))) };
     if st.is_ok() { ptr } else { core::ptr::null_mut() }
@@ -215,17 +229,20 @@ fn selftest_counts_snapshot() -> (u64, u64, u64) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_selftest_counts(
-    live_out: *mut u64,
-    dropped_out: *mut u64,
-    unwind_drops_out: *mut u64,
+pub extern "C" fn sift_rs_selftest_counts(
+    live_out: Option<&mut u64>,
+    dropped_out: Option<&mut u64>,
+    unwind_drops_out: Option<&mut u64>,
 ) {
     let (live, dropped, unwind_drops) = selftest_counts_snapshot();
-    // SAFETY: caller upholds each optional output pointer contract.
-    unsafe {
-        write_opt(live_out, live);
-        write_opt(dropped_out, dropped);
-        write_opt(unwind_drops_out, unwind_drops);
+    if let Some(out) = live_out {
+        *out = live;
+    }
+    if let Some(out) = dropped_out {
+        *out = dropped;
+    }
+    if let Some(out) = unwind_drops_out {
+        *out = unwind_drops;
     }
 }
 #[unsafe(no_mangle)]
