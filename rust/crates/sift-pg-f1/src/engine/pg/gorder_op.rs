@@ -31,7 +31,7 @@ use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::borrow::PgListRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
-unsafe fn keep_reader(
+fn keep_reader(
     k: &mut SiftF1GOrdKeepC,
     heap: &HostRel,
     index: &HostRel,
@@ -160,7 +160,7 @@ impl UnitSink for HeadSink {
         }
     }
 }
-pub(crate) unsafe fn run_walk<'a>(
+pub(crate) fn run_walk<'a>(
     sh: &WalkShape<'a>,
     heap: &'a HostRel,
     index: &'a HostRel,
@@ -254,7 +254,7 @@ pub(crate) unsafe fn run_walk<'a>(
     }
     let close_reader = keep.is_none();
     let reader = if let Some(keep) = keep {
-        unsafe { keep_reader(keep, heap, index, snap)? };
+        keep_reader(keep, heap, index, snap)?;
         keep.reader.map_or(ptr::null_mut(), NonNull::as_ptr)
     } else {
         let rop = unsafe {
@@ -311,7 +311,7 @@ fn key_clauses<'a>(
         Ok(PgListRef::from_raw(rsq.p2.cast()))
     }
 }
-pub(crate) unsafe fn prepare_rows<'a, 'k>(
+pub(crate) fn prepare_rows<'a, 'k>(
     cx: McxtRef<'a>,
     spec: &'a CSiftAggSpec,
     index: &'a HostRel,
@@ -353,7 +353,7 @@ pub(crate) unsafe fn prepare_rows<'a, 'k>(
     }
     Ok((sh, kr.state.map(|mut state| unsafe { state.as_mut() })))
 }
-pub(crate) unsafe fn release_rows(
+pub(crate) fn release_rows(
     rows: &SiftAggRows,
     stats: &mut CSiftAggScanStats,
     w: &Winners,
@@ -390,7 +390,7 @@ pub(crate) struct OrderScan<'a> {
     pub(crate) snap: Option<&'a sift_abi::HostSnap>,
     pub(crate) stats: &'a mut CSiftAggScanStats,
 }
-pub(crate) unsafe fn finish_order(
+pub(crate) fn finish_order(
     cx: McxtRef<'_>,
     order: OrderScan<'_>,
     next_chunk: Option<impl FnMut(&mut SiftF1ScanC) -> Result<bool, SiftError>>,

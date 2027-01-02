@@ -166,7 +166,7 @@ struct AggregateBinder<'s> {
 }
 impl AggregateBinder<'_> {
     /// The tests of the FILTER clause `clause`, or none when stored groups cannot answer it.
-    unsafe fn filter(&self, clause: PgRef<'_, Node>) -> Result<Option<Vec<Pred>>, SiftError> {
+    fn filter(&self, clause: PgRef<'_, Node>) -> Result<Option<Vec<Pred>>, SiftError> {
         unsafe {
             let host = self.a.host.as_ptr();
             let clause = clause.as_ptr();
@@ -181,7 +181,7 @@ impl AggregateBinder<'_> {
         }
     }
     /// The aggregate `call` on stored groups, or none when it needs the rows.
-    unsafe fn bind(&self, call: &CSiftAggCall) -> Result<Option<CubeAggregate>, SiftError> {
+    fn bind(&self, call: &CSiftAggCall) -> Result<Option<CubeAggregate>, SiftError> {
         unsafe {
             let (spec, keyed) = (self.spec, !self.spec.keys.is_empty());
             let l = if call.kind == SAGG_COUNT_STAR { None } else { sift_f1_att_leaf(self.lay, call.arg.attno) };
@@ -256,7 +256,7 @@ pub(crate) struct DictCountBinding {
     pub(crate) stats: ScanStats,
     pub(crate) test: TextTest,
 }
-unsafe fn text_test_of(
+fn text_test_of(
     host: &sift_abi::HostRel,
     lay: &SiftSrcLayoutC,
     clause: PgRef<'_, Node>,

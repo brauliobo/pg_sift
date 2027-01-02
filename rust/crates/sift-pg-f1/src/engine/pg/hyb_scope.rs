@@ -426,7 +426,7 @@ pub(crate) fn scope_key_datum(typid: u32, code: i64) -> usize {
 ///
 /// # Safety
 /// The relations are open, `rel` has the scope, and `snap` is a live snapshot.
-pub(crate) unsafe fn scope_key_pairs<'a>(
+pub(crate) fn scope_key_pairs<'a>(
     heap: &HostRel,
     rel: &'a HostRel,
     ord: c_int,
