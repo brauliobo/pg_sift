@@ -1,4 +1,4 @@
-use crate::common::{tbl_pg_val, tbl_pg_void};
+use crate::common::tbl_pg_void;
 use crate::f2::api_dml_scan::item_ptr_bound_pack;
 use crate::f2::leaf::xid_status_flags;
 use crate::row::leaf::row_op_impl;
@@ -175,36 +175,34 @@ pub fn row_pack_check_rs(
 /* ---- F2 Row State direct exports & orchestration ---- */
 pub(crate) use crate::row::leaf::row_state_at_inner;
 pub fn sift_row_state_at(rel: &sift_abi::HostRel, tid: u64, loc: &crate::types::CSiftF2Loc) -> SiftRowStateC {
-    unsafe { tbl_pg_val(rel.as_ptr(), || row_state_at_inner(rel, tid, Some(loc))) }
+    unsafe { crate::am::pg_val(Some(rel), || row_state_at_inner(rel, tid, Some(loc))) }
 }
 pub fn read_row_state_inner(rel: &sift_abi::HostRel, tid: u64) -> Result<SiftRowStateC, SiftError> {
     unsafe { row_state_at_inner(rel, tid, None) }
 }
 pub fn sift_row_sysattr_read(rel: &sift_abi::HostRel, tid: u64, snap: &sift_abi::HostSnap) -> SiftRowStateC {
-    unsafe {
-        tbl_pg_val(rel.as_ptr(), || {
-            let mut rs = crate::row::state::SiftRowStateC::default();
-            let mut io = CRowOp {
-                p0: rel.as_ptr().cast(),
-                p1: snap.as_ptr().cast(),
-                p2: (&raw mut rs).cast(),
-                u64_0: tid,
-                ..Default::default()
-            };
-            row_op(5, &mut io)?;
-            sift_rs_row_sysattr_finalize(SiftRsRowSysattrFinalizeArgs {
-                s: &mut rs,
-                held_locker: io.u32_0,
-                seen_found: io.b0,
-                seen_xid: io.u32_1,
-                seen_cid: io.i0 as u32,
-                newest_found: io.b1,
-                newest_xid: (io.u64_0 & 0xFFFF_FFFF) as u32,
-                newest_cid: (io.u64_0 >> 32) as u32,
-            });
-            Ok(rs)
-        })
-    }
+    crate::am::pg_val(Some(rel), || {
+        let mut rs = crate::row::state::SiftRowStateC::default();
+        let mut io = CRowOp {
+            p0: rel.as_ptr().cast(),
+            p1: snap.as_ptr().cast(),
+            p2: (&raw mut rs).cast(),
+            u64_0: tid,
+            ..Default::default()
+        };
+        row_op(5, &mut io)?;
+        sift_rs_row_sysattr_finalize(SiftRsRowSysattrFinalizeArgs {
+            s: &mut rs,
+            held_locker: io.u32_0,
+            seen_found: io.b0,
+            seen_xid: io.u32_1,
+            seen_cid: io.i0 as u32,
+            newest_found: io.b1,
+            newest_xid: (io.u64_0 & 0xFFFF_FFFF) as u32,
+            newest_cid: (io.u64_0 >> 32) as u32,
+        });
+        Ok(rs)
+    })
 }
 pub fn sift_row_version_at(
     rel: &sift_abi::HostRel,
@@ -213,20 +211,18 @@ pub fn sift_row_version_at(
     loc: &crate::types::CSiftF2Loc,
     mut base: SiftRowStateC,
 ) -> SiftRowStateC {
-    unsafe {
-        tbl_pg_val(rel.as_ptr(), || {
-            let mut io = CRowOp {
-                p0: rel.as_ptr().cast(),
-                p1: snap.as_ptr().cast(),
-                p2: ptr::from_ref(loc).cast_mut().cast(),
-                u64_0: tid,
-                ..Default::default()
-            };
-            row_op(6, &mut io)?;
-            sift_rs_row_version_apply(&mut base, io.b0, io.u32_0, io.u32_1);
-            Ok(base)
-        })
-    }
+    crate::am::pg_val(Some(rel), || {
+        let mut io = CRowOp {
+            p0: rel.as_ptr().cast(),
+            p1: snap.as_ptr().cast(),
+            p2: ptr::from_ref(loc).cast_mut().cast(),
+            u64_0: tid,
+            ..Default::default()
+        };
+        row_op(6, &mut io)?;
+        sift_rs_row_version_apply(&mut base, io.b0, io.u32_0, io.u32_1);
+        Ok(base)
+    })
 }
 pub extern "C" fn sift_tbl_f2_tuple_get_latest_tid(
     scan: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::TableScanDescData>>,
@@ -316,26 +312,21 @@ pub unsafe fn sift_row_dead_to_all(
     vistest: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::GlobalVisState>>,
     tid: u64,
 ) -> (bool, u32) {
-    unsafe {
-        tbl_pg_val(rel.as_ptr(), || {
-            let rs = read_row_state_inner(rel, tid)?;
-            if !rs.found || rs.xmax == 0 {
-                return Ok((false, rs.xmax));
-            }
-            let mut dio = CRowOp {
-                p0: vistest.map_or(ptr::null_mut(), |v| v.as_ptr().cast()),
-                u32_0: rs.xmax,
-                ..Default::default()
-            };
-            row_op(12, &mut dio)?;
-            Ok((dio.b0, rs.xmax))
-        })
-    }
+    crate::am::pg_val(Some(rel), || {
+        let rs = read_row_state_inner(rel, tid)?;
+        if !rs.found || rs.xmax == 0 {
+            return Ok((false, rs.xmax));
+        }
+        let mut dio =
+            CRowOp { p0: vistest.map_or(ptr::null_mut(), |v| v.as_ptr().cast()), u32_0: rs.xmax, ..Default::default() };
+        row_op(12, &mut dio)?;
+        Ok((dio.b0, rs.xmax))
+    })
 }
 pub extern "C" fn sift_tbl_f2_index_delete_tuples(
     rel: Option<&sift_abi::HostRel>,
     delstate: Option<&mut sift_abi::handles::TmIndexDeleteOp>,
 ) -> u32 {
     let (Some(rel), Some(delstate)) = (rel, delstate) else { return 0 };
-    unsafe { tbl_pg_val(rel.as_ptr(), || crate::row::leaf::index_delete_tuples_inner(rel, delstate)) }
+    crate::am::pg_val(Some(rel), || crate::row::leaf::index_delete_tuples_inner(rel, delstate))
 }

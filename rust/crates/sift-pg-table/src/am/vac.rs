@@ -1,4 +1,4 @@
-use crate::common::{TABLE_ERR_OBJ_NOT_PREREQ, raise_pg_err, tbl_pg_void};
+use crate::common::{TABLE_ERR_OBJ_NOT_PREREQ, raise_pg_err};
 use crate::leaf::vac::{UpdatesLeft, fold_all_column_updates};
 use crate::leaf::vm::maint_step_info;
 use core::ffi::{c_char, c_int};
@@ -52,5 +52,5 @@ pub extern "C" fn sift_tbl_f2_fold_col_deltas(
 ) {
     use sift_pg_base::pg::borrow::PgRefOpt as _;
     let Some(rel) = rel else { return };
-    unsafe { tbl_pg_void(rel.as_ptr(), || fold_col_deltas_res(rel, crate::common::cstr_str(operation.as_ptr()))) };
+    unsafe { crate::am::pg_void(Some(rel), || fold_col_deltas_res(rel, crate::common::cstr_str(operation.as_ptr()))) };
 }

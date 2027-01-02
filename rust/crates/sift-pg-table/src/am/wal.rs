@@ -1,5 +1,5 @@
 use crate::am::leaf::with_identity_tuple;
-use crate::common::{TABLE_ERR_FEATURE_NOT_SUPPORTED, raise_pg_err, tbl_pg_val, tbl_pg_void};
+use crate::common::{TABLE_ERR_FEATURE_NOT_SUPPORTED, raise_pg_err, tbl_pg_val};
 use core::cell::Cell;
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -115,10 +115,10 @@ pub extern "C" fn sift_tbl_rmgr_active() -> bool {
     RMGR_REGISTERED.load(Ordering::Relaxed)
 }
 pub fn sift_tbl_published(rel: &HostRel) -> bool {
-    unsafe { tbl_pg_val(rel.as_ptr(), || Ok(crate::f2::pg::publication(rel.as_ptr())?.published)) }
+    crate::am::pg_val(Some(rel), || Ok(crate::f2::pg::publication(rel.as_ptr())?.published))
 }
 pub fn sift_tbl_decoded(rel: &HostRel) -> bool {
-    unsafe { tbl_pg_val(rel.as_ptr(), || decoded_impl(rel)) }
+    crate::am::pg_val(Some(rel), || decoded_impl(rel))
 }
 pub fn check_publication_res(rel: &HostRel) -> Result<bool, SiftError> {
     if !decoded_impl(rel)? {
@@ -151,7 +151,7 @@ pub extern "C" fn sift_tbl_log_key(
     key: Option<PgRef<'_, HeapTupleData>>,
 ) {
     let Some(rel) = rel else { return };
-    unsafe { tbl_pg_void(rel.as_ptr(), || log_key_impl(rel, op, newrow, key)) };
+    crate::am::pg_void(Some(rel), || log_key_impl(rel, op, newrow, key));
 }
 pub fn log_change(
     rel: &HostRel,
@@ -174,7 +174,7 @@ pub extern "C" fn sift_tbl_wal_rm_desc(
     // SAFETY: PostgreSQL passes the text to add to and the reader at the record to describe.
     unsafe {
         let (mut text, record) = (WalText::new(buf.as_ptr().cast()), WalRecord::new(record.as_ptr().cast()));
-        tbl_pg_void(ptr::null_mut(), || text.push(&sift_rs_tbl_wal_desc(record.op(), record.data())));
+        crate::am::pg_void(None, || text.push(&sift_rs_tbl_wal_desc(record.op(), record.data())));
     }
 }
 pub extern "C" fn sift_tbl_wal_rm_decode(
@@ -183,7 +183,7 @@ pub extern "C" fn sift_tbl_wal_rm_decode(
 ) {
     let buf = buf.as_ptr();
     unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
+        crate::am::pg_void(None, || {
             let record = WalRecord::new(sift_table_pg_buffer_record(buf).cast());
             let info = record.op();
             if !sift_rs_tbl_wal_validate(info, record.data()) {

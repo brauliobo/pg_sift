@@ -133,8 +133,8 @@ sift-pg-runtime rust_raw 253
 sift-pg-table extern_c 304
 sift-pg-table many_args 22
 sift-pg-table out_param 123
-sift-pg-table raw_ptr 589
-sift-pg-table rust_raw 136
+sift-pg-table raw_ptr 585
+sift-pg-table rust_raw 132
 sift-plan-ir many_args 37
 sift-plan-ir out_param 7
 sift-planner many_args 31

@@ -252,15 +252,13 @@ pub unsafe extern "C" fn sift_tbl_f2_option_check_set(
     }
 }
 fn option_names_array<const N: usize>(names: [&CStr; N]) -> usize {
-    unsafe {
-        tbl_pg_val(ptr::null_mut(), || {
-            let mut datums = [0u64; N];
-            for (out, name) in datums.iter_mut().zip(names) {
-                *out = crate::f2::pg::text_datum(name.as_ptr())? as u64
-            }
-            crate::f2::pg::names_array(datums.as_mut_ptr(), N as i32)
-        })
-    }
+    crate::am::pg_val(None, || {
+        let mut datums = [0u64; N];
+        for (out, name) in datums.iter_mut().zip(names) {
+            *out = crate::f2::pg::text_datum(name.as_ptr())? as u64
+        }
+        crate::f2::pg::names_array(datums.as_mut_ptr(), N as i32)
+    })
 }
 pub extern "C" fn sift_tbl_f2_option_names_array() -> usize {
     option_names_array(sift_table_f2::options::F2_OPTION_NAMES)
@@ -352,7 +350,7 @@ pub unsafe extern "C" fn sift_tbl_f2_load_options(
 pub extern "C" fn sift_tbl_f2_apply_key_order(rel: Option<&HostRel>, store: Option<&mut CSiftF2Store>) {
     let (Some(rel), Some(st)) = (rel, store) else { return };
     unsafe {
-        tbl_pg_void(rel.as_ptr(), || {
+        crate::am::pg_void(Some(rel), || {
             st.nkey = 0;
             let spec_ptr = st.opts.key_order;
             if spec_ptr.is_null() {

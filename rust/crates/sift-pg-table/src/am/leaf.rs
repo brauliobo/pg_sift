@@ -1,6 +1,6 @@
 use crate::am::opts::{config_get_rs, opt_rel_open, opt_require_any_priv};
 use crate::am::router::sift_tbl_paths_trg_notify;
-use crate::common::{INVALID_OID, tbl_pg_ptr, tbl_pg_val, tbl_pg_void};
+use crate::common::INVALID_OID;
 use crate::f2::leaf::pfree;
 use crate::f2::tuple::{ReplicaIdentity, replica_identity};
 use core::ffi::{CStr, c_char, c_void};
@@ -57,7 +57,7 @@ pub unsafe extern "C" fn sift_tbl_read_rows(
     arg: *mut c_void,
 ) {
     unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
+        crate::am::pg_void(None, || {
             read_option_rows_rs(relid, missing_ok, |name, val| {
                 visit(name.as_ptr(), val.as_ptr(), arg);
                 Ok(())
@@ -143,25 +143,23 @@ pub extern "C" fn sift_tbl_slot_old_key(
     old: Option<&mut sift_abi::HostSlot>,
 ) -> Option<PgRef<'static, HeapTupleData>> {
     let (Some(rel), Some(old)) = (rel, old) else { return None };
-    unsafe {
-        PgRef::from_raw(tbl_pg_ptr(rel.as_ptr(), || {
-            let attrs = crate::f2::pg::slot_attrs(ptr::from_mut(old))?;
-            let desc = crate::f2::leaf_fast::relation_desc(rel);
-            let n = crate::f2::leaf_fast::natts(desc);
-            if attrs.natts as usize != n {
-                return Err(SiftError::invariant("slot and replica identity descriptor disagree"));
+    crate::am::pg_ref(Some(rel), || {
+        let attrs = crate::f2::pg::slot_attrs(ptr::from_mut(old))?;
+        let desc = crate::f2::leaf_fast::relation_desc(rel);
+        let n = crate::f2::leaf_fast::natts(desc);
+        if attrs.natts as usize != n {
+            return Err(SiftError::invariant("slot and replica identity descriptor disagree"));
+        }
+        match replica_identity(rel)? {
+            ReplicaIdentity::Nothing => Ok(ptr::null_mut()),
+            ReplicaIdentity::Full => crate::f2::pg::form_tuple(desc.as_ptr(), attrs.values.cast(), attrs.nulls),
+            ReplicaIdentity::Key(keys) => {
+                let mut nulls = unsafe { sift_pg_base::guard::opt_slice(attrs.nulls, n) }.to_vec();
+                mask_nonkeys(&mut nulls, &keys);
+                crate::f2::pg::form_tuple(desc.as_ptr(), attrs.values.cast(), nulls.as_mut_ptr())
             }
-            match replica_identity(rel)? {
-                ReplicaIdentity::Nothing => Ok(ptr::null_mut()),
-                ReplicaIdentity::Full => crate::f2::pg::form_tuple(desc.as_ptr(), attrs.values.cast(), attrs.nulls),
-                ReplicaIdentity::Key(keys) => {
-                    let mut nulls = sift_pg_base::guard::opt_slice(attrs.nulls, n).to_vec();
-                    mask_nonkeys(&mut nulls, &keys);
-                    crate::f2::pg::form_tuple(desc.as_ptr(), attrs.values.cast(), nulls.as_mut_ptr())
-                }
-            }
-        }))
-    }
+        }
+    })
 }
 pub fn detoast_slot_tuple_rs(
     rel: &sift_abi::HostRel,
@@ -182,75 +180,64 @@ pub extern "C" fn sift_tbl_detoast_slot_tuple(
     should_free: Option<&mut bool>,
 ) -> Option<PgRef<'static, MinimalTupleData>> {
     let (Some(rel), Some(slot)) = (rel, slot) else { return None };
-    unsafe {
-        PgRef::from_raw(
-            tbl_pg_ptr(rel.as_ptr(), || {
-                let mt = detoast_slot_tuple_rs(rel, slot)?;
-                if let Some(sf) = should_free {
-                    *sf = mt.ok;
-                }
-                Ok(mt.tuple)
-            })
-            .cast(),
-        )
-    }
+    crate::am::pg_ref(Some(rel), || {
+        let mt = detoast_slot_tuple_rs(rel, slot)?;
+        if let Some(sf) = should_free {
+            *sf = mt.ok;
+        }
+        Ok(mt.tuple.cast())
+    })
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_paths_trg_rs(
     fcinfo: Option<PgRef<'_, sift_abi::HostCallInfo>>,
 ) -> Option<PgRef<'static, HeapTupleData>> {
-    unsafe {
-        let (mut old_id, mut new_id, mut is_upd) = (INVALID_OID, INVALID_OID, false);
-        let ret = tbl_pg_ptr(ptr::null_mut(), || {
-            let a = crate::f2::pg::read_trigger(fcinfo.as_ptr(), false)?;
-            (old_id, new_id, is_upd) = (a.old_id, a.new_id, a.updated);
-            Ok(a.tuple.cast())
-        });
-        sift_tbl_paths_trg_notify(old_id, is_upd, new_id);
-        PgRef::from_raw(ret)
-    }
+    let (mut old_id, mut new_id, mut is_upd) = (INVALID_OID, INVALID_OID, false);
+    let ret = crate::am::pg_ref(None, || {
+        let a = crate::f2::pg::read_trigger(fcinfo.as_ptr(), false)?;
+        (old_id, new_id, is_upd) = (a.old_id, a.new_id, a.updated);
+        Ok(a.tuple.cast())
+    });
+    sift_tbl_paths_trg_notify(old_id, is_upd, new_id);
+    ret
 }
 pub extern "C" fn sift_tblref_in_rs(
     input: Option<PgRef<'_, c_char>>,
     context: Option<PgRef<'_, sift_abi::PgNode>>,
     is_null: Option<&mut bool>,
 ) -> u32 {
-    unsafe {
-        tbl_pg_val(ptr::null_mut(), || {
-            let ns = crate::f2::pg::qualified_name(input.as_ptr(), context.as_ptr())?;
-            if let Some(out) = is_null {
-                *out = ns.is_null();
-            }
-            if ns.is_null() {
-                return Ok(INVALID_OID);
-            }
-            let rv = crate::f2::pg::make_range(ns)?;
-            Ok(crate::f2::pg::range_oid(rv)?)
-        })
-    }
+    crate::am::pg_val(None, || {
+        let ns = crate::f2::pg::qualified_name(input.as_ptr(), context.as_ptr())?;
+        if let Some(out) = is_null {
+            *out = ns.is_null();
+        }
+        if ns.is_null() {
+            return Ok(INVALID_OID);
+        }
+        let rv = crate::f2::pg::make_range(ns)?;
+        Ok(crate::f2::pg::range_oid(rv)?)
+    })
 }
 pub extern "C" fn sift_table_option_values_trg_rs(
     fcinfo: Option<PgRef<'_, sift_abi::HostCallInfo>>,
 ) -> Option<PgRef<'static, HeapTupleData>> {
-    unsafe {
-        PgRef::from_raw(tbl_pg_ptr(ptr::null_mut(), || {
-            let a = crate::f2::pg::read_trigger(fcinfo.as_ptr(), true)?;
-            let (old_rel, new_rel, is_upd) = (a.old_id, a.new_id, a.updated);
-            if is_upd && old_rel != INVALID_OID {
-                opt_invalidate_rs(old_rel)?;
-            }
-            let cur_rel = if is_upd { new_rel } else { old_rel };
-            if cur_rel == INVALID_OID {
-                return Ok(ptr::null_mut());
-            }
-            opt_invalidate_rs(cur_rel)?;
-            Ok(a.tuple.cast())
-        }))
-    }
+    crate::am::pg_ref(None, || {
+        let a = crate::f2::pg::read_trigger(fcinfo.as_ptr(), true)?;
+        let (old_rel, new_rel, is_upd) = (a.old_id, a.new_id, a.updated);
+        if is_upd && old_rel != INVALID_OID {
+            opt_invalidate_rs(old_rel)?;
+        }
+        let cur_rel = if is_upd { new_rel } else { old_rel };
+        if cur_rel == INVALID_OID {
+            return Ok(ptr::null_mut());
+        }
+        opt_invalidate_rs(cur_rel)?;
+        Ok(a.tuple.cast())
+    })
 }
 pub extern "C" fn sift_table_options_rs(fcinfo: Option<PgRef<'_, sift_abi::HostCallInfo>>, relid: u32) {
     unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
+        crate::am::pg_void(None, || {
             let (table, _, _) = opt_rel_open(relid, None, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
             opt_require_any_priv(&table)?;
             let rel = table.as_ptr();

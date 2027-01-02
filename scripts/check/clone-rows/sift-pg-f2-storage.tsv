@@ -1,6 +1,7 @@
 11	block	emit_subpart
 12	block	fold_col_runs
 14	block	read_bucket
+9	block	sift_col_stats_open
 15	block	sift_derived_list_begin_on_view
 17	block	sift_f2s3_chk_key_val_try
 8	block	sift_prefix_format
@@ -933,6 +934,7 @@
 1	text	the key marks have another magic or version
 1	text	the key marks have flags this build does not know
 1	text	the key marks have flags this build does not know
+1	text	the mergeable statistics are shorter than their heade
 1	text	the orphans are over half of the index and no restart or fai
 1	text	the pending deletes chain loops
 1	text	the start of a cube's cell directory

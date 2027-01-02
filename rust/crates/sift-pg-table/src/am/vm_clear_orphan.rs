@@ -1,5 +1,5 @@
 use crate::am::vm_recycle::CSiftVmClearRange;
-use crate::common::{TABLE_ERR_OBJ_NOT_PREREQ, cstr_str, raise_pg_err, tbl_pg_void};
+use crate::common::{TABLE_ERR_OBJ_NOT_PREREQ, cstr_str, raise_pg_err};
 use crate::f2::dml::sift_tbl_tid_written;
 use crate::host::sift_shm_tid_vm_changes;
 use core::cell::RefCell;
@@ -106,50 +106,46 @@ pub fn sift_tbl_vm_clear_release_cb(is_top_level: bool) -> Result<(), SiftError>
     Ok(())
 }
 pub fn sift_tbl_vm_clear(rel: &HostRel, vblock: u32) {
-    unsafe {
-        tbl_pg_void(rel.as_ptr(), || {
-            if !vm_can_clear(rel)? {
-                return Ok(());
-            }
-            let (mut xid, mut loc) = (0u64, RelFileLocator::default());
-            vmc_clear_one_try(rel, vblock, &mut xid, &mut loc, 0)?;
-            let stripe = (vblock >> 11) & (SIFT_VM_LOCK_SLOTS - 1);
-            vm_lock_writer(rel, stripe)?;
-            if sift_rs_vm_clear_batch_hit(loc, xid, vblock) {
-                return Ok(());
-            }
-            vmc_clear_one_try(rel, vblock, &mut xid, &mut loc, 1)?;
-            sift_rs_vm_clear_batch_mark(vblock);
-            Ok(())
-        });
-    }
+    crate::am::pg_void(Some(rel), || {
+        if !vm_can_clear(rel)? {
+            return Ok(());
+        }
+        let (mut xid, mut loc) = (0u64, RelFileLocator::default());
+        vmc_clear_one_try(rel, vblock, &mut xid, &mut loc, 0)?;
+        let stripe = (vblock >> 11) & (SIFT_VM_LOCK_SLOTS - 1);
+        vm_lock_writer(rel, stripe)?;
+        if sift_rs_vm_clear_batch_hit(loc, xid, vblock) {
+            return Ok(());
+        }
+        vmc_clear_one_try(rel, vblock, &mut xid, &mut loc, 1)?;
+        sift_rs_vm_clear_batch_mark(vblock);
+        Ok(())
+    });
 }
 pub fn sift_tbl_vm_clear_ranges(rel: &HostRel, ranges: &mut [CSiftVmClearRange]) {
     if ranges.is_empty() {
         return;
     }
-    unsafe {
-        tbl_pg_void(rel.as_ptr(), || {
-            if !vm_can_clear(rel)? {
-                return Ok(());
+    crate::am::pg_void(Some(rel), || {
+        if !vm_can_clear(rel)? {
+            return Ok(());
+        }
+        let merged = vm_merge_ranges(ranges);
+        let pairs: Vec<_> = ranges[..merged].iter().map(|r| (r.lo, r.hi)).collect();
+        let smask = vm_clear_ranges_stripe_mask(&pairs);
+        for s in 0..SIFT_VM_LOCK_SLOTS {
+            if (smask & (1u32 << s)) != 0 {
+                vm_lock_writer(rel, s)?;
             }
-            let merged = vm_merge_ranges(ranges);
-            let pairs: Vec<_> = ranges[..merged].iter().map(|r| (r.lo, r.hi)).collect();
-            let smask = vm_clear_ranges_stripe_mask(&pairs);
-            for s in 0..SIFT_VM_LOCK_SLOTS {
-                if (smask & (1u32 << s)) != 0 {
-                    vm_lock_writer(rel, s)?;
-                }
+        }
+        let mut map = VmClear::begin(rel)?;
+        for (base, words) in vm_clear_ranges_page_batches(&pairs) {
+            if !map.page(base, &words)? {
+                break;
             }
-            let mut map = VmClear::begin(rel)?;
-            for (base, words) in vm_clear_ranges_page_batches(&pairs) {
-                if !map.page(base, &words)? {
-                    break;
-                }
-            }
-            Ok(())
-        });
-    }
+        }
+        Ok(())
+    });
 }
 pub fn sift_tbl_vm_orphan_ensure(relid: u32) {
     unsafe {
@@ -199,22 +195,20 @@ pub fn sift_tbl_vm_orphan_clear(rel: &HostRel, seen: CSiftVmOrphanSeen) -> bool 
 }
 pub fn sift_vm_mark_orphans(rel: &HostRel) {
     let _ = SIFT_ROCOMPAT_TABLE_VM;
-    unsafe {
-        tbl_pg_void(rel.as_ptr(), || {
-            vm_store_try(
-                rel,
-                VmDesiredMeta {
-                    enable_vm: false,
-                    counts: false,
-                    all_visible: 0,
-                    all_frozen: 0,
-                    total: 0,
-                    set_flags: SIFT_META_FLAG_VM_ORPHANS,
-                    clear_flags: 0,
-                },
-            )
-        });
-    }
+    crate::am::pg_void(Some(rel), || {
+        vm_store_try(
+            rel,
+            VmDesiredMeta {
+                enable_vm: false,
+                counts: false,
+                all_visible: 0,
+                all_frozen: 0,
+                total: 0,
+                set_flags: SIFT_META_FLAG_VM_ORPHANS,
+                clear_flags: 0,
+            },
+        )
+    });
 }
 pub fn sift_tbl_vm_note_orphans(rel: &HostRel) {
     sift_tbl_vm_orphan_note(vmo_relid(rel));

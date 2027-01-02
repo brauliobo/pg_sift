@@ -115,7 +115,7 @@ fn with_try_heap_index(
 pub fn wake_built_index_leaf(oid: u32) -> Result<(), SiftError> {
     let am = crate::f2::pg::table_am(oid)?;
     let col_am = crate::f2::pg::col_am()?;
-    let eligible = (am == col_am || unsafe { sift_am_oid_is_derived(am) }) && sift_maint_here_available();
+    let eligible = (am == col_am || crate::am::am_oid_is_derived(am)) && sift_maint_here_available();
     if !eligible {
         return Ok(());
     }
@@ -208,7 +208,7 @@ pub(crate) fn val_run_scan_leaf(
 pub extern "C" fn sift_rs_tbl_drop_restore(heap_oid: u32, idx_oid: u32, changed: Option<PgRef<'_, sift_abi::PgList>>) {
     use sift_pg_base::pg::borrow::PgRefOpt as _;
     unsafe {
-        crate::common::tbl_pg_void(ptr::null_mut(), || {
+        crate::am::pg_void(None, || {
             let h = crate::f2::pg::try_open_table(heap_oid, SHARE_UPDATE_EXCL as i32)?;
             if !h.is_null() {
                 let b = crate::f2::pg::try_open_index(idx_oid, SHARE_UPDATE_EXCL as i32)?;
@@ -303,9 +303,7 @@ pub extern "C" fn sift_tbl_prepare_drop_indexes_rs(
     stmt: Option<PgRef<'_, Node>>,
     sess: Option<PgRef<'_, sift_abi::handles::DropIndexSession>>,
 ) {
-    unsafe {
-        crate::common::tbl_pg_void(ptr::null_mut(), || prepare_drop_indexes_leaf(stmt, sess));
-    }
+    crate::am::pg_void(None, || prepare_drop_indexes_leaf(stmt, sess));
 }
 pub fn alter_idx_scan_leaf(stmt: PgRef<'_, Node>) -> Result<CAlterIdxScan, SiftError> {
     let mut out = CAlterIdxScan { tuning: true, ..Default::default() };
@@ -364,7 +362,7 @@ pub fn alter_idx_lock_part_leaf(stmt: PgRef<'_, Node>) -> Result<u32, SiftError>
     let oid = crate::f2::pg::lock_index_heap(rv.cast(), SHARE_UPDATE_EXCL as i32, SHARE_UPDATE_EXCL as i32)?;
     if oid != INVALID_OID
         && crate::f2::pg::rel_kind(oid)? == RELKIND_PARTITIONED_INDEX
-        && unsafe { sift_am_oid_is_derived(crate::f2::pg::table_am(oid)?) }
+        && crate::am::am_oid_is_derived(crate::f2::pg::table_am(oid)?)
     {
         Ok(oid)
     } else {

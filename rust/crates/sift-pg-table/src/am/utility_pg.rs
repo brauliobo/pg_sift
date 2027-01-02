@@ -6,9 +6,7 @@ use crate::am::utility::{
     wake_reindex_begin, wake_reindex_end,
 };
 use crate::am::utility_ddl::{check_brin_violation, derived_ddl_dispatch};
-use crate::common::{
-    INVALID_OID, TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_FEATURE_NOT_SUPPORTED, raise_pg_err, tbl_pg_void,
-};
+use crate::common::{INVALID_OID, TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_FEATURE_NOT_SUPPORTED, raise_pg_err};
 use crate::f2::leaf::{sift_cache_discard_all, sift_index_retirement_begin, sift_tbl_is_table};
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
@@ -75,22 +73,20 @@ pub extern "C" fn sift_check_alter_table_deps(
     named: u32,
     lock: c_int,
 ) {
-    unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
-            if named == INVALID_OID {
-                return Ok(());
-            }
-            let Some(node) = parse else {
-                return Ok(());
-            };
-            check_alter_deps_leaf(node, named, lock)
-        })
-    };
+    crate::am::pg_void(None, || {
+        if named == INVALID_OID {
+            return Ok(());
+        }
+        let Some(node) = parse else {
+            return Ok(());
+        };
+        check_alter_deps_leaf(node, named, lock)
+    });
 }
 pub extern "C" fn sift_tbl_derived_ddl_entry(fcinfo: Option<&sift_abi::HostCallInfo>) {
     let Some(fcinfo) = fcinfo else { return };
     unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
+        crate::am::pg_void(None, || {
             let prepared_drop = UTIL_STATE.with(|c| c.borrow().prepared_drop);
             let not_evtrig = derived_ddl_dispatch(fcinfo, PgRef::from_raw(prepared_drop.cast()))?;
             if not_evtrig {
@@ -136,7 +132,7 @@ pub extern "C" fn sift_tbl_utility_run_entry(
     qc: Option<PgRef<'_, QueryCompletion>>,
 ) {
     unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
+        crate::am::pg_void(None, || {
             let pre = run_prepare_leaf(parse)?;
             let rebuilt = rebind_read(pre.reindex)?;
             let brin = brin_check_leaf(parse)?;
@@ -182,7 +178,7 @@ pub extern "C" fn sift_tbl_utility_run_entry(
 }
 pub extern "C" fn sift_tbl_wake_oids(oids: Option<PgRef<'_, u32>>, n: c_int) {
     unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
+        crate::am::pg_void(None, || {
             for &oid in crate::guard::opt_slice(oids.as_ptr(), n.max(0) as usize) {
                 wake_built_index(oid)?;
             }

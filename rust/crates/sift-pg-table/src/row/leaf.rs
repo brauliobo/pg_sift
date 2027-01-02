@@ -2,9 +2,9 @@ use crate::cd::delta_events::sift_epq_ack_record;
 use crate::cd::epq::{CSiftColDeltaLast, sift_epq_ack_drop};
 #[cfg(feature = "testing")]
 use crate::common::SEC_TID_HASH;
-use crate::common::{TM_DELETED, TM_OK};
 #[cfg(feature = "testing")]
-use crate::common::{pg_strdup_in, tbl_pg_ptr};
+use crate::common::pg_strdup_in;
+use crate::common::{TM_DELETED, TM_OK};
 use crate::f2::chain_cache::with_pending_log;
 #[cfg(feature = "testing")]
 use crate::host::sift_r3_part_open;
@@ -433,40 +433,38 @@ pub(crate) fn index_delete_tuples_inner(
 pub extern "C" fn sift_test_f2_row_pack_parts_rs(
     relid: u32,
 ) -> Option<sift_pg_base::pg::borrow::PgRef<'static, c_char>> {
-    unsafe {
-        sift_pg_base::pg::borrow::PgRef::from_raw(tbl_pg_ptr(ptr::null_mut(), || {
-            let id = u64::from(crate::f2::pg::require_relation(relid)?);
-            let rel = crate::f2::pg::open_relation(id as u32, 1)?;
-            let cx = crate::f2::pg::pack_context()?;
-            let mut out = String::new();
-            let res: Result<(), SiftError> = (|| {
-                let v = &*sift_plan_cache_get(rel, cx);
-                for p in 0..v.npartitions() {
-                    let pid = v.partitions()[p].part_id as u32;
-                    let _ = v.try_visit_parts(&*rel, p, |d| {
-                        let part = sift_r3_part_open(&*rel, d.header_blk, d.part_gen, pid)?.into_raw();
-                        let sg = sift_part_section(part, SEC_GRANULES);
-                        let st = sift_part_section(part, SEC_TID_HASH);
-                        let sp = sift_part_section(part, SEC_ROW_PACK);
-                        let _ = writeln!(
-                            out,
-                            "{} {} {} {} {} {}",
-                            d.level,
-                            d.ext_flags,
-                            d.nrows,
-                            if sg.is_null() { 0 } else { (*sg).len },
-                            if st.is_null() { 0 } else { (*st).len },
-                            if sp.is_null() { 0 } else { (*sp).len },
-                        );
-                        Ok(core::ops::ControlFlow::Continue::<()>(()))
-                    })?;
-                }
-                Ok(())
-            })();
-            let _ = host_mcxt_delete(cx);
-            let _ = crate::f2::pg::close_relation(rel, 1);
-            res?;
-            pg_strdup_in(ptr::null_mut(), out.as_bytes())
-        }))
-    }
+    crate::am::pg_ref(None, || unsafe {
+        let id = u64::from(crate::f2::pg::require_relation(relid)?);
+        let rel = crate::f2::pg::open_relation(id as u32, 1)?;
+        let cx = crate::f2::pg::pack_context()?;
+        let mut out = String::new();
+        let res: Result<(), SiftError> = (|| {
+            let v = &*sift_plan_cache_get(rel, cx);
+            for p in 0..v.npartitions() {
+                let pid = v.partitions()[p].part_id as u32;
+                let _ = v.try_visit_parts(&*rel, p, |d| {
+                    let part = sift_r3_part_open(&*rel, d.header_blk, d.part_gen, pid)?.into_raw();
+                    let sg = sift_part_section(part, SEC_GRANULES);
+                    let st = sift_part_section(part, SEC_TID_HASH);
+                    let sp = sift_part_section(part, SEC_ROW_PACK);
+                    let _ = writeln!(
+                        out,
+                        "{} {} {} {} {} {}",
+                        d.level,
+                        d.ext_flags,
+                        d.nrows,
+                        if sg.is_null() { 0 } else { (*sg).len },
+                        if st.is_null() { 0 } else { (*st).len },
+                        if sp.is_null() { 0 } else { (*sp).len },
+                    );
+                    Ok(core::ops::ControlFlow::Continue::<()>(()))
+                })?;
+            }
+            Ok(())
+        })();
+        let _ = host_mcxt_delete(cx);
+        let _ = crate::f2::pg::close_relation(rel, 1);
+        res?;
+        pg_strdup_in(ptr::null_mut(), out.as_bytes())
+    })
 }

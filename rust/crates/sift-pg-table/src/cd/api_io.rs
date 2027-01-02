@@ -71,34 +71,29 @@ pub unsafe fn sift_col_delta_load_chain(
 ) -> bool {
     unsafe { crate::common::tbl_pg_val(r.cast(), || cdi_load_pruned_try(&*r.cast(), &*e.cast(), smv, None, &mut *c)) }
 }
-pub unsafe extern "C" fn sift_col_delta_load_map_pruned(
-    r: *mut sift_abi::HostRel,
-    e: *const sift_abi::handles::SiftPartitionEntry,
-    tv: *const SiftPartTailView,
-    p: *const CSiftColDeltaPrune,
+pub extern "C" fn sift_col_delta_load_map_pruned(
+    r: Option<&sift_abi::HostRel>,
+    e: Option<&sift_abi::handles::SiftPartitionEntry>,
+    tv: Option<&SiftPartTailView>,
+    p: Option<&CSiftColDeltaPrune>,
     ng: u32,
-    v: *mut SiftTblVis,
+    v: Option<sift_pg_base::pg::borrow::PgRef<'_, SiftTblVis>>,
     smv: u64,
-    set: *mut bool,
+    set: Option<&mut bool>,
 ) -> *mut SiftColDeltaPartMap {
-    unsafe {
-        crate::common::tbl_pg_val(r.cast(), || {
-            let Some(loaded) = cdi_load_map_pruned_try(
-                &*r,
-                &*e.cast(),
-                tv.cast::<crate::types::CSiftPartTailView>().as_ref(),
-                &*p,
-                ng,
-                &mut *v.cast(),
-                smv,
-            )?
-            else {
-                return Ok(ptr::null_mut());
-            };
-            sift_pg_base::guard::write_opt(set, loaded.settled);
-            Ok(loaded.map.cast())
-        })
-    }
+    let (Some(r), Some(e), Some(p), Some(v)) = (r, e, p, v) else { return ptr::null_mut() };
+    crate::am::pg_val(Some(r), || unsafe {
+        let tv = tv.map(|t| &*ptr::from_ref(t).cast::<crate::types::CSiftPartTailView>());
+        let Some(loaded) =
+            cdi_load_map_pruned_try(r, &*ptr::from_ref(e).cast(), tv, p, ng, &mut *v.as_ptr().cast(), smv)?
+        else {
+            return Ok(ptr::null_mut());
+        };
+        if let Some(set) = set {
+            *set = loaded.settled;
+        }
+        Ok(loaded.map.cast())
+    })
 }
 pub extern "C" fn sift_col_delta_load_part_map_view(
     r: Option<&sift_abi::HostRel>,
@@ -109,12 +104,8 @@ pub extern "C" fn sift_col_delta_load_part_map_view(
     v: Option<sift_pg_base::pg::borrow::PgRef<'_, SiftTblVis>>,
     smv: u64,
 ) -> *mut SiftColDeltaPartMap {
-    let (Some(r), Some(e), Some(v)) = (r, e, v) else { return ptr::null_mut() };
     let p = CSiftColDeltaPrune { part_gen: pg, granule_lo: 0, granule_hi: 0, by_granule: false, attnum_bloom: 0 };
-    let tv = tv.map_or(ptr::null(), ptr::from_ref);
-    unsafe {
-        sift_col_delta_load_map_pruned(r.as_ptr(), ptr::from_ref(e), tv, &p, ng, v.as_ptr(), smv, ptr::null_mut())
-    }
+    sift_col_delta_load_map_pruned(r, e, tv, Some(&p), ng, v, smv, None)
 }
 pub unsafe extern "C" fn sift_col_delta_part_att_bloom(
     r: *mut sift_abi::HostRel,

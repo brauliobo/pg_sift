@@ -12,6 +12,44 @@ pub mod vac;
 pub mod vm_clear_orphan;
 pub mod vm_recycle;
 pub mod wal;
+#[inline]
+pub(crate) fn pg_void(rel: Option<&sift_abi::HostRel>, f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
+    unsafe { crate::common::tbl_pg_void(rel.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr), f) }
+}
+#[inline]
+pub(crate) fn pg_val<T: Default>(
+    rel: Option<&sift_abi::HostRel>,
+    f: impl FnOnce() -> Result<T, sift_host::SiftError>,
+) -> T {
+    unsafe { crate::common::tbl_pg_val(rel.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr), f) }
+}
+#[inline]
+pub(crate) fn pg_ref<T>(
+    rel: Option<&sift_abi::HostRel>,
+    f: impl FnOnce() -> Result<*mut T, sift_host::SiftError>,
+) -> Option<sift_pg_base::pg::borrow::PgRef<'static, T>> {
+    unsafe {
+        sift_pg_base::pg::borrow::PgRef::from_raw(crate::common::tbl_pg_ptr(
+            rel.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr),
+            f,
+        ))
+    }
+}
+#[inline]
+pub(crate) fn pg_cref<T>(
+    rel: Option<&sift_abi::HostRel>,
+    f: impl FnOnce() -> Result<*const T, sift_host::SiftError>,
+) -> *const T {
+    unsafe { crate::common::tbl_pg_cptr(rel.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr), f) }
+}
+#[inline]
+pub(super) fn am_oid_is_derived(am: u32) -> bool {
+    unsafe { crate::f2::leaf::sift_am_oid_is_derived(am) }
+}
+#[inline]
+pub(super) fn rel_is_table(rel: &sift_abi::HostRel) -> bool {
+    unsafe { crate::f2::leaf::sift_tbl_is_table(rel.as_ptr()) }
+}
 #[unsafe(no_mangle)]
 pub static sift_vtbl_table_am: sift_pg_base::FnTable<17> = sift_pg_base::FnTable([
     leaf::sift_tbl_detoast_slot_tuple as *const (),

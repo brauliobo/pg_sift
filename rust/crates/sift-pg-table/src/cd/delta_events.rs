@@ -78,7 +78,7 @@ pub fn sift_col_delta_watch_read(
             head_mask: ptr::null_mut(),
         };
         let reader = sift_col_delta_disk_reader(&mut d);
-        crate::common::tbl_pg_val(rel.as_ptr(), || {
+        crate::am::pg_val(Some(rel), || {
             sift_rs_watch_read_run(
                 WatchReadRunReq {
                     manifest_blk: mblk,

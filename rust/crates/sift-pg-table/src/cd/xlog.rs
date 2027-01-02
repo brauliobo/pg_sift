@@ -348,7 +348,7 @@ pub extern "C" fn sift_col_delta_append_redo(reader: Option<PgRef<'_, XLogReader
     unsafe {
         let record = WalRecord::new(reader.as_ptr().cast());
         let redo = if record.op() == SIFT_XLOG_CDDIR_APPEND { cddir_append_redo } else { col_delta_append_redo };
-        crate::common::tbl_pg_void(ptr::null_mut(), || redo(record));
+        crate::am::pg_void(None, || redo(record));
     }
 }
 pub extern "C" fn sift_col_delta_append_desc(
@@ -358,6 +358,6 @@ pub extern "C" fn sift_col_delta_append_desc(
     // SAFETY: PostgreSQL passes the text to add to and the reader at the record to describe.
     unsafe {
         let (mut text, record) = (WalText::new(text.as_ptr().cast()), WalRecord::new(reader.as_ptr().cast()));
-        crate::common::tbl_pg_void(ptr::null_mut(), || text.push(&describe_append(record)));
+        crate::am::pg_void(None, || text.push(&describe_append(record)));
     }
 }

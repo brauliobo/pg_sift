@@ -68,7 +68,7 @@ impl CarryChain {
                 o.disk.gen_left = src.npages as u32;
             }
             o.next = next.value;
-            crate::common::tbl_pg_void(ptr::null_mut(), || {
+            crate::am::pg_void(None, || {
                 let carry = self
                     .carry
                     .as_mut()
@@ -79,11 +79,7 @@ impl CarryChain {
     }
     pub fn seal(&mut self) {
         if let Some(carry) = self.carry.take() {
-            unsafe {
-                crate::common::tbl_pg_void(ptr::null_mut(), || {
-                    sift_rs_col_delta_carry_end(&mut |page| self.output.emit(page), carry)
-                });
-            }
+            crate::am::pg_void(None, || sift_rs_col_delta_carry_end(&mut |page| self.output.emit(page), carry));
         }
     }
     pub fn finish(mut self, published: bool) {

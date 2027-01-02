@@ -1,16 +1,15 @@
 use crate::common::{
     CSiftHoldOutside, CSiftMxMembers, CSiftTouched, CSiftXidAsk, TM_BEING_MODIFIED, TM_DELETED, TM_OK,
-    TM_SELF_MODIFIED, TM_UPDATED, tbl_pg_val, tbl_pg_void,
+    TM_SELF_MODIFIED, TM_UPDATED,
 };
 use crate::leaf::lock::{rowlock_chunks_release, rowlock_table, rowlock_table_attach, stripe_of};
 use crate::lock::held::ExclusiveEntry;
 use crate::lock::row::CSiftRowLockResult;
 use crate::lock::tier1_settle::{
-    GetCurrentSubTransactionId, Outside, SETTLE_WINDOW, SIFT_MOVED_PARTITIONS_TID, SIFT_ROWLOCK_STAGED_CAP,
-    TransactionIdIsCurrentTransactionId, is_idle, key_of, provide_outside, reap_prepared, resolve_updater,
-    settle_batch, settle_one, sift_ask_running, sift_esc_drop_db, sift_esc_drop_rel, sift_esc_note_tier1_acquire,
-    sift_esc_note_tier1_release, sift_esc_rel_is_escalated, sift_hold_add, sift_hold_ask, sift_hold_asks,
-    sift_hold_conflict, sift_hold_drop, sift_hold_held_mode, sift_hold_mode, sift_hold_set_mode, sift_mx_free,
+    Outside, SETTLE_WINDOW, SIFT_MOVED_PARTITIONS_TID, SIFT_ROWLOCK_STAGED_CAP, is_idle, key_of, provide_outside,
+    reap_prepared, resolve_updater, settle_batch, settle_one, sift_ask_running, sift_esc_drop_db, sift_esc_drop_rel,
+    sift_esc_note_tier1_acquire, sift_esc_note_tier1_release, sift_esc_rel_is_escalated, sift_hold_add, sift_hold_ask,
+    sift_hold_asks, sift_hold_conflict, sift_hold_drop, sift_hold_held_mode, sift_hold_mode, sift_hold_set_mode,
     sift_mx_has, sift_mx_held_mode, sift_r3_t1_cur_fxid, sift_r3_t1_hold_do_try, sift_r3_t1_mx_read_try,
     sift_r3_t1_rel_loc, sift_r3_t1_spec_range_key, sift_r3_t1_spin_backoff, sift_r3_t1_top_fxid_at,
     sift_rowlock_range_bounds, sift_rowlock_spill_consume_batches, sift_rowlock_spill_has_runs, sift_touched_add,
@@ -22,7 +21,6 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_pg_base::c::limit_of;
 use sift_pg_base::pg::shmem::ShmGuard;
-use sift_pg_sys::pg::GetCurrentTransactionId;
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::{
     Rehash, RowLockEntry, RowLockKey, SIFT_ROWLOCK_COL_DELTA, SIFT_ROWLOCK_COMMITTED_UPD, SIFT_ROWLOCK_DELETED,
@@ -35,178 +33,174 @@ pub fn tbl_rowlock_acquire_impl(
     part_id: u64,
     mode: c_int,
 ) -> Result<CSiftRowLockResult, sift_host::SiftError> {
-    unsafe {
-        let loc = sift_r3_t1_rel_loc(rel);
-        let k = key_of(loc, tid);
-        let si = stripe_of(&k);
-        sift_xact_touch();
-        let Some(rows) = rowlock_table_attach(true)? else {
-            return Err(sift_host::SiftError::invariant("a row lock without the shared table of the row locks"));
-        };
-        let _ = GetCurrentTransactionId();
-        let mut o = CSiftHoldOutside {
-            ask: CSiftXidAsk { rel: rel.as_ptr(), answers: Default::default() },
-            seen: CSiftMxMembers { mx: 0, members: ptr::null_mut(), running: ptr::null_mut(), n: 0 },
-            grown: 0,
-            grown_from: 0,
-            grown_first: 0,
-            read: 0,
-            grow: false,
-            answer: false,
-            base: 0,
-            first: 0,
-            first_mode: 0,
-        };
-        let mut outside = crate::lock::tier1_settle::Outside::new();
-        let mut spins = 0u32;
-        struct CleanupGuard<'a> {
-            o: &'a mut CSiftHoldOutside,
-            outside: &'a mut Outside,
-            /// Held from the first look at the holders past the room of the entry until their number is in it.
-            growing: Option<ShmGuard<'static, ()>>,
-        }
-        impl Drop for CleanupGuard<'_> {
-            fn drop(&mut self) {
-                rowlock_chunks_release();
-                unsafe {
-                    sift_mx_free(&mut self.o.seen);
-                    sift_mx_free(&mut self.outside.seen);
-                }
-            }
-        }
-        let final_r: CSiftRowLockResult;
-        {
-            let mut guard = CleanupGuard { o: &mut o, outside: &mut outside, growing: None };
-            loop {
-                let r = {
-                    let mut held = rows.write(si);
-                    let mut stripe = held.stripe();
-                    let mut r = CSiftRowLockResult { result: TM_OK, prev_mode: mode, ..Default::default() };
-                    let mut at = stripe.view().find(&k);
-                    let mut bail = false;
-                    if let Some(at) = at {
-                        let entry = stripe.view().entry(at);
-                        if entry.overflow_mxid != 0 && !sift_mx_has(&guard.o.seen, entry.overflow_mxid) {
-                            guard.o.read = entry.overflow_mxid;
-                            bail = true;
-                        }
-                        if !bail {
-                            if (entry.flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 {
-                                let _ = guard.o.ask.answers.ask_gone(entry.updater_fxid);
-                            } else if updater_of(entry) != 0 {
-                                let _ = sift_ask_running(&mut guard.o.ask, updater_of(entry));
-                            }
-                            sift_hold_ask(entry, mode, &mut guard.o.ask);
-                        }
-                    }
-                    if !bail {
-                        guard.o.answer = guard.o.ask.answers.must_ask();
-                        if guard.o.answer {
-                            bail = true;
-                        }
-                    }
-                    if !bail {
-                        if let Some(slot) = at {
-                            let entry = stripe.entry_mut(slot);
-                            reap_prepared(entry, &guard.o.seen, Some(&mut guard.o.ask));
-                            let gone = (entry.flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0
-                                && unheld(entry)
-                                && guard.o.ask.answers.ask_gone(entry.updater_fxid);
-                            if gone {
-                                stripe.remove(slot, Rehash::Now);
-                                at = None;
-                            }
-                        }
-                        if let Some(slot) = at {
-                            let entry = stripe.entry_mut(slot);
-                            let updater = updater_of(entry);
-                            if (entry.flags & (SIFT_ROWLOCK_UPDATE_CHAIN | SIFT_ROWLOCK_DELETED)) != 0 {
-                                r.xid = updater;
-                                r.cid = entry.updater_cid;
-                                r.updated_tid = entry.updated_tid;
-                                if (entry.flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 {
-                                    r.result = TM_UPDATED;
-                                } else if TransactionIdIsCurrentTransactionId(updater) {
-                                    r.result = TM_SELF_MODIFIED;
-                                } else if sift_ask_running(&mut guard.o.ask, updater) {
-                                    r.result = TM_BEING_MODIFIED;
-                                } else {
-                                    r.result = if !guard.o.ask.answers.committed(updater) {
-                                        TM_OK
-                                    } else if (entry.flags & SIFT_ROWLOCK_UPDATE_CHAIN) != 0 {
-                                        TM_UPDATED
-                                    } else {
-                                        TM_DELETED
-                                    };
-                                    resolve_updater(entry, r.result != TM_OK);
-                                }
-                            }
-                            if r.result == TM_OK {
-                                r.xid = sift_hold_conflict(entry, mode, &guard.o.seen, &mut guard.o.ask);
-                                if r.xid != 0 {
-                                    r.result = TM_BEING_MODIFIED;
-                                }
-                            }
-                        }
-                        if r.result == TM_OK && at.is_none() {
-                            at = slot_for_write(&mut stripe, &k, guard.outside, &mut guard.o.ask, true);
-                        }
-                        r.stripe_full = r.result == TM_OK && at.is_none();
-                        if r.result == TM_OK
-                            && let Some(at) = at
-                        {
-                            let entry = stripe.entry_mut(at);
-                            let my_xid = GetCurrentTransactionId();
-                            let mut om = -1;
-                            for i in 0..c_int::from(entry.nholders) {
-                                if entry.holders[i as usize].xid == my_xid {
-                                    om = sift_hold_mode(entry, i);
-                                    break;
-                                }
-                            }
-                            if om < 0 && entry.overflow_mxid != 0 && sift_mx_has(&guard.o.seen, entry.overflow_mxid) {
-                                om = sift_mx_held_mode(&guard.o.seen);
-                            }
-                            r.prev_mode = om;
-                            if sift_hold_add(entry, mode, guard.o) {
-                                r.added = if r.prev_mode >= 0 && GetCurrentSubTransactionId() == 1 {
-                                    false
-                                } else {
-                                    sift_touched_add(&k, part_id)
-                                };
-                                sift_esc_note_tier1_acquire(&loc, part_id, mode, r.added);
-                            }
-                        }
-                    }
-                    r
-                };
-                if guard.outside.wants_horizon
-                    || guard.outside.wants_chunk
-                    || guard.outside.wants_answers
-                    || guard.outside.wants_mx != 0
-                {
-                    let res_p = provide_outside(rows, guard.outside, &mut guard.o.ask);
-                    res_p?;
-                } else {
-                    if !sift_hold_asks(guard.o) {
-                        final_r = r;
-                        break;
-                    }
-                    sift_r3_t1_hold_do_try(guard.o, mode, rows.grow_lock(si), &mut guard.growing)?;
-                }
-                if spins > 0 {
-                    sift_r3_t1_spin_backoff(&mut spins)?;
-                } else {
-                    sift_pg_base::pg::check_interrupts()?;
-                    spins += 1;
-                }
-            }
-        }
-        Ok(final_r)
+    let loc = sift_r3_t1_rel_loc(rel);
+    let k = key_of(loc, tid);
+    let si = stripe_of(&k);
+    sift_xact_touch();
+    let Some(rows) = rowlock_table_attach(true)? else {
+        return Err(sift_host::SiftError::invariant("a row lock without the shared table of the row locks"));
+    };
+    let _ = crate::lock::cur_xid();
+    let mut o = CSiftHoldOutside {
+        ask: CSiftXidAsk { rel: rel.as_ptr(), answers: Default::default() },
+        seen: CSiftMxMembers { mx: 0, members: ptr::null_mut(), running: ptr::null_mut(), n: 0 },
+        grown: 0,
+        grown_from: 0,
+        grown_first: 0,
+        read: 0,
+        grow: false,
+        answer: false,
+        base: 0,
+        first: 0,
+        first_mode: 0,
+    };
+    let mut outside = crate::lock::tier1_settle::Outside::new();
+    let mut spins = 0u32;
+    struct CleanupGuard<'a> {
+        o: &'a mut CSiftHoldOutside,
+        outside: &'a mut Outside,
+        /// Held from the first look at the holders past the room of the entry until their number is in it.
+        growing: Option<ShmGuard<'static, ()>>,
     }
+    impl Drop for CleanupGuard<'_> {
+        fn drop(&mut self) {
+            rowlock_chunks_release();
+            crate::lock::mx_free(&mut self.o.seen);
+            crate::lock::mx_free(&mut self.outside.seen);
+        }
+    }
+    let final_r: CSiftRowLockResult;
+    {
+        let mut guard = CleanupGuard { o: &mut o, outside: &mut outside, growing: None };
+        loop {
+            let r = {
+                let mut held = rows.write(si);
+                let mut stripe = held.stripe();
+                let mut r = CSiftRowLockResult { result: TM_OK, prev_mode: mode, ..Default::default() };
+                let mut at = stripe.view().find(&k);
+                let mut bail = false;
+                if let Some(at) = at {
+                    let entry = stripe.view().entry(at);
+                    if entry.overflow_mxid != 0 && !sift_mx_has(&guard.o.seen, entry.overflow_mxid) {
+                        guard.o.read = entry.overflow_mxid;
+                        bail = true;
+                    }
+                    if !bail {
+                        if (entry.flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 {
+                            let _ = guard.o.ask.answers.ask_gone(entry.updater_fxid);
+                        } else if updater_of(entry) != 0 {
+                            let _ = sift_ask_running(&mut guard.o.ask, updater_of(entry));
+                        }
+                        sift_hold_ask(entry, mode, &mut guard.o.ask);
+                    }
+                }
+                if !bail {
+                    guard.o.answer = guard.o.ask.answers.must_ask();
+                    if guard.o.answer {
+                        bail = true;
+                    }
+                }
+                if !bail {
+                    if let Some(slot) = at {
+                        let entry = stripe.entry_mut(slot);
+                        reap_prepared(entry, &guard.o.seen, Some(&mut guard.o.ask));
+                        let gone = (entry.flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0
+                            && unheld(entry)
+                            && guard.o.ask.answers.ask_gone(entry.updater_fxid);
+                        if gone {
+                            stripe.remove(slot, Rehash::Now);
+                            at = None;
+                        }
+                    }
+                    if let Some(slot) = at {
+                        let entry = stripe.entry_mut(slot);
+                        let updater = updater_of(entry);
+                        if (entry.flags & (SIFT_ROWLOCK_UPDATE_CHAIN | SIFT_ROWLOCK_DELETED)) != 0 {
+                            r.xid = updater;
+                            r.cid = entry.updater_cid;
+                            r.updated_tid = entry.updated_tid;
+                            if (entry.flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 {
+                                r.result = TM_UPDATED;
+                            } else if crate::lock::is_cur_xid(updater) {
+                                r.result = TM_SELF_MODIFIED;
+                            } else if sift_ask_running(&mut guard.o.ask, updater) {
+                                r.result = TM_BEING_MODIFIED;
+                            } else {
+                                r.result = if !guard.o.ask.answers.committed(updater) {
+                                    TM_OK
+                                } else if (entry.flags & SIFT_ROWLOCK_UPDATE_CHAIN) != 0 {
+                                    TM_UPDATED
+                                } else {
+                                    TM_DELETED
+                                };
+                                resolve_updater(entry, r.result != TM_OK);
+                            }
+                        }
+                        if r.result == TM_OK {
+                            r.xid = sift_hold_conflict(entry, mode, &guard.o.seen, &mut guard.o.ask);
+                            if r.xid != 0 {
+                                r.result = TM_BEING_MODIFIED;
+                            }
+                        }
+                    }
+                    if r.result == TM_OK && at.is_none() {
+                        at = slot_for_write(&mut stripe, &k, guard.outside, &mut guard.o.ask, true);
+                    }
+                    r.stripe_full = r.result == TM_OK && at.is_none();
+                    if r.result == TM_OK
+                        && let Some(at) = at
+                    {
+                        let entry = stripe.entry_mut(at);
+                        let my_xid = crate::lock::cur_xid();
+                        let mut om = -1;
+                        for i in 0..c_int::from(entry.nholders) {
+                            if entry.holders[i as usize].xid == my_xid {
+                                om = sift_hold_mode(entry, i);
+                                break;
+                            }
+                        }
+                        if om < 0 && entry.overflow_mxid != 0 && sift_mx_has(&guard.o.seen, entry.overflow_mxid) {
+                            om = sift_mx_held_mode(&guard.o.seen);
+                        }
+                        r.prev_mode = om;
+                        if sift_hold_add(entry, mode, guard.o) {
+                            r.added = if r.prev_mode >= 0 && crate::lock::cur_subxid() == 1 {
+                                false
+                            } else {
+                                sift_touched_add(&k, part_id)
+                            };
+                            sift_esc_note_tier1_acquire(&loc, part_id, mode, r.added);
+                        }
+                    }
+                }
+                r
+            };
+            if guard.outside.wants_horizon
+                || guard.outside.wants_chunk
+                || guard.outside.wants_answers
+                || guard.outside.wants_mx != 0
+            {
+                let res_p = provide_outside(rows, guard.outside, &mut guard.o.ask);
+                res_p?;
+            } else {
+                if !sift_hold_asks(guard.o) {
+                    final_r = r;
+                    break;
+                }
+                sift_r3_t1_hold_do_try(guard.o, mode, rows.grow_lock(si), &mut guard.growing)?;
+            }
+            if spins > 0 {
+                sift_r3_t1_spin_backoff(&mut spins)?;
+            } else {
+                sift_pg_base::pg::check_interrupts()?;
+                spins += 1;
+            }
+        }
+    }
+    Ok(final_r)
 }
 pub fn sift_tbl_rowlock_lower(rel: &sift_abi::HostRel, tid: u64, prev_mode: c_int) {
-    let xid = unsafe { GetCurrentTransactionId() };
+    let xid = crate::lock::cur_xid();
     let key = key_of(sift_r3_t1_rel_loc(rel), tid);
     if let Some(mut entry) = rowlock_table().and_then(|rows| ExclusiveEntry::find(rows, &key))
         && let Some(i) = (0..c_int::from(entry.nholders)).find(|&i| entry.holders[i as usize].xid == xid)
@@ -227,7 +221,7 @@ fn held_entry(k: &RowLockKey) -> Result<Option<ExclusiveEntry>, sift_host::SiftE
         struct MxGuard<'a>(&'a mut CSiftMxMembers);
         impl Drop for MxGuard<'_> {
             fn drop(&mut self) {
-                unsafe { sift_mx_free(self.0) };
+                crate::lock::mx_free(self.0);
             }
         }
         let g = MxGuard(&mut seen);
@@ -235,7 +229,7 @@ fn held_entry(k: &RowLockKey) -> Result<Option<ExclusiveEntry>, sift_host::SiftE
             let mut unread = 0u32;
             if let Some(mut entry) = ExclusiveEntry::find(rows, k) {
                 if ((entry.flags & SIFT_ROWLOCK_STAGED_INSERT) == 0
-                    || !TransactionIdIsCurrentTransactionId(entry.updater_fxid as u32))
+                    || !crate::lock::is_cur_xid(entry.updater_fxid as u32))
                     && (sift_hold_held_mode(&*entry) >= 0
                         || (sift_mx_has(g.0, entry.overflow_mxid) && sift_mx_held_mode(g.0) >= 0))
                 {
@@ -284,17 +278,15 @@ pub fn tbl_rowlock_mark_updated_impl(
 }
 pub fn sift_tbl_rowlock_mark_col_delta(rel: &sift_abi::HostRel, tid: u64, cid: u32) {
     // SAFETY: `rel` is a live relation handle for this backend call.
-    unsafe {
-        tbl_pg_void(rel.as_ptr(), || {
-            let updater_fxid = sift_r3_t1_cur_fxid()?;
-            with_held_entry(rel, tid, |e| {
-                e.flags = (e.flags & !SIFT_ROWLOCK_COMMITTED_UPD) | SIFT_ROWLOCK_COL_DELTA;
-                e.delta_ver = e.delta_ver.wrapping_add(1);
-                e.updater_fxid = updater_fxid;
-                e.updater_cid = cid;
-            })
-        });
-    }
+    crate::am::pg_void(Some(rel), || {
+        let updater_fxid = sift_r3_t1_cur_fxid()?;
+        with_held_entry(rel, tid, |e| {
+            e.flags = (e.flags & !SIFT_ROWLOCK_COMMITTED_UPD) | SIFT_ROWLOCK_COL_DELTA;
+            e.delta_ver = e.delta_ver.wrapping_add(1);
+            e.updater_fxid = updater_fxid;
+            e.updater_cid = cid;
+        })
+    });
 }
 fn set_staged_impl(
     rel: &sift_abi::HostRel,
@@ -314,7 +306,7 @@ fn set_staged_impl(
     impl Drop for StagedGuard<'_> {
         fn drop(&mut self) {
             rowlock_chunks_release();
-            unsafe { sift_mx_free(self.0) };
+            crate::lock::mx_free(self.0);
         }
     }
     let cap = limit_of(c"rowlock_staged", i64::from(SIFT_ROWLOCK_STAGED_CAP)) as u32;
@@ -350,22 +342,18 @@ fn set_staged_impl(
 }
 pub fn sift_tbl_rowlock_set_staged(rel: &sift_abi::HostRel, tid: u64, token: u32) -> bool {
     // SAFETY: `rel` is a live relation handle for this backend call.
-    unsafe {
-        tbl_pg_val(rel.as_ptr(), || {
-            let (fxid, sub) = (sift_r3_t1_cur_fxid()?, GetCurrentSubTransactionId());
-            set_staged_impl(rel, tid, token, 0, fxid, sub)
-        })
-    }
+    crate::am::pg_val(Some(rel), || {
+        let (fxid, sub) = (sift_r3_t1_cur_fxid()?, crate::lock::cur_subxid());
+        set_staged_impl(rel, tid, token, 0, fxid, sub)
+    })
 }
 pub fn sift_tbl_rowlock_set_staged_range(rel: &sift_abi::HostRel, lo: u64, hi: u64, xid: u32, sub: u32) -> bool {
     // SAFETY: `rel` is a live relation handle for this backend call.
-    unsafe {
-        tbl_pg_val(rel.as_ptr(), || {
-            let (rk, bounds, fxid) =
-                (sift_r3_t1_spec_range_key(lo), sift_rowlock_range_bounds(lo, hi), sift_r3_t1_top_fxid_at(xid)?);
-            set_staged_impl(rel, rk, 0, bounds, fxid, sub)
-        })
-    }
+    crate::am::pg_val(Some(rel), || {
+        let (rk, bounds, fxid) =
+            (sift_r3_t1_spec_range_key(lo), sift_rowlock_range_bounds(lo, hi), sift_r3_t1_top_fxid_at(xid)?);
+        set_staged_impl(rel, rk, 0, bounds, fxid, sub)
+    })
 }
 pub fn sift_tbl_rowlock_clear_lockers(rel: &sift_abi::HostRel) {
     let loc = sift_r3_t1_rel_loc(rel);
@@ -376,7 +364,7 @@ pub fn sift_tbl_rowlock_clear_lockers(rel: &sift_abi::HostRel) {
         });
         Ok(())
     };
-    unsafe { crate::common::tbl_pg_void(rel.as_ptr(), clear) };
+    crate::am::pg_void(Some(rel), clear);
 }
 pub fn sift_tbl_rowlock_is_escalated(rel: &sift_abi::HostRel) -> bool {
     let loc = sift_r3_t1_rel_loc(rel);
@@ -425,16 +413,14 @@ pub fn sift_tbl_rowlock_clear_overflow(k: &RowLockKey, mx: u32) {
     }
 }
 pub fn sift_rowlock_release_new(rel: &sift_abi::HostRel, tid: u64, part_id: u64) {
-    unsafe {
-        let loc = sift_r3_t1_rel_loc(rel);
-        let (cur_xid, cur_sub) = (GetCurrentTransactionId(), GetCurrentSubTransactionId());
-        let t = CSiftTouched { key: key_of(loc, tid), part_id, xid: cur_xid, subxid: cur_sub };
-        if let Some(rows) = rowlock_table() {
-            settle_one(rows, &t, false, false);
-        }
-        sift_touched_forget(&t.key, t.xid);
-        sift_esc_note_tier1_release(loc, part_id, 1);
+    let loc = sift_r3_t1_rel_loc(rel);
+    let (cur_xid, cur_sub) = (crate::lock::cur_xid(), crate::lock::cur_subxid());
+    let t = CSiftTouched { key: key_of(loc, tid), part_id, xid: cur_xid, subxid: cur_sub };
+    if let Some(rows) = rowlock_table() {
+        settle_one(rows, &t, false, false);
     }
+    sift_touched_forget(&t.key, t.xid);
+    sift_esc_note_tier1_release(loc, part_id, 1);
 }
 pub fn sift_rowlock_release_tier1(loc: RelFileLocator, part_id: u64, subxid: u32) {
     let rows = rowlock_table();

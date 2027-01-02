@@ -36,11 +36,7 @@ pub fn sift_col_delta_compact_stream(
     freeze: bool,
     plan: &mut CSiftColDeltaCompactPlan,
 ) {
-    unsafe {
-        crate::common::tbl_pg_void(ptr::null_mut(), || {
-            sift_rs_col_delta_compact_stream(src, gens, live, hz, fold_limit, freeze, plan)
-        });
-    }
+    crate::am::pg_void(None, || sift_rs_col_delta_compact_stream(src, gens, live, hz, fold_limit, freeze, plan));
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_xlog_append(
@@ -75,7 +71,7 @@ pub fn sift_col_delta_sorted_gens(parts: impl Iterator<Item = u64>) -> Vec<u64> 
 pub extern "C" fn sift_partition_check(r: Option<&sift_abi::HostRel>, e: Option<&SiftPartitionEntry>) {
     let (Some(r), Some(e)) = (r, e) else { return };
     unsafe {
-        crate::common::tbl_pg_void(r.as_ptr().cast(), || {
+        crate::am::pg_void(Some(r), || {
             crate::leaf::cd_disk::cdxl_check_try(r, &*ptr::from_ref(e).cast())?;
             let rel = sift_pg_base::pg::vacuum::VacuumRel::new(r.as_ptr());
             Ok(crate::leaf::vac::oldest::check_partition_oldest(rel, &*ptr::from_ref(e).cast())?)
@@ -88,7 +84,7 @@ pub extern "C" fn sift_col_delta_chain_extents(
 ) -> *mut CSiftExtent {
     let (Some(c), Some(n)) = (c, n) else { return ptr::null_mut() };
     unsafe {
-        crate::common::tbl_pg_val(ptr::null_mut(), || {
+        crate::am::pg_val(None, || {
             let extents = sift_rs_col_delta_chain_extents(&*sift_pg_base::pg::mcxt_current(), c)?;
             *n = extents.len() as c_int;
             Ok(extents.into_raw().cast())
@@ -103,16 +99,14 @@ pub extern "C" fn sift_cddir_chain_entries(
     nd: Option<&mut c_int>,
 ) -> *const c_char {
     let (Some(a), Some(r), Some(db), Some(nd)) = (a, r, db, nd) else { return ptr::null() };
-    unsafe {
-        crate::common::tbl_pg_val(ptr::null_mut(), || {
-            let res = sift_rs_cddir_read_dir_chain(a, r, false)?;
-            (*db, *nd) = (res.dir_blks, res.ndir);
-            if res.why.is_null() {
-                e.map(|p| *p = res.entries);
-            }
-            Ok(res.why)
-        })
-    }
+    crate::am::pg_val(None, || {
+        let res = sift_rs_cddir_read_dir_chain(a, r, false)?;
+        (*db, *nd) = (res.dir_blks, res.ndir);
+        if res.why.is_null() {
+            e.map(|p| *p = res.entries);
+        }
+        Ok(res.why)
+    })
 }
 pub extern "C" fn sift_cddir_chain_entries_cov(
     a: Option<&CSiftColDeltaAnchor>,
@@ -125,19 +119,17 @@ pub extern "C" fn sift_cddir_chain_entries_cov(
     nd: Option<&mut c_int>,
 ) -> *const c_char {
     let (Some(a), Some(r), Some(db), Some(nd)) = (a, r, db, nd) else { return ptr::null() };
-    unsafe {
-        crate::common::tbl_pg_val(ptr::null_mut(), || {
-            let res = sift_rs_cddir_read_dir_chain(a, r, c.is_some())?;
-            (*db, *nd) = (res.dir_blks, res.ndir);
-            if let (Some(c), Some(nc), Some(comp)) = (c, nc, comp) {
-                (*c, *nc, *comp) = (res.cov, res.ncov, res.cov_complete);
-            }
-            if res.why.is_null() {
-                e.map(|p| *p = res.entries);
-            }
-            Ok(res.why)
-        })
-    }
+    crate::am::pg_val(None, || {
+        let res = sift_rs_cddir_read_dir_chain(a, r, c.is_some())?;
+        (*db, *nd) = (res.dir_blks, res.ndir);
+        if let (Some(c), Some(nc), Some(comp)) = (c, nc, comp) {
+            (*c, *nc, *comp) = (res.cov, res.ncov, res.cov_complete);
+        }
+        if res.why.is_null() {
+            e.map(|p| *p = res.entries);
+        }
+        Ok(res.why)
+    })
 }
 pub fn sift_cddir_cov_page_init(page: &mut [u8; sift_abi::SIFT_RS_BLCKSZ], gen_id: u64, pid: u32, next: u32, pb: u32) {
     page_init(page, SIFT_PT_COL_DELTA_DIR, gen_id, pid);

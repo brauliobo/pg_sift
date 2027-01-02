@@ -179,11 +179,11 @@ pub(super) fn reclaimable(entry: &mut RowLockEntry, o: &mut Outside, ask: Option
 pub(super) fn abort_sweep(entry: &mut RowLockEntry) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
         for i in (0..c_int::from(entry.nholders)).rev() {
-            if TransactionIdIsCurrentTransactionId(entry.holders[i as usize].xid) {
+            if crate::lock::is_cur_xid(entry.holders[i as usize].xid) {
                 sift_hold_drop(entry, i);
             }
         }
-        if TransactionIdIsCurrentTransactionId(updater_of(entry)) {
+        if crate::lock::is_cur_xid(updater_of(entry)) {
             resolve_updater(entry, false);
         }
         is_idle(entry)
@@ -211,7 +211,7 @@ pub fn provide_outside(
     unsafe {
         sift_pg_base::pg::check_interrupts()?;
         if o.wants_mx != 0 {
-            sift_mx_free(&mut o.seen);
+            crate::lock::mx_free(&mut o.seen);
             o.swept = o.wants_mx;
             o.wants_mx = 0;
             sift_r3_t1_mx_read_try(&mut o.seen, o.swept)?;
@@ -275,7 +275,7 @@ fn retire_overflow(k: &RowLockKey, mx: u32) {
                 crate::lock::tier1::sift_tbl_rowlock_clear_overflow(k, mx);
             }
         }
-        sift_mx_free(&mut members);
+        crate::lock::mx_free(&mut members);
     }
 }
 fn settle_locked(

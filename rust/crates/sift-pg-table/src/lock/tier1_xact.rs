@@ -7,13 +7,12 @@ use crate::leaf::lock::{rowlock_area_mapped, rowlock_chunks_release, rowlock_tab
 use crate::lock::esc_ops::sift_esc_pre_prepare;
 use crate::lock::held::ExclusiveEntry;
 use crate::lock::tier1_settle::{
-    SETTLE_WINDOW, SIFT_ROWLOCK_PARTITIONS, TransactionIdIsCurrentTransactionId, XACT_EVENT_PRE_PREPARE, abort_sweep,
-    reclaimable, settle_batch, settle_one, sift_esc_note_tier1_release, sift_esc_prepared, sift_esc_subxact_event,
-    sift_esc_xact_end, sift_hold_drop, sift_hold_mode, sift_hold_set_mode, sift_lock_2pc_mark_prepared,
-    sift_lock_2pc_prepare_row, sift_r3_t1_oldest_needed, sift_r3_t1_point_prepare_rows, sift_r3_t1_xact_xmin,
-    sift_rowlock_spill_has_runs, sift_rowlock_spill_merge_batches, sift_rowlock_spill_reset, sift_touched_at,
-    sift_touched_count, sift_touched_promote, sift_touched_remove, sift_touched_reset, sift_touched_sub_close,
-    sift_touched_sub_first,
+    SETTLE_WINDOW, SIFT_ROWLOCK_PARTITIONS, XACT_EVENT_PRE_PREPARE, abort_sweep, reclaimable, settle_batch, settle_one,
+    sift_esc_note_tier1_release, sift_esc_prepared, sift_esc_subxact_event, sift_esc_xact_end, sift_hold_drop,
+    sift_hold_mode, sift_hold_set_mode, sift_lock_2pc_mark_prepared, sift_lock_2pc_prepare_row,
+    sift_r3_t1_oldest_needed, sift_r3_t1_point_prepare_rows, sift_r3_t1_xact_xmin, sift_rowlock_spill_has_runs,
+    sift_rowlock_spill_merge_batches, sift_rowlock_spill_reset, sift_touched_at, sift_touched_count,
+    sift_touched_promote, sift_touched_remove, sift_touched_reset, sift_touched_sub_close, sift_touched_sub_first,
 };
 use core::ffi::{c_int, c_void};
 use sift_table_f2::lock::RowLockEntry;
@@ -35,7 +34,7 @@ fn retag_holder(t: &CSiftTouched, parent: u32) {
     };
     let same = (0..nholders).find(|&j| {
         let holder = entry.holders[j as usize];
-        j != i && holder.subxid == parent && TransactionIdIsCurrentTransactionId(holder.xid)
+        j != i && holder.subxid == parent && crate::lock::is_cur_xid(holder.xid)
     });
     let Some(same) = same else {
         entry.holders[i as usize].subxid = parent;

@@ -162,15 +162,14 @@ pub fn trail_open_anchor(t: &mut Trail, rel: &HostRel, pid: u64, a: CSiftColDelt
         return false;
     }
     unsafe {
-        let dir =
-            crate::common::tbl_pg_val(rel.as_ptr(), || sift_col_delta_safe_cddir_entries(&*rel.as_ptr(), pid, &a));
+        let dir = crate::am::pg_val(Some(rel), || sift_col_delta_safe_cddir_entries(&*rel.as_ptr(), pid, &a));
         t.finish(rel.as_ptr(), pid, a, pre, dir.why, (dir.entries, dir.dir_blks, dir.ndir))
     }
 }
 pub fn trail_open(t: &mut Trail, rel: &HostRel, e: &crate::types::CSiftPartitionEntry, pre: Option<&Trail>) -> bool {
     *t = Trail::default();
     unsafe {
-        let Some((a, dir)) = crate::common::tbl_pg_val(rel.as_ptr(), || sift_col_delta_safe_cddir_open(rel, e)) else {
+        let Some((a, dir)) = crate::am::pg_val(Some(rel), || sift_col_delta_safe_cddir_open(rel, e)) else {
             return false;
         };
         a.delta_head_blkno != u32::MAX

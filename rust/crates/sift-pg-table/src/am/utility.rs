@@ -8,7 +8,6 @@ use crate::f2::leaf::{sift_db_has_extension, sift_maint_here_available};
 use crate::f2::tuple::BuildSnapshotRs;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
-use core::ptr;
 use core::ptr::NonNull;
 use sift_col_api::HostRelId;
 use sift_host::SiftError;
@@ -179,29 +178,27 @@ pub fn sift_tbl_defer_derived_build(oid: u32) -> bool {
     sift_rs_util_defer_add(oid)
 }
 pub extern "C" fn sift_tbl_wake_reindexed_cb(event: c_int) {
-    unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
-            let xid = GetTopTransactionIdIfAny();
-            if event != XACT_EVENT_PRE_COMMIT || xid == 0 {
-                return Ok(());
+    crate::am::pg_void(None, || {
+        let xid = GetTopTransactionIdIfAny();
+        if event != XACT_EVENT_PRE_COMMIT || xid == 0 {
+            return Ok(());
+        }
+        let oids: Vec<u32> = UTIL.with(|c| c.borrow().reindex_oids.clone());
+        if oids.is_empty() {
+            return Ok(());
+        }
+        let mut ready = Vec::new();
+        for oid in oids {
+            if reindex_xid_ready_leaf(oid, xid)? {
+                ready.push(oid);
+                sift_rs_util_reindex_remove(oid);
             }
-            let oids: Vec<u32> = UTIL.with(|c| c.borrow().reindex_oids.clone());
-            if oids.is_empty() {
-                return Ok(());
-            }
-            let mut ready = Vec::new();
-            for oid in oids {
-                if reindex_xid_ready_leaf(oid, xid)? {
-                    ready.push(oid);
-                    sift_rs_util_reindex_remove(oid);
-                }
-            }
-            for oid in ready {
-                wake_built_index(oid)?;
-            }
-            Ok(())
-        })
-    };
+        }
+        for oid in ready {
+            wake_built_index(oid)?;
+        }
+        Ok(())
+    });
 }
 fn validation_key(heap: &sift_abi::HostRel, index: &sift_abi::HostRel, require_heap: bool) -> Option<ValidationKey> {
     use crate::types::rd_at;
@@ -279,14 +276,12 @@ pub extern "C" fn sift_tbl_val_validate_scan(
     state: Option<PgRef<'_, ValidateIndexState>>,
 ) {
     let (Some(heap), Some(index), Some(snapshot)) = (heap, index, snapshot) else { return };
-    unsafe {
-        tbl_pg_void(heap.as_ptr(), || {
-            let handle = validation_key(heap, index, false)
-                .and_then(|key| UTIL.with(|cell| cell.borrow_mut().validations.take(key)))
-                .ok_or_else(|| SiftError::corrupt_data("missing concurrent validation build"))?;
-            let info = info.ok_or_else(|| SiftError::corrupt_data("missing validation index"))?;
-            let state = state.ok_or_else(|| SiftError::corrupt_data("missing validation state"))?;
-            val_run_scan_leaf(heap, index, info, snapshot, state, handle)
-        })
-    };
+    crate::am::pg_void(Some(heap), || {
+        let handle = validation_key(heap, index, false)
+            .and_then(|key| UTIL.with(|cell| cell.borrow_mut().validations.take(key)))
+            .ok_or_else(|| SiftError::corrupt_data("missing concurrent validation build"))?;
+        let info = info.ok_or_else(|| SiftError::corrupt_data("missing validation index"))?;
+        let state = state.ok_or_else(|| SiftError::corrupt_data("missing validation state"))?;
+        val_run_scan_leaf(heap, index, info, snapshot, state, handle)
+    });
 }

@@ -148,7 +148,7 @@ pub fn note_transition(st: &mut EscState, idx: usize) {
     if GetCurrentTransactionNestLevel() <= 1 {
         return;
     }
-    let sub = GetCurrentSubTransactionId();
+    let sub = crate::lock::cur_subxid();
     let l = st.locks[idx];
     if st.sublog.iter().rev().take_while(|r| r.subxid == sub).any(|r| r.loc == l.loc && r.part_id == l.part_id) {
         return;
@@ -172,7 +172,7 @@ pub fn dir_arg_of(l: &LocalLock) -> DirArg {
         part_id: l.part_id,
         top: GetTopTransactionIdIfAny(),
         cur: 0,
-        subxid: GetCurrentSubTransactionId(),
+        subxid: crate::lock::cur_subxid(),
         mode: c_int::from(l.esc_mode.max(0)),
     }
 }

@@ -1,7 +1,6 @@
 use crate::common::{
     LOCK_WAIT_BLOCK, LOCK_WAIT_SKIP, SIFT_PD_TID_MASK, TABLE_ERR_LOCK_NOT_AVAILABLE, TABLE_ERR_SERIALIZATION_FAILURE,
-    TM_BEING_MODIFIED, TM_DELETED, TM_OK, TM_SELF_MODIFIED, TM_UPDATED, cstr_str, raise_pg_err, tbl_pg_val,
-    tbl_pg_void,
+    TM_BEING_MODIFIED, TM_DELETED, TM_OK, TM_SELF_MODIFIED, TM_UPDATED, cstr_str, raise_pg_err,
 };
 use crate::leaf::lock::TM_FailureData;
 use crate::lock::esc_ops::{esc_before_row_lock_impl, esc_promote_impl, sift_esc_should_escalate};
@@ -198,7 +197,7 @@ pub fn sift_tbl_f2_lock_for_modify(
     out: RowLockModifyOut<'_>,
 ) -> c_int {
     unsafe {
-        tbl_pg_val(rel.as_ptr(), || {
+        crate::am::pg_val(Some(rel), || {
             let eff_snap = match snap {
                 Some(snap) => Some(snap),
                 None => crate::leaf::lock_latest_snap()?,
@@ -213,18 +212,14 @@ pub fn sift_tbl_f2_lock_for_modify(
     }
 }
 pub fn sift_tbl_f2_record_update(rel: &sift_abi::HostRel, old_tid: u64, new_tid: u64, xid: u32, cid: u32) {
-    unsafe {
-        tbl_pg_void(rel.as_ptr(), || tbl_rowlock_mark_updated_impl(rel, old_tid, new_tid, xid, cid, false, false));
-    }
+    crate::am::pg_void(Some(rel), || tbl_rowlock_mark_updated_impl(rel, old_tid, new_tid, xid, cid, false, false));
 }
 pub fn sift_tbl_f2_record_delete(rel: &sift_abi::HostRel, tid: u64, cid: u32, changing_part: bool) {
-    unsafe {
-        tbl_pg_void(rel.as_ptr(), || {
-            let mut xid = 0u32;
-            lrow_cur_xid_try(&mut xid)?;
-            tbl_rowlock_mark_updated_impl(rel, tid, 0, xid, cid, true, changing_part)
-        });
-    }
+    crate::am::pg_void(Some(rel), || {
+        let mut xid = 0u32;
+        lrow_cur_xid_try(&mut xid)?;
+        tbl_rowlock_mark_updated_impl(rel, tid, 0, xid, cid, true, changing_part)
+    });
 }
 pub extern "C" fn sift_tbl_f2_tuple_lock(
     rel: Option<&sift_abi::HostRel>,
@@ -241,7 +236,7 @@ pub extern "C" fn sift_tbl_f2_tuple_lock(
         return 0;
     };
     unsafe {
-        tbl_pg_val(rel.as_ptr(), || {
+        crate::am::pg_val(Some(rel), || {
             lrow_stage_flush_try(rel)?;
             let mut cur = *tid;
             let mut traversed = false;

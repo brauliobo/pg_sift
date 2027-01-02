@@ -1,17 +1,16 @@
-use crate::common::{LOCK_WAIT_BLOCK, LOCK_WAIT_SKIP, TM_BEING_MODIFIED, TM_OK, XACT_EVENT_PREPARE, tbl_pg_void};
+use crate::common::{LOCK_WAIT_BLOCK, LOCK_WAIT_SKIP, TM_BEING_MODIFIED, TM_OK, XACT_EVENT_PREPARE};
 use crate::lock::esc::{
-    CSiftEscModes, ESC, GetCurrentSubTransactionId, LocalLock, NO_LOCK, ROW_SHARE_LOCK, SHARE_LOCK, SIFT_ESC_PART_ALL,
-    SIFT_F2_ROW_2PC_LOCK_BLKNO, SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_ROWLOCK_PART_TO_REL_AT, SIFT_ROWLOCK_REL_ROW_CAP,
-    SIFT_ROWLOCK_RETRY_ROWS, SIFT_TOUCHED_CHUNK_ROWS, SIFT_TOUCHED_ROW_BYTES, attach_shm_impl, block_of, coarse_modes,
-    conflicting_xid, dir_apply, dir_arg_of, ensure_lock, intent_modes, key_block_of, note_transition,
-    sift_cache_limit_bytes, sift_r3_esc_backend_cache_kb, sift_r3_esc_max_locks_per_xact, sift_r3_esc_page_lock_try,
-    sift_r3_esc_page_unlock, sift_r3_esc_rel_ids, sift_r3_esc_reset_txn_cx, sift_r3_esc_temp_file_limit,
-    sift_r3_esc_xact_wait_try, sift_xact_touch,
+    CSiftEscModes, ESC, LocalLock, NO_LOCK, ROW_SHARE_LOCK, SHARE_LOCK, SIFT_ESC_PART_ALL, SIFT_F2_ROW_2PC_LOCK_BLKNO,
+    SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_ROWLOCK_PART_TO_REL_AT, SIFT_ROWLOCK_REL_ROW_CAP, SIFT_ROWLOCK_RETRY_ROWS,
+    SIFT_TOUCHED_CHUNK_ROWS, SIFT_TOUCHED_ROW_BYTES, attach_shm_impl, block_of, coarse_modes, conflicting_xid,
+    dir_apply, dir_arg_of, ensure_lock, intent_modes, key_block_of, note_transition, sift_cache_limit_bytes,
+    sift_r3_esc_backend_cache_kb, sift_r3_esc_max_locks_per_xact, sift_r3_esc_page_lock_try, sift_r3_esc_page_unlock,
+    sift_r3_esc_rel_ids, sift_r3_esc_reset_txn_cx, sift_r3_esc_temp_file_limit, sift_r3_esc_xact_wait_try,
+    sift_xact_touch,
 };
 use crate::lock::tier1::sift_rowlock_release_tier1;
 use core::ffi::c_int;
 use sift_pg_base::c::limit_of;
-use sift_pg_sys::pg::GetCurrentTransactionId;
 use sift_shm::RelFileLocator;
 fn take_page(
     dbid: u32,
@@ -244,7 +243,7 @@ fn pin_splits(ri: usize, wait_policy: c_int, waited: &mut bool) -> Result<c_int,
     }
     let r = take_page(dbid, relid, SIFT_F2_SPLIT_LOCK_BLKNO, SHARE_LOCK, wait_policy, waited)?;
     if r == TM_OK {
-        let sub = GetCurrentSubTransactionId();
+        let sub = crate::lock::cur_subxid();
         ESC.with(|c| {
             let mut st = c.borrow_mut();
             note_transition(&mut st, ri);
@@ -264,22 +263,20 @@ fn pin_splits(ri: usize, wait_policy: c_int, waited: &mut bool) -> Result<c_int,
     Ok(r)
 }
 fn publish_lock(idx: usize) {
-    unsafe {
-        let (shm, l) = ESC.with(|c| {
-            let st = c.borrow();
-            (st.shm, st.locks[idx])
-        });
-        let Some(shm) = shm else {
-            ESC.with(|c| c.borrow_mut().locks[idx].published = false);
-            return;
-        };
-        let mut a = dir_arg_of(&l);
-        a.cur = GetCurrentTransactionId();
-        let pub_ok = dir_apply(crate::lock::esc::DirOp::Publish, &a);
-        ESC.with(|c| c.borrow_mut().locks[idx].published = pub_ok);
-        if !pub_ok {
-            shm.warn_directory_full(&l.loc, l.part_id);
-        }
+    let (shm, l) = ESC.with(|c| {
+        let st = c.borrow();
+        (st.shm, st.locks[idx])
+    });
+    let Some(shm) = shm else {
+        ESC.with(|c| c.borrow_mut().locks[idx].published = false);
+        return;
+    };
+    let mut a = dir_arg_of(&l);
+    a.cur = crate::lock::cur_xid();
+    let pub_ok = dir_apply(crate::lock::esc::DirOp::Publish, &a);
+    ESC.with(|c| c.borrow_mut().locks[idx].published = pub_ok);
+    if !pub_ok {
+        shm.warn_directory_full(&l.loc, l.part_id);
     }
 }
 pub fn esc_promote_impl(
@@ -330,7 +327,7 @@ pub fn esc_promote_impl(
         tmfd.xmax = xmax;
         return Ok((r, reread));
     }
-    let sub = GetCurrentSubTransactionId();
+    let sub = crate::lock::cur_subxid();
     let (t_loc, t_pid, absorb_args) = ESC.with(|cell| {
         let mut st = cell.borrow_mut();
         note_transition(&mut st, t_idx);
@@ -358,7 +355,7 @@ pub fn esc_promote_impl(
     Ok((TM_OK, true))
 }
 pub fn sift_esc_pre_prepare() {
-    unsafe { tbl_pg_void(core::ptr::null_mut(), esc_pre_prepare_impl) };
+    crate::am::pg_void(None, esc_pre_prepare_impl);
 }
 fn esc_pre_prepare_impl() -> Result<(), sift_host::SiftError> {
     let mut budget = sift_r3_esc_max_locks_per_xact().max(0) as u32;
@@ -385,7 +382,7 @@ fn esc_pre_prepare_impl() -> Result<(), sift_host::SiftError> {
         if pin_splits(ri, LOCK_WAIT_SKIP, &mut waited)? == TM_OK {
             let mode = c_int::from(l.held_max);
             if take_coarse(i, mode, LOCK_WAIT_SKIP, &mut waited)? == TM_OK {
-                let sub = GetCurrentSubTransactionId();
+                let sub = crate::lock::cur_subxid();
                 ESC.with(|c| {
                     let mut st = c.borrow_mut();
                     st.locks[i].esc_mode = mode as i8;
