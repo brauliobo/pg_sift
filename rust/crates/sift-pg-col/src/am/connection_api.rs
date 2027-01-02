@@ -18,7 +18,7 @@ use crate::scope::make::sift_rs_scope_journal_alter;
 use crate::track::hear::sift_rs_col_open_heap_briefly;
 use crate::track::swap::sift_rs_col_track_trigger_index;
 use crate::{pg_rs_call, pg_rs_call_out};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::handles::{SiftCheck, SiftIxScan};
@@ -109,10 +109,10 @@ pub unsafe extern "C" fn sift_col_sketch_columns(sketches: *const c_char, cols: 
     }
 }
 pub fn sift_col_alter_check(index: &HostRel, before: usize) {
-    if !unsafe { sift_col_is_index(index.as_ptr()) } {
-        return;
-    }
     unsafe {
+        if !sift_col_is_index(index.as_ptr()) {
+            return;
+        }
         pg_result(index.as_ptr(), || {
             let nblks = guard(|| RelationGetNumberOfBlocksInFork(index.as_ptr(), 0))?;
             let ops = cm_col_ops(index)?;
@@ -126,8 +126,8 @@ pub fn sift_col_alter_check(index: &HostRel, before: usize) {
 pub extern "C" fn sift_col_alter_reconcile(index: Option<&HostRel>) {
     let Some(index_ref) = index else { return };
     let index = index_ref.as_ptr();
-    unsafe { sift_col_row_key_check(index_ref) };
     unsafe {
+        sift_col_row_key_check(index_ref);
         pg_result(index, || {
             let ops = cm_col_ops(index_ref)?;
             sift_rs_scope_journal_alter(index_ref)?;
@@ -181,7 +181,7 @@ pub fn sift_col_track_reconcile(index: &HostRel) {
         });
     }
 }
-pub unsafe extern "C" fn sift_col_track_index_live(indexoid: u32) -> bool {
+pub extern "C" fn sift_col_track_index_live(indexoid: u32) -> bool {
     unsafe {
         pg_global::call_out(false, |out, eb| {
             let mut flags = access::CmIndexFlags::default();
@@ -258,33 +258,32 @@ pub unsafe extern "C" fn sift_chain_root(
     heap: Option<&HostRel>,
     tid: Option<&CItemPointerData>,
 ) -> u16 {
-    let (Some(m), Some(heap_ref), Some(t)) = (unsafe { memo.as_mut() }, heap, tid) else { return 0 };
+    let (Some(heap_ref), Some(t)) = (heap, tid) else { return 0 };
     let heap = heap_ref.as_ptr();
     let blk = ((t.bi_hi as u32) << 16) | (t.bi_lo as u32);
     let off = t.ip_posid;
-    let sq_p0: *mut c_void = ptr::null_mut();
-    let sq_snapshot = unsafe { access::sift_cm_snapshot(sq_p0) };
-    let cid = sq_snapshot.command as u32;
     let hoid = heap_ref.oid();
-    let hrelnum = unsafe { cm_rel_info(heap) }.file_number;
-    if !sift_col_am::am_orch::chain_root_memo_hit(
-        m.roots_read,
-        sift_col_am::am_orch::ChainRootKey { rel: m.rel, relnum: m.relnumber, blk: m.blk, cid: m.cid },
-        sift_col_am::am_orch::ChainRootKey { rel: hoid, relnum: hrelnum, blk, cid },
-    ) {
-        unsafe {
+    unsafe {
+        let Some(m) = memo.as_mut() else { return 0 };
+        let cid = access::sift_cm_snapshot(ptr::null_mut()).command as u32;
+        let hrelnum = cm_rel_info(heap).file_number;
+        if !sift_col_am::am_orch::chain_root_memo_hit(
+            m.roots_read,
+            sift_col_am::am_orch::ChainRootKey { rel: m.rel, relnum: m.relnumber, blk: m.blk, cid: m.cid },
+            sift_col_am::am_orch::ChainRootKey { rel: hoid, relnum: hrelnum, blk, cid },
+        ) {
             pg_rs_call(heap, |eb| {
                 access::sift_cm_root_tuples(heap.cast(), blk as u64, m.roots.as_mut_ptr().cast(), eb)
             });
+            m.rel = hoid;
+            m.relnumber = hrelnum;
+            m.blk = blk;
+            m.cid = cid;
+            m.roots_read = true;
         }
-        m.rel = hoid;
-        m.relnumber = hrelnum;
-        m.blk = blk;
-        m.cid = cid;
-        m.roots_read = true;
+        let root = if off > 0 { *m.roots.as_ptr().add((off - 1) as usize) } else { 0 };
+        if root != 0 { root } else { off }
     }
-    let root = if off > 0 { unsafe { *m.roots.as_ptr().add((off - 1) as usize) } } else { 0 };
-    if root != 0 { root } else { off }
 }
 pub unsafe extern "C" fn sift_col_options_preagg(index: *mut HostRel) -> *const c_char {
     let (p, _) = unsafe { option_text(&*index, 2) };

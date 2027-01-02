@@ -26,8 +26,10 @@ use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::pg::guard;
 use sift_pg_base::pg::server::index_open;
 pub unsafe extern "C" fn sift_scope_fact_oid(owner: *mut sift_abi::HostRel) -> u32 {
-    let info = unsafe { cm_rel_info(owner) };
-    if info.heap_oid != 0 { info.heap_oid } else { unsafe { (*owner).oid() } }
+    unsafe {
+        let info = cm_rel_info(owner);
+        if info.heap_oid != 0 { info.heap_oid } else { (*owner).oid() }
+    }
 }
 pub extern "C" fn sift_scope_is_journal(oid: u32) -> bool {
     unsafe {
@@ -202,7 +204,7 @@ pub fn sift_scope_stale_end(st: Option<PgBox<'_, ScopeStaleState<'_>>>) {
 pub extern "C" fn sift_scope_journal_drop_unused() {
     unsafe { pg_global::result(|| sift_rs_scope_journal_drop_unused()) };
 }
-pub unsafe extern "C" fn sift_scope_journals_validate() {
+pub extern "C" fn sift_scope_journals_validate() {
     unsafe { pg_global::result(|| sift_rs_scope_journals_validate()) };
 }
 pub unsafe extern "C" fn sift_scope_time_leaf(d: *const sift_abi::ffi::CSiftColDef, n: c_int) -> c_int {
@@ -221,7 +223,7 @@ pub fn sift_scope_pairs_multiset(i: &HostRel, s: &SiftScopeSpec) -> bool {
         })
     }
 }
-pub unsafe extern "C" fn sift_scope_journal_managed(i: u32) -> bool {
+pub extern "C" fn sift_scope_journal_managed(i: u32) -> bool {
     unsafe {
         pg_global::result_out(false, |o| {
             *o = crate::scope::make::sift_rs_scope_journal_managed(i)?;
@@ -231,22 +233,24 @@ pub unsafe extern "C" fn sift_scope_journal_managed(i: u32) -> bool {
 }
 pub fn scope_users_vec(index: u32) -> Result<std::vec::Vec<u32>, SiftError> {
     let arr = crate::ks::ks_dep_scan(index, true, b'n', true, false)?;
-    let scope_am = host_out(0u32, |o, eb| unsafe { super::ffi::sift_sc_am(o, eb) })?;
     let idx_rel = super::ffi::sift_sc_index_heap(index, true)?;
     let mut users = std::vec::Vec::new();
-    for oid in arr {
-        let mut qk = crate::ks::KsRelation::default();
-        unsafe { host_result!(crate::ks::sift_ks_relation(oid, &mut qk))? };
-        if !qk.found || qk.kind != b'i' {
-            continue;
+    unsafe {
+        let scope_am = host_out(0u32, |o, eb| super::ffi::sift_sc_am(o, eb))?;
+        for oid in arr {
+            let mut qk = crate::ks::KsRelation::default();
+            host_result!(crate::ks::sift_ks_relation(oid, &mut qk))?;
+            if !qk.found || qk.kind != b'i' {
+                continue;
+            }
+            let user = guard(|| index_open(oid, ACCESS_SHARE_LOCK))?;
+            let uinfo = cm_rel_info(user);
+            let ok = sift_col_is_index(user) || (uinfo.am == scope_am && uinfo.heap_oid != idx_rel);
+            if ok && host_out(false, |o, eb| super::ffi::sift_sc_has_specs(user, o, eb))? {
+                users.push(oid);
+            }
+            index_close(user, ACCESS_SHARE_LOCK);
         }
-        let user = guard(|| unsafe { index_open(oid, ACCESS_SHARE_LOCK) })?;
-        let uinfo = unsafe { cm_rel_info(user) };
-        let ok = unsafe { sift_col_is_index(user) } || (uinfo.am == scope_am && uinfo.heap_oid != idx_rel);
-        if ok && host_out(false, |o, eb| unsafe { super::ffi::sift_sc_has_specs(user, o, eb) })? {
-            users.push(oid);
-        }
-        unsafe { index_close(user, ACCESS_SHARE_LOCK) };
     }
     Ok(users)
 }

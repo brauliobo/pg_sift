@@ -241,49 +241,44 @@ pub(super) fn sift_rs_shred_array(
         return Ok(());
     }
     let sh_guard = LeaveGuard(sh);
-    let (mut elem_oid, mut it_raw) = (0u32, ptr::null_mut());
-    // SAFETY: caller guarantees `arr` is a valid detoasted PostgreSQL `ArrayType *`.
-    unsafe { sift_pg_base::host_result!(sift_r3_arr_iter_begin(arr.as_ptr().cast(), &mut elem_oid, &mut it_raw,)) }?;
-    let it = ArrIterGuard(it_raw);
-    while !sh_guard.0.is_full() {
-        let mut elem = CR3ArrElem {
-            isnull: false,
-            is_int: false,
-            ival: 0,
-            str_ptr: ptr::null(),
-            str_len: 0,
-            str_free_ptr: ptr::null_mut(),
-        };
-        // SAFETY: `it.0` is an open array iterator for `elem_oid`.
-        let has_next =
-            host_out(false, |output, eb| unsafe { sift_r3_arr_iter_next(it.0, elem_oid, &mut elem, output, eb) })?;
-        if !has_next {
-            break;
-        }
-        check_interrupts()?;
-        if elem.isnull {
-            sh_guard.0.null()?;
-        } else if elem.is_int {
-            let is_astext = matches!(
-                sh_guard.0.target(),
-                ShredTarget::Leaf(col) if sh_guard.0.spec().cols.get(col).is_some_and(|c| c.ty == SIFT_SHRED_ASTEXT)
-            );
-            if is_astext {
-                // SAFETY: `sift_r3_int8_out` formats `elem.ival` into a `palloc`'d C string.
-                let text = HostFree(host_out(ptr::null_mut(), |output, eb| unsafe {
-                    sift_r3_int8_out(elem.ival, output, eb)
-                })?);
-                // SAFETY: `text.0` is a valid NUL-terminated string until `text` drops.
-                let bytes = unsafe { sift_pg_base::cstr::cstr_bytes(text.0) };
-                sh_guard.0.number(Some(bytes))?;
-            } else {
-                sh_guard.0.number_i64(elem.ival)?;
+    // SAFETY: caller guarantees `arr` is a valid detoasted PostgreSQL `ArrayType *` and iterator/buffer lifetimes hold.
+    unsafe {
+        let (mut elem_oid, mut it_raw) = (0u32, ptr::null_mut());
+        sift_pg_base::host_result!(sift_r3_arr_iter_begin(arr.as_ptr().cast(), &mut elem_oid, &mut it_raw,))?;
+        let it = ArrIterGuard(it_raw);
+        while !sh_guard.0.is_full() {
+            let mut elem = CR3ArrElem {
+                isnull: false,
+                is_int: false,
+                ival: 0,
+                str_ptr: ptr::null(),
+                str_len: 0,
+                str_free_ptr: ptr::null_mut(),
+            };
+            let has_next = host_out(false, |output, eb| sift_r3_arr_iter_next(it.0, elem_oid, &mut elem, output, eb))?;
+            if !has_next {
+                break;
             }
-        } else {
-            let _free = HostFree(elem.str_free_ptr);
-            // SAFETY: `elem.str_ptr` is valid for `elem.str_len` bytes until `_free` drops.
-            let bytes = unsafe { opt_slice(elem.str_ptr.cast::<u8>(), elem.str_len.max(0) as usize) };
-            sh_guard.0.string(bytes)?;
+            check_interrupts()?;
+            if elem.isnull {
+                sh_guard.0.null()?;
+            } else if elem.is_int {
+                let is_astext = matches!(
+                    sh_guard.0.target(),
+                    ShredTarget::Leaf(col) if sh_guard.0.spec().cols.get(col).is_some_and(|c| c.ty == SIFT_SHRED_ASTEXT)
+                );
+                if is_astext {
+                    let text =
+                        HostFree(host_out(ptr::null_mut(), |output, eb| sift_r3_int8_out(elem.ival, output, eb))?);
+                    sh_guard.0.number(Some(sift_pg_base::cstr::cstr_bytes(text.0)))?;
+                } else {
+                    sh_guard.0.number_i64(elem.ival)?;
+                }
+            } else {
+                let _free = HostFree(elem.str_free_ptr);
+                let bytes = opt_slice(elem.str_ptr.cast::<u8>(), elem.str_len.max(0) as usize);
+                sh_guard.0.string(bytes)?;
+            }
         }
     }
     Ok(())

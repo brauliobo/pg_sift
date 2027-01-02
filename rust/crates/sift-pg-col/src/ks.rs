@@ -145,42 +145,40 @@ pub(super) extern "C" fn vs_false_5(
 pub(super) extern "C" fn vs_false_3(_a: *mut c_void, _b: *mut c_void, _c: *mut c_void) -> bool {
     false
 }
-pub(super) unsafe extern "C" fn vs_refuse_5(r: *mut c_void, _a: *mut c_void, _b: u32, _c: u32, _d: *mut c_void) {
-    // SAFETY: PostgreSQL table AM callbacks pass a valid `Relation` with no Rust `Drop` frames on the stack.
-    unsafe { vs_refuse_rel(&*r.cast::<HostRel>()) };
+pub(super) extern "C" fn vs_refuse_5(r: Option<&HostRel>, _a: *mut c_void, _b: u32, _c: u32, _d: *mut c_void) {
+    if let Some(rel) = r {
+        vs_refuse_rel(rel);
+    }
 }
-pub(super) unsafe extern "C" fn vs_refuse_6(
-    r: *mut c_void,
-    _a: *mut c_void,
-    _b: u32,
-    _c: u32,
-    _d: *mut c_void,
-    _e: u32,
-) {
-    // SAFETY: PostgreSQL table AM callbacks pass a valid `Relation` with no Rust `Drop` frames on the stack.
-    unsafe { vs_refuse_rel(&*r.cast::<HostRel>()) };
+pub(super) extern "C" fn vs_refuse_6(r: Option<&HostRel>, _a: *mut c_void, _b: u32, _c: u32, _d: *mut c_void, _e: u32) {
+    if let Some(rel) = r {
+        vs_refuse_rel(rel);
+    }
 }
-pub(super) unsafe extern "C" fn vs_refuse_4(r: *mut c_void, _a: *mut c_void, _b: u32, _c: bool) {
-    // SAFETY: PostgreSQL table AM callbacks pass a valid `Relation` with no Rust `Drop` frames on the stack.
-    unsafe { vs_refuse_rel(&*r.cast::<HostRel>()) };
+pub(super) extern "C" fn vs_refuse_4(r: Option<&HostRel>, _a: *mut c_void, _b: u32, _c: bool) {
+    if let Some(rel) = r {
+        vs_refuse_rel(rel);
+    }
 }
-pub(super) unsafe extern "C" fn vs_refuse_6i(
-    r: *mut c_void,
+pub(super) extern "C" fn vs_refuse_6i(
+    r: Option<&HostRel>,
     _a: *mut c_void,
     _b: c_int,
     _c: u32,
     _d: u32,
     _e: *mut c_void,
 ) {
-    // SAFETY: PostgreSQL table AM callbacks pass a valid `Relation` with no Rust `Drop` frames on the stack.
-    unsafe { vs_refuse_rel(&*r.cast::<HostRel>()) };
+    if let Some(rel) = r {
+        vs_refuse_rel(rel);
+    }
 }
-pub(super) unsafe extern "C" fn vs_refuse_1(r: *mut c_void) {
-    // SAFETY: PostgreSQL table AM callbacks pass a valid `Relation` with no Rust `Drop` frames on the stack.
-    unsafe { vs_refuse_rel(&*r.cast::<HostRel>()) };
+pub(super) extern "C" fn vs_refuse_1(r: Option<&HostRel>) {
+    if let Some(rel) = r {
+        vs_refuse_rel(rel);
+    }
 }
-pub(super) unsafe extern "C" fn vs_refuse_ibld(
-    t: *mut c_void,
+pub(super) extern "C" fn vs_refuse_ibld(
+    t: Option<&HostRel>,
     _i: *mut c_void,
     _ii: *mut c_void,
     _a: bool,
@@ -192,8 +190,9 @@ pub(super) unsafe extern "C" fn vs_refuse_ibld(
     _cs: *mut c_void,
     _sc: *mut c_void,
 ) -> f64 {
-    // SAFETY: PostgreSQL table AM callbacks pass a valid `Relation` with no Rust `Drop` frames on the stack.
-    unsafe { vs_refuse_rel(&*t.cast::<HostRel>()) };
+    if let Some(rel) = t {
+        vs_refuse_rel(rel);
+    }
     0.0
 }
 

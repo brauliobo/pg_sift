@@ -203,37 +203,23 @@ pub extern "C" fn sift_col_leaf_name(idx: Option<&HostRel>, def: Option<&SiftCol
 pub fn sift_col_att_expr(idx: &HostRel, attno: c_int) -> *mut sift_abi::PgNode {
     let info = crate::am::relation_access::rel_info(idx);
     let indkeys = info.keys;
-    let ha = unsafe { *indkeys.add((attno - 1) as usize) };
-    #[cfg(feature = "testing")]
     unsafe {
-        crate::pg_prim::sift_col_test_inval(idx)
-    };
-    let c_b0: bool;
-    let c_i1: i64;
-    let mut c_i2: i64 = 0;
-    let mut c_idx: *mut c_void = ptr::null_mut();
-    let mut c_res = ptr::null_mut();
-    let mut c_aq: u64 = 0;
-    let mut c_u1: u64 = 0;
-    if ha != 0 {
-        let aq = unsafe { attribute_info(info.desc, attno as i16) };
-        c_b0 = true;
-        c_i1 = ha as i64;
-        c_aq = u64::from(aq.type_oid);
-        c_i2 = i64::from(aq.typmod);
-        c_u1 = u64::from(aq.collation);
-    } else {
-        let mut k = 0i64;
-        for i in 0..(attno - 1) as usize {
-            if unsafe { *indkeys.add(i) } == 0 {
-                k += 1;
+        let ha = *indkeys.add((attno - 1) as usize);
+        #[cfg(feature = "testing")]
+        crate::pg_prim::sift_col_test_inval(idx);
+        let (c_b0, c_i1, c_aq, c_i2, c_u1, c_idx) = if ha != 0 {
+            let aq = attribute_info(info.desc, attno as i16);
+            (true, ha as i64, u64::from(aq.type_oid), i64::from(aq.typmod), u64::from(aq.collation), ptr::null_mut())
+        } else {
+            let mut k = 0i64;
+            for i in 0..(attno - 1) as usize {
+                if *indkeys.add(i) == 0 {
+                    k += 1;
+                }
             }
-        }
-        c_b0 = false;
-        c_idx = idx.as_ptr().cast();
-        c_i1 = k;
-    }
-    unsafe {
+            (false, k, 0, 0, 0, idx.as_ptr().cast())
+        };
+        let mut c_res = ptr::null_mut();
         pg_rs_call_out(idx.as_ptr(), ptr::null_mut(), |out, eb| {
             let st = access::sift_cm_attribute_expr(c_b0, c_i1, c_aq, c_i2, c_u1, c_idx, &mut c_res, eb);
             if st == SiftStatus::Ok {

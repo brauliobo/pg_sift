@@ -308,10 +308,10 @@ pub unsafe extern "C" fn sift_srcfold_open(
     }
 }
 pub unsafe extern "C" fn sift_srcfold_drain(f: *mut SiftSrcFold, src: *mut SiftAggSource) {
-    if unsafe { sift_srcfold_joins_none(f) } {
-        return;
-    }
     unsafe {
+        if sift_srcfold_joins_none(f) {
+            return;
+        }
         pg_global::result(|| {
             host_result!(granules::sift_cm_fold_drain(f, src))?;
             srcfold_drain_driver(&*f, &*src)
@@ -319,11 +319,11 @@ pub unsafe extern "C" fn sift_srcfold_drain(f: *mut SiftSrcFold, src: *mut SiftA
     }
 }
 pub unsafe extern "C" fn sift_srcfold_run(f: *mut SiftSrcFold, open: SiftSrcOpen, open_arg: *mut SiftSrcOpenArg) {
-    if unsafe { sift_srcfold_joins_none(f) } {
-        return;
-    }
-    let src = unsafe { sift_srcfold_open(f, open, open_arg) };
     unsafe {
+        if sift_srcfold_joins_none(f) {
+            return;
+        }
+        let src = sift_srcfold_open(f, open, open_arg);
         sift_srcfold_drain(f, src);
         pg_global::call(|eb| granules::sift_cm_fold_close(src, eb))
     }
@@ -332,8 +332,9 @@ pub extern "C" fn sift_srcfold_finish(f: Option<&SiftSrcFold>) {
     let Some(f) = f else { return };
     unsafe { pg_global::call(|eb| granules::sift_cm_fold_scan_end(ptr::from_ref(f).cast_mut(), eb)) }
 }
-pub unsafe extern "C" fn sift_srcfold_unmatched(f: *mut SiftSrcFold) {
-    unsafe { pg_global::call(|eb| granules::sift_cm_fold_finish(f, eb)) }
+pub extern "C" fn sift_srcfold_unmatched(f: Option<&SiftSrcFold>) {
+    let Some(f) = f else { return };
+    unsafe { pg_global::call(|eb| granules::sift_cm_fold_finish(ptr::from_ref(f).cast_mut(), eb)) }
 }
 pub unsafe extern "C" fn sift_srcfold_arms(
     cohort: *mut sift_abi::handles::SiftAggFuseCohort,
