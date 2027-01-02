@@ -103,7 +103,7 @@ static SPILL_FILE: OwnerKind = OwnerKind(ResourceOwnerDesc {
 });
 
 /// The resource owner closes the file itself in a later phase, so this only forgets it.
-unsafe extern "C-unwind" fn owner_ended(key: Datum) {
+extern "C-unwind" fn owner_ended(key: Datum) {
     let open = NonZeroU64::new(key as u64).and_then(|key| SpillFile(key, PhantomData).take());
     // SAFETY: only the file used the memory.
     drop(open.map(|open| unsafe { PgMemCtx::from_owned(open.memory) }));
