@@ -83,10 +83,10 @@ pub unsafe extern "C" fn sift_preagg_distinct_add(
         acc.n += 1;
     }
 }
-pub(crate) unsafe fn sift_preagg_set_begin(w: &mut SiftPreaggSetWriter, dist: *mut SiftPartBuf) {
-    let off = unsafe { (*dist).len as u32 };
+pub(crate) fn sift_preagg_set_begin(w: &mut SiftPreaggSetWriter, dist: &mut SiftPartBuf) {
+    let off = dist.len as u32;
     *w = SiftPreaggSetWriter {
-        dist,
+        dist: ptr::from_mut(dist),
         r: SiftPreaggDistRef { off, len: 0, mode: 0, count: 0 },
         n: 0,
         i: 0,
@@ -230,7 +230,7 @@ pub unsafe extern "C" fn sift_preagg_distinct_retract(
     unsafe {
         let taken_s = crate::guard::opt_slice(taken, ntaken as usize);
         let mut w = SiftPreaggSetWriter::zero();
-        sift_preagg_set_begin(&mut w, out);
+        sift_preagg_set_begin(&mut w, &mut *out);
         loop {
             let mut it = SiftPreaggDistIter::zero();
             if !sift_preagg_dist_iter_init(&mut it, ref_ptr, bytes) {
@@ -338,7 +338,7 @@ pub unsafe extern "C" fn sift_preagg_distinct_write(
             }
             sift_host::sort::sort_unstable_by_key(&mut items[..], |&(v, _)| v);
             let mut w = SiftPreaggSetWriter::zero();
-            sift_preagg_set_begin(&mut w, dist);
+            sift_preagg_set_begin(&mut w, &mut *dist);
             loop {
                 for &(v, c) in &items {
                     sift_preagg_set_put(&mut w, v, c);

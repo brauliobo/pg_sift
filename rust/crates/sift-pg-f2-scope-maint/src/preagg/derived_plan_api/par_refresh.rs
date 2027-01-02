@@ -267,7 +267,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                 }
             }
             crate::pg_result(base_rel.cast(), || {
-                sources.end(base_rel.cast(), sift_maint_step_lock_waiter(), &mut *build)
+                sources.end(base_rel.cast::<sift_abi::HostRel>().as_ref(), sift_maint_step_lock_waiter(), &mut *build)
             });
             order_ledger(&mut (*build).ledger);
             if sift_maint_step_lock_waiter() {

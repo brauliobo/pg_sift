@@ -49,29 +49,28 @@ unsafe fn derived_build_worker(seg: *mut sift_abi::handles::DsmSegment, toc: *mu
         let build = palloc_pg(size_of::<SiftDerivedBuild<'_>>(), true)?.cast::<SiftDerivedBuild<'_>>();
         (*build).ledger.header.link_mode = config.link_mode;
         (*build).guard = UncommittedGuard::new(&*worker.index);
-        let built = build_as_worker(&worker, &shared, &base, build);
+        let built = build_as_worker(&worker, &shared, &base, &mut *build);
         (*build).guard.finish(built.is_ok());
         built?;
         worker.end(&base)
     }
 }
 
-unsafe fn build_as_worker(
+fn build_as_worker(
     worker: &BuildWorker,
     shared: &SharedBuild,
     base: &CDerivedBase,
-    build: *mut SiftDerivedBuild<'_>,
+    build: &mut SiftDerivedBuild<'_>,
 ) -> Result<(), SiftError> {
     let config = shared.config();
-    // SAFETY: as for `derived_build_worker`.
     unsafe {
-        let cx = (*build).guard.context().as_ptr();
+        let cx = build.guard.context().as_ptr();
         if config.view_bytes > 0 {
-            (*build).lookup_view = Some(shared.open_view(&*worker.snapshot, sift_pg_base::pg::context(cx))?);
+            build.lookup_view = Some(shared.open_view(&*worker.snapshot, sift_pg_base::pg::context(cx))?);
         }
         let built = worker.with_snapshot(|| {
             if config.has_patched {
-                (*build).plan = pg_try_call(|| {
+                build.plan = pg_try_call(|| {
                     let mut plan = crate::host::sift_plan_cache_get(base.rel, cx);
                     crate::host::sift_plan_ensure_hydrated(base.rel, (&raw mut plan).cast(), cx);
                     plan.cast::<CPlanSnapshot>().as_ref()
@@ -85,12 +84,12 @@ unsafe fn build_as_worker(
                 base,
                 spec: call_ops_prepare(ops, &*worker.heap, &*worker.index, base, creating)?
                     .map_or(ptr::null_mut(), |p| p.as_ptr().cast()),
-                build: build.cast(),
+                build: ptr::from_mut(build).cast(),
             };
             let participant = Participant::new(env, shared, true);
             participant.run().map(|()| participant)
         });
-        let view = (*build).lookup_view.take().map(|v| v.handle).as_ptr();
+        let view = build.lookup_view.take().map(|v| v.handle).as_ptr();
         pg_try_call(|| sift_derived_list_view_end(view))?;
         built?.finish_worker()
     }

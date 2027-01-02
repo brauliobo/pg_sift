@@ -376,7 +376,8 @@ pub unsafe extern "C" fn sift_preagg_cell_counts_build_sec(hdr_ver: u16, secs: *
         }
         let pag = &*secs.add(pag_idx as usize);
         let mut cc_len = 0u64;
-        let cc_data = sift_preagg_cell_counts_serialize(pag.data.cast(), pag.len, &mut cc_len);
+        let cc_data =
+            sift_preagg_cell_counts_serialize(opt_slice(pag.data.cast::<u8>(), pag.len as usize), &mut cc_len);
         if cc_data.is_null() || cc_len == 0 {
             return;
         }

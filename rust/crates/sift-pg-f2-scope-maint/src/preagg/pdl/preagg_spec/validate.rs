@@ -143,7 +143,8 @@ pub(super) fn preagg_spec(
                 if !sift_rs_preagg_spec_add_dim(
                     &mut *s,
                     lf,
-                    sift_preagg_filter_kind(core::ptr::from_ref(col).cast()) as u8,
+                    sift_preagg_filter_kind(core::ptr::from_ref(col).cast::<crate::preagg::decl::SiftColDef>().as_ref())
+                        as u8,
                 ) {
                     return Ok(Some(
                         "FILTER must read supported base columns that fit in the index dimensions.".to_owned(),

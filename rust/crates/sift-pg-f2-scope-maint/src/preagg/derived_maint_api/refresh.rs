@@ -348,7 +348,7 @@ pub(super) unsafe fn build_parts_cb<'a>(
             MemoryContextDelete(part_cx.cast());
             let base_rel =
                 sift_host_derived_base_rel(base.cast::<crate::preagg::api::abi::CDerivedBase>().as_ref()).cast();
-            crate::pg_result(base_rel, || sources.end(base_rel, step.busy, &mut *build));
+            crate::pg_result(base_rel, || sources.end(base_rel.as_ref(), step.busy, &mut *build));
         }
         let found = compute_refresh_resume(ComputeRefreshResumeArgs {
             more: step.run.more,

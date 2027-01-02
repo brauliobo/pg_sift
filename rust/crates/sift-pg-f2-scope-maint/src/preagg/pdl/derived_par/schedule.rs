@@ -107,7 +107,7 @@ unsafe fn dispatch(
         }
         participant_begin(&mut (*s).leader)?;
         sift_pg_base::pg::pg_try_call(|| {
-            sift_rs_derived_sched_dispatch(s, walk, plan.use_sort);
+            sift_rs_derived_sched_dispatch(&mut *s, walk, plan.use_sort);
         })?;
         if parallel {
             leader.wait()?;

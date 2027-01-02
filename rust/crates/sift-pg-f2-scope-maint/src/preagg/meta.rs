@@ -65,30 +65,18 @@ fn cube_dict_domains(cd: &SiftPreaggCubeDesc, base_domains: u16) -> u16 {
     }
     dom
 }
-unsafe fn parse_pag_sec_hdr<'a>(
-    pag_sec: *const c_void,
-    pag_len: u64,
-    len_out: &mut u64,
-) -> Option<(&'a [u8], WireLayout, SiftPreaggSecHdr)> {
-    unsafe {
-        *len_out = 0;
-        if pag_sec.is_null() || (pag_len as usize) < size_of::<SiftPreaggSecHdr>() {
-            return None;
-        }
-        let len = usize::try_from(pag_len).ok()?;
-        let raw = sift_pg_base::guard::opt_slice(pag_sec.cast::<u8>(), len);
-        let layout = detect_wire_layout(raw).ok()?;
-        let hdr: SiftPreaggSecHdr = super::read_pod(raw.as_ptr());
-        Some((raw, layout, hdr))
+fn parse_pag_sec_hdr<'a>(raw: &'a [u8], len_out: &mut u64) -> Option<(&'a [u8], WireLayout, SiftPreaggSecHdr)> {
+    *len_out = 0;
+    if raw.len() < size_of::<SiftPreaggSecHdr>() {
+        return None;
     }
+    let layout = detect_wire_layout(raw).ok()?;
+    let hdr: SiftPreaggSecHdr = unsafe { super::read_pod(raw.as_ptr()) };
+    Some((raw, layout, hdr))
 }
-pub(crate) unsafe fn sift_preagg_cell_counts_serialize(
-    pag_sec: *const c_void,
-    pag_len: u64,
-    len_out: &mut u64,
-) -> *mut c_void {
+pub(crate) fn sift_preagg_cell_counts_serialize(pag_sec: &[u8], len_out: &mut u64) -> *mut c_void {
     unsafe {
-        let Some((raw, layout, hdr)) = parse_pag_sec_hdr(pag_sec, pag_len, len_out) else {
+        let Some((raw, layout, hdr)) = parse_pag_sec_hdr(pag_sec, len_out) else {
             return ptr::null_mut();
         };
         let len = raw.len();
@@ -265,7 +253,12 @@ pub(crate) unsafe fn sift_preagg_family_meta_serialize(
     len_out: &mut u64,
 ) -> *mut c_void {
     unsafe {
-        let Some((raw, layout, hdr)) = parse_pag_sec_hdr(pag_sec, pag_len, len_out) else {
+        let pag_bytes = if pag_sec.is_null() {
+            &[][..]
+        } else {
+            sift_pg_base::guard::opt_slice(pag_sec.cast::<u8>(), pag_len as usize)
+        };
+        let Some((raw, layout, hdr)) = parse_pag_sec_hdr(pag_bytes, len_out) else {
             return ptr::null_mut();
         };
         let len = raw.len();

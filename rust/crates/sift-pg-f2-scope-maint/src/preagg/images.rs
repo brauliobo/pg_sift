@@ -122,14 +122,13 @@ impl<'r> StringRows<'r> {
     /// # Safety
     /// The arrays of `column` and `selected` that are not null have an entry for each of `len` rows. A row that is
     /// selected, not null and has no tag has its string, behind a varlena header if `has_header` is set.
-    pub(crate) unsafe fn new(column: &'r CColIn, len: usize, selected: *const bool, has_header: bool) -> Self {
-        // SAFETY: the caller upholds the same contract.
+    pub(crate) fn new(column: &'r CColIn, len: usize, selected: Option<&'r [bool]>, has_header: bool) -> Self {
         unsafe {
             Self {
                 len,
                 starts: opt_slice(column.s, len),
                 lengths: opt_slice(column.slen, len),
-                selected: (!selected.is_null()).then(|| opt_slice(selected, len)),
+                selected,
                 nulls: (!column.isnull.is_null()).then(|| opt_slice(column.isnull, len)),
                 tags: (!column.tag.is_null()).then(|| opt_slice(column.tag, len)),
                 has_header,

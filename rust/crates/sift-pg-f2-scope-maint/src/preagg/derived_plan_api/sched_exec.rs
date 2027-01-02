@@ -138,8 +138,8 @@ const _: () = assert!(size_of::<CSourcePage>() == 5000);
 use crate::f2::preagg::common::{MemoryContextAllocZero, MemoryContextDelete, MemoryContextReset};
 use sift_pg_core::sys::runtime::spool::{RecordSpool, sift_spool_arena_init, sift_spool_arena_size, sift_spool_shared};
 #[inline]
-unsafe fn window_head(w: *mut CClaimWindow) -> *mut c_int {
-    unsafe { w.add(1).cast::<c_int>() }
+fn window_head(w: &mut CClaimWindow) -> *mut c_int {
+    unsafe { ptr::from_mut(w).add(1).cast::<c_int>() }
 }
 pub fn sift_rs_derived_sched_window_bytes(workers: c_int) -> usize {
     size_of::<CClaimWindow>() + ((workers + 1) as usize) * size_of::<c_int>()
@@ -148,7 +148,7 @@ pub unsafe fn sift_rs_derived_sched_execute_claims(p: &mut CParticipant) {
     unsafe {
         sift_host_sched_phase_visit(0);
         let w = p.window;
-        let head = window_head(w);
+        let head = window_head(&mut *w);
         let mut i = *head.add(p.who as usize);
         while i >= 0 {
             let claim = &mut (*w).claims[i as usize];
@@ -231,7 +231,7 @@ fn flush_claims(s: &mut CSchedule) {
             sift_host_sched_build_gate(s.completed);
         }
         (*w).n = 0;
-        let head = window_head(w);
+        let head = window_head(&mut *w);
         opt_slice_mut(head, s.participants as usize).fill(-1);
     }
 }
@@ -253,7 +253,7 @@ fn assign_claim(s: &mut CSchedule, src: &SiftDerivedSourcePart, owner: usize, fi
             part_done(s, src.part.nrows);
             return;
         }
-        let head = opt_slice_mut(window_head(s.leader.window), s.participants as usize);
+        let head = opt_slice_mut(window_head(&mut *s.leader.window), s.participants as usize);
         let tail = opt_slice_mut(s.tail, s.participants as usize);
         let w = &mut *s.leader.window;
         let i = w.n;
@@ -399,7 +399,7 @@ fn add_epoch(build: &mut SiftDerivedBuild<'_>, source: &SiftDerivedSourcePart) {
         });
     }
 }
-pub(crate) unsafe fn sift_rs_derived_sched_dispatch(s: *mut CSchedule, walk: &CManifestWalk, use_sort: bool) {
+pub(crate) fn sift_rs_derived_sched_dispatch(s: &mut CSchedule, walk: &CManifestWalk, use_sort: bool) {
     unsafe {
         sift_host_sched_phase_visit(5);
         let schedule = &mut *s;
@@ -415,7 +415,7 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(s: *mut CSchedule, walk: &CM
         schedule.loads = MemoryContextAllocZero(schedule.scratch, n * size_of::<u64>()).cast();
         schedule.cap = claim_worker_cap(schedule.vst.total, n);
         schedule.tail = MemoryContextAllocZero(schedule.scratch, n * size_of::<c_int>()).cast();
-        let head = window_head(w);
+        let head = window_head(&mut *w);
         opt_slice_mut(head, n).fill(-1);
         if use_sort {
             ledger.output.sort = NonNull::new(
@@ -460,7 +460,7 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(s: *mut CSchedule, walk: &CM
             let _ = crate::host::sift_manifest_walk_partitions(
                 ptr::from_ref(walk).cast(),
                 sift_rs_derived_sched_visit_parts,
-                s.cast(),
+                ptr::from_mut(s).cast(),
             );
             drop(_mcxt);
         }

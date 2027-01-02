@@ -237,20 +237,19 @@ impl SourceRefresh<'_> {
     ///
     /// # Safety
     /// `base_rel` is open, and the sources are parts of it.
-    pub(crate) unsafe fn end(
+    pub(crate) fn end(
         self,
-        base_rel: *mut HostRel,
+        base_rel: Option<&HostRel>,
         gives_up: bool,
         build: &mut SiftDerivedBuild<'_>,
     ) -> Result<(), SiftError> {
         let Some(pending) = self.pending else { return Ok(()) };
-        // SAFETY: the caller upholds the same contract, and the spool ends here.
-        unsafe {
-            if let Some(previous) = self.previous.filter(|_| !gives_up) {
-                derived_retain_superseded(&*base_rel, previous, build, pending)?;
-            }
-            pending.close();
+        if let Some(previous) = self.previous.filter(|_| !gives_up)
+            && let Some(base_rel) = base_rel
+        {
+            derived_retain_superseded(base_rel, previous, build, pending)?;
         }
+        unsafe { pending.close() };
         Ok(())
     }
 }

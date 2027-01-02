@@ -57,13 +57,9 @@ pub struct SiftDeltaRowValsC {
     pub enum_str: *const SiftStrCellC,
 }
 sift_pg_base::from_zeros!(SiftDeltaRowValsC);
-unsafe fn str_cells_to_vec<'a>(ptr: *const SiftStrCellC, n: usize) -> Option<Vec<Option<&'a [u8]>>> {
+fn str_cells_to_vec<'a>(sl: &[SiftStrCellC]) -> Vec<Option<&'a [u8]>> {
     unsafe {
-        if ptr.is_null() {
-            return None;
-        }
-        let sl = opt_slice(ptr, n);
-        let mut out = Vec::with_capacity(n);
+        let mut out = Vec::with_capacity(sl.len());
         for sc in sl {
             if sc.isnull {
                 out.push(None);
@@ -71,7 +67,7 @@ unsafe fn str_cells_to_vec<'a>(ptr: *const SiftStrCellC, n: usize) -> Option<Vec
                 out.push(Some(opt_slice(sc.p.cast::<u8>(), sc.len as usize)));
             }
         }
-        Some(out)
+        out
     }
 }
 fn build_row_vals<'a>(
@@ -92,7 +88,7 @@ fn build_row_vals<'a>(
             let n = if edim[d] { nerows } else { nrows };
             dim_i64[d] = (!rv.dim[d].is_null()).then(|| opt_slice(rv.dim[d], n));
             dim_null[d] = (!rv.dnull[d].is_null()).then(|| opt_slice(rv.dnull[d], n));
-            dim_str[d] = str_cells_to_vec(rv.dstr[d], n);
+            dim_str[d] = (!rv.dstr[d].is_null()).then(|| str_cells_to_vec(opt_slice(rv.dstr[d], n)));
             dict[d] = rv.dict[d].as_ref().map(|d| part_dict_strings(d));
         }
         let mut meas_i64 = [None; SIFT_PREAGG_MAX_MEAS];
@@ -112,7 +108,7 @@ fn build_row_vals<'a>(
             dist_null[d] = (!rv.distnull[d].is_null()).then(|| opt_slice(rv.distnull[d], n));
         }
         let en = if eenum { nerows } else { nrows };
-        let enum_str = str_cells_to_vec(rv.enum_str, en);
+        let enum_str = (!rv.enum_str.is_null()).then(|| str_cells_to_vec(opt_slice(rv.enum_str, en)));
         DeltaRowVals { dim_i64, dim_null, dim_str, dict, meas_i64, meas_f64, meas_null, dist_i64, dist_null, enum_str }
     }
 }

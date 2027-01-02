@@ -119,8 +119,8 @@ pub unsafe fn sift_preagg_dimension_kind(d: *const SiftColDef) -> u32 {
     let col = c_col_to_safe_meta(dr);
     dimension_kind(&col).map_or(0, |k| k as u32)
 }
-pub(crate) unsafe fn sift_preagg_filter_kind(d: *const SiftColDef) -> u32 {
-    let Some(dr) = (unsafe { d.as_ref() }) else {
+pub(crate) fn sift_preagg_filter_kind(d: Option<&SiftColDef>) -> u32 {
+    let Some(dr) = d else {
         return 0;
     };
     let col = c_col_to_safe_meta(dr);

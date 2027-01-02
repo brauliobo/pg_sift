@@ -56,7 +56,7 @@ fn apply_decoded_root(led: &mut SiftDerivedLedger, root: &DecodedDirRoot) {
     led.resume = f.resume;
     led.certified_lookup = f.certified_lookup;
 }
-pub(crate) unsafe fn sift_rs_derived_dir_read_io(
+pub(crate) fn sift_rs_derived_dir_read_io(
     pages: &mut DirPages<'_>,
     root_blk: u32,
     root_gen: u64,
@@ -66,7 +66,7 @@ pub(crate) unsafe fn sift_rs_derived_dir_read_io(
     expect_v3: bool,
     expect_v4: bool,
     header_only: bool,
-    first_out: *mut SiftDerivedRecord,
+    first_out: Option<&mut SiftDerivedRecord>,
     ledger: &mut SiftDerivedLedger,
     pages_read_out: &mut u64,
     epoch_pages_read_out: &mut u64,
@@ -88,15 +88,13 @@ pub(crate) unsafe fn sift_rs_derived_dir_read_io(
             expect_v3,
             expect_v4,
             header_only,
-            !first_out.is_null(),
+            first_out.is_some(),
         )?;
 
         apply_decoded_root(ledger, &res.root);
         ledger.epochs = CountedArray::copy_in(cx, &res.epochs)?;
-        if let Some(ref r0) = res.first_record
-            && !first_out.is_null()
-        {
-            first_out.write((*r0).into());
+        if let (Some(r0), Some(dst)) = (res.first_record, first_out) {
+            *dst = r0.into();
         }
         if !header_only {
             ledger.records =

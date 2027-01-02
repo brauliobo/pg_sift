@@ -600,8 +600,9 @@ unsafe fn encode_dictionaries(
             if bms_is_member(leaf, input.local_dicts.cast()) {
                 let schema_v = crate::f2::preagg::views::PreaggSchemaView::new(&*store.schema);
                 let strip = !store.headerless && schema_v.col(ul).is_some_and(|c| c.r#type == SIFT_COLT_BYTEA);
-                let selected = if eoff.is_null() { selected } else { ptr::null() };
-                let rows = StringRows::new(&*col, n.max(0) as usize, selected, strip);
+                let len = n.max(0) as usize;
+                let selected = if eoff.is_null() { sift_pg_base::guard::some_slice(selected, len) } else { None };
+                let rows = StringRows::new(&*col, len, selected, strip);
                 let codes = McxtRef::from_raw(ptr::null_mut()).alloc_zeroed_slice(rows.len())?;
                 let is_encoded = match (images.as_deref_mut(), dict.as_ref()) {
                     (Some(images), _) => images.encode(ul, &rows, codes)?,

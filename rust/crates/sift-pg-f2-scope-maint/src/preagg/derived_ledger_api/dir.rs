@@ -418,7 +418,7 @@ pub unsafe extern "C" fn sift_derived_dir_read(
                 v3,
                 v4,
                 header_only,
-                first,
+                first.as_mut(),
                 &mut *ledger,
                 &mut pg_read,
                 &mut ep_read,
