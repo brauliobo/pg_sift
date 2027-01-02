@@ -45,7 +45,7 @@ unsafe extern "C" {
     fn bms_add_range(a: *mut sift_abi::PgBitmapset, lower: c_int, upper: c_int) -> *mut sift_abi::PgBitmapset;
 }
 /// Opens the section `data` of `range` as a merge input.
-unsafe fn open_range(index: *mut HostRel, ncols: c_int, range: &PreaggRange, data: &[u8]) -> CPreaggMergePart {
+fn open_range(index: &HostRel, ncols: c_int, range: &PreaggRange, data: &[u8]) -> CPreaggMergePart {
     unsafe {
         let secdir = host_alloc_array::<CSecDirEntry>(1, true);
         (*secdir).tag = SEC_PREAGG;
@@ -62,7 +62,7 @@ unsafe fn open_range(index: *mut HostRel, ncols: c_int, range: &PreaggRange, dat
         if let Ok(p) = CSiftPart::from_parts(parts) {
             *part = p;
         }
-        CPreaggMergePart::whole(index, sift_preagg_part_open(index, part), ptr::null())
+        CPreaggMergePart::whole(index.as_ptr(), sift_preagg_part_open(index.as_ptr(), part), ptr::null())
     }
 }
 fn merge_ranges<'a>(
@@ -80,18 +80,10 @@ fn merge_ranges<'a>(
         (1, spec.granularity)
     };
     let flags = ranges.iter().fold(0, |flags, r| flags | r.format_flags);
-    // SAFETY: the index is open, and the bytes of a range stay while it is merged.
-    unsafe {
-        let mut open = |at: usize| {
-            open_range(
-                index.as_ptr(),
-                spec.plan.ncols,
-                &ranges[at],
-                crate::pg_result_val(index.as_ptr().cast::<sift_abi::HostRel>().as_ref(), || read(at)),
-            )
-        };
-        sift_preagg_merge_inputs(&mut open, ranges.len() as c_int, granules, flags, granularity, None)
-    }
+    let mut open = |at: usize| {
+        open_range(index, spec.plan.ncols, &ranges[at], unsafe { crate::pg_result_val(Some(index), || read(at)) })
+    };
+    sift_preagg_merge_inputs(&mut open, ranges.len() as c_int, granules, flags, granularity, None)
 }
 /// Writes what `range` was made into, and appends its record. A range without a payload is only recorded.
 fn write_range(
@@ -373,8 +365,9 @@ impl<'a, 'b> GlobalRoot<'a, 'b> {
         let rows = if self.tally.added == 0 { self.tally.total_nrows } else { prior.part.nrows };
         // SAFETY: the caller upholds the same contract.
         unsafe {
-            let (index, leaf) = (self.index.as_ptr(), self.spec.group_leaf);
-            let left = guard(|| sift_preagg_dv_subtract_section(index, deletes.base, leaf, prior, &deletes.parts))?;
+            let leaf = self.spec.group_leaf;
+            let left =
+                guard(|| sift_preagg_dv_subtract_section(self.index, &*deletes.base, leaf, prior, &deletes.parts))?;
             left.map(|payload| self.keep(&payload, rows)).transpose()
         }
     }

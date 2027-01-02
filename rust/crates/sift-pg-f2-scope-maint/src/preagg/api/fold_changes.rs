@@ -288,17 +288,10 @@ impl<'a> ChangeFold<'a> {
         let (mut dead, mut read_rows) = (Vec::new(), 0);
         for granule in current.iter().map(|dead| dead.granule_id) {
             let desc = &granules[granule as usize];
-            let prior_ptr = prior.map_or(ptr::null(), |dv| core::ptr::from_ref(dv.as_raw())).cast();
-            // SAFETY: as above.
-            let new = unsafe {
-                sift_preagg_dv_granule_newly_dead(
-                    prior_ptr,
-                    granule,
-                    core::ptr::from_ref(deletes.as_raw()).cast(),
-                    granule,
-                    desc.nrows,
-                )
-            };
+            let prior_dv =
+                prior.and_then(|dv| unsafe { core::ptr::from_ref(dv.as_raw()).cast::<super::abi::CDv>().as_ref() });
+            let cur_dv = unsafe { core::ptr::from_ref(deletes.as_raw()).cast::<super::abi::CDv>().as_ref() };
+            let new = sift_preagg_dv_granule_newly_dead(prior_dv, granule, cur_dv, granule, desc.nrows);
             let Some((mut rows, mut count)) = new else {
                 return Ok(None);
             };
@@ -352,7 +345,7 @@ impl<'a> ChangeFold<'a> {
                     granules: sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(dead)?.into_raw(),
                 };
                 let (index_rel, leaf, deltas) = (index.as_ptr(), spec.group_leaf, core::slice::from_ref(&dead));
-                let left = guard(|| sift_preagg_dv_subtract_section(index_rel, base.rel, leaf, self.old, deltas))?;
+                let left = guard(|| sift_preagg_dv_subtract_section(&*index_rel, &*base.rel, leaf, self.old, deltas))?;
                 let Some(mut left) = left else {
                     return Ok(false);
                 };

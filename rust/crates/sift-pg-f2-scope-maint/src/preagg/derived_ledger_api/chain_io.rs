@@ -487,7 +487,11 @@ unsafe fn ledger_write_body(
                 has_scope_syn,
             );
         } else {
-            sift_preagg_cost_synopsis_apply(page.cast(), &synopsis, has_synopsis);
+            sift_preagg_cost_synopsis_apply(
+                sift_pg_base::guard::opt_slice_mut(page, BLCKSZ),
+                Some(&synopsis),
+                has_synopsis,
+            );
         }
         crate::host::sift_xlog_done((&raw mut xlog).cast());
         sift_meta_memo_inval(index);

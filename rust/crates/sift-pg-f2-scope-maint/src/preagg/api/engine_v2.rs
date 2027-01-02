@@ -236,16 +236,11 @@ pub unsafe extern "C" fn sift_preagg_v2_add_granule(
 ) -> bool {
     unsafe { sift_preagg_v2_add_selected(b, g, cols, nrows, dicts, ptr::null(), granule_bytes) }
 }
-pub(crate) unsafe fn sift_preagg_v2_remap_images(
-    b: &mut CPreaggBuild,
-    ng: u32,
-    dicts: *const *const SiftDictEnc,
-    ndicts: c_int,
-) -> bool {
+pub(crate) fn sift_preagg_v2_remap_images(b: &mut CPreaggBuild, ng: u32, dicts: &[*const SiftDictEnc]) -> bool {
     let mut fits = false;
     unsafe {
         pg_global::result(|| {
-            sift_rs_preagg_v2_remap_images(&mut *b, ng, opt_slice(dicts.cast(), ndicts as usize), &mut fits)
+            sift_rs_preagg_v2_remap_images(b, ng, opt_slice(dicts.as_ptr().cast(), dicts.len()), &mut fits)
         });
     }
     fits

@@ -664,7 +664,12 @@ impl<'a> CubeBuilder<'a> {
                 made.summary = summary.map(|bytes| PayloadSection::new(SiftSectionTag::SecPreagg, bytes));
             } else if !batch.cubes.is_null()
                 && (batch.complete || self.layout.by_granule)
-                && (!has_images || sift_preagg_v2_remap_images(&mut *batch.cubes, count, self.source.dicts, ncols))
+                && (!has_images
+                    || sift_preagg_v2_remap_images(
+                        &mut *batch.cubes,
+                        count,
+                        opt_slice(self.source.dicts, ncols.max(0) as usize),
+                    ))
             {
                 let whole = batch.start == 0 && batch.next == self.job.part.ngranules && count > 1;
                 let cubes = sift_preagg_v2_finish_ng(batch.cubes, count);

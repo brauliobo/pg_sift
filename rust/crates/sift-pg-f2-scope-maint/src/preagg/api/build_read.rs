@@ -103,15 +103,15 @@ impl ReadColumns {
 }
 /// Rows of granule `g` that `cur_dv` deletes and `prior_dv` does not, at the front of the array, and their number.
 /// Returns `None` if the difference cannot be applied to a summary of the prior rows.
-pub(crate) unsafe fn sift_preagg_dv_granule_newly_dead(
-    prior_dv: *const c_void,
+pub(crate) fn sift_preagg_dv_granule_newly_dead(
+    prior_dv: Option<&super::abi::CDv>,
     prior_slot: u32,
-    cur_dv: *const c_void,
+    cur_dv: Option<&super::abi::CDv>,
     g: u32,
     nrows: u16,
 ) -> Option<([u16; SIFT_PREAGG_DEAD_MAX], usize)> {
-    let dead_rows = |dv: *const c_void, slot: u32| unsafe {
-        let granule = if dv.is_null() { None } else { sift_dv_granule(&*dv.cast(), slot) };
+    let dead_rows = |dv: Option<&super::abi::CDv>, slot: u32| unsafe {
+        let granule = dv.and_then(|dv| sift_dv_granule(dv, slot));
         granule.map_or(&[][..], |dg| opt_slice(dg.rows as *const u16, dg.ndead.max(0) as usize))
     };
     let (prior, cur) = (dead_rows(prior_dv, prior_slot), dead_rows(cur_dv, g));
@@ -133,8 +133,13 @@ pub(crate) unsafe fn sift_preagg_dv_diff_excluded(
         if inp.predicate.is_null() || (*inp.predicate).qual.is_null() {
             return Ok(false);
         }
-        let Some((mut dead, ndead)) = sift_preagg_dv_granule_newly_dead(prior_dv, prior_slot, cur_dv, g, (*gd).nrows)
-        else {
+        let Some((mut dead, ndead)) = sift_preagg_dv_granule_newly_dead(
+            prior_dv.cast::<super::abi::CDv>().as_ref(),
+            prior_slot,
+            cur_dv.cast::<super::abi::CDv>().as_ref(),
+            g,
+            (*gd).nrows,
+        ) else {
             return Ok(false);
         };
         if ndead == 0 {

@@ -430,32 +430,27 @@ pub(crate) fn sift_preagg_cost_synopsis_build(
         true
     }
 }
-pub(crate) unsafe fn sift_preagg_cost_synopsis_apply(
-    page: *mut u8,
-    syn: *const SiftPreaggCostSynopsisC,
-    has_syn: bool,
-) {
+pub(crate) fn sift_preagg_cost_synopsis_apply(page: &mut [u8], syn: Option<&SiftPreaggCostSynopsisC>, has_syn: bool) {
     unsafe {
-        let valid = has_syn
-            && !syn.is_null()
-            && sift_f24_cost_synopsis_write_allowed()
-            && usize::from((*syn).hdr.ncubes) <= SIFT_PREAGG_MAX_CUBES;
-        let syn_bytes = if valid {
+        let valid_syn = syn.filter(|s| {
+            has_syn && sift_f24_cost_synopsis_write_allowed() && usize::from(s.hdr.ncubes) <= SIFT_PREAGG_MAX_CUBES
+        });
+        let syn_bytes = valid_syn.map_or(0, |s| {
             size_of::<SiftPreaggCostSynopsisHdrC>()
-                + usize::from((*syn).hdr.ncubes) * size_of::<SiftPreaggCostSynopsisCubeC>()
-        } else {
-            0
-        };
+                + usize::from(s.hdr.ncubes) * size_of::<SiftPreaggCostSynopsisCubeC>()
+        });
         let mut out_syn = <SiftPreaggCostSynopsisC as sift_pg_base::zero::FromZeros>::new_zeroed();
-        let tail_ptr: *mut u8 = if valid && syn_bytes > 0 {
-            sift_pg_base::guard::copy_opt(syn.cast::<u8>(), (&raw mut out_syn).cast::<u8>(), syn_bytes);
+        let tail_ptr: *mut u8 = if let Some(syn) = valid_syn
+            && syn_bytes > 0
+        {
+            sift_pg_base::guard::copy_opt(ptr::from_ref(syn).cast::<u8>(), (&raw mut out_syn).cast::<u8>(), syn_bytes);
             #[repr(C)]
             struct CColMetaPage {
                 _hdr: [u8; 24],
                 meta: super::abi::CColMetaPageData,
             }
             const _: () = assert!(offset_of!(CColMetaPage, meta) == 24);
-            let m = &(*page.cast::<CColMetaPage>()).meta;
+            let m = &(*page.as_ptr().cast::<CColMetaPage>()).meta;
             out_syn.hdr.derived_link_gen = m.derived_link_gen;
             out_syn.hdr.derived_link_blk = m.derived_link_blk;
             out_syn.hdr.nderived_links = m.nderived_links;
@@ -464,11 +459,11 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_apply(
             ptr::null_mut()
         };
         sift_col_meta_tail_apply(
-            page.cast(),
+            page.as_mut_ptr().cast(),
             SIFT_F24_PLANNER_COST_SYNOPSIS,
             0,
             tail_ptr,
-            if valid { syn_bytes } else { 0 },
+            syn_bytes,
             offset_of!(SiftPreaggCostSynopsisHdrC, crc32c),
             offset_of!(SiftPreaggCostSynopsisHdrC, derived_link_gen),
         );

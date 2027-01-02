@@ -64,7 +64,12 @@ impl StreamGroups<'_> {
                 build.cube_elems[k] = cube_elems[k];
             }
             let fits = part_buf_append(&mut build.dist, &sets)
-                && (images.is_null() || sift_preagg_v2_remap_images(build, 1, images, plan.ncols))
+                && (images.is_null()
+                    || sift_preagg_v2_remap_images(
+                        build,
+                        1,
+                        sift_pg_base::guard::opt_slice(images, plan.ncols.max(0) as usize),
+                    ))
                 && sift_preagg_build_fits(build, 1, &build.dist, -1, 0, u64::from(most))
                 && (*build.budget).fits(exempt, elements, build.dist.len);
             if fits { sift_preagg_v2_finish_ng(build, 1) } else { None }

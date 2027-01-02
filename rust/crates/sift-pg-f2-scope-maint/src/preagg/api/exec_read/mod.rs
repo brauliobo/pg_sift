@@ -261,9 +261,9 @@ fn rowbuf_elem_parent(rb: &CRowBuf, leaf_idx: u16) -> i16 {
     }
 }
 /// Moves column array `*slot` into a copy whose elements `off..off + old_cnt` of `total` become `new_cnt` long.
-unsafe fn resize_elem_slot<T: Copy + sift_pg_base::zero::FromZeros>(
+fn resize_elem_slot<T: Copy + sift_pg_base::zero::FromZeros>(
     rb: &CRowBuf,
-    slot: *mut *mut T,
+    slot: &mut *mut T,
     span: (u32, u32, u32, u32),
 ) {
     unsafe {
@@ -309,22 +309,22 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
                 }
                 if elem_count != old_cnt {
                     let span = (off, old_cnt, elem_count, total);
-                    resize_elem_slot(rb_ref, rb_ref.isnull.add(li), span);
+                    resize_elem_slot(rb_ref, &mut *rb_ref.isnull.add(li), span);
                     if !(*rb_ref.tag.add(li)).is_null() {
-                        resize_elem_slot(rb_ref, rb_ref.tag.add(li), span);
+                        resize_elem_slot(rb_ref, &mut *rb_ref.tag.add(li), span);
                     }
                     let rk = *rb_ref.kinds.add(li);
                     if rk == SIFT_CELL_INT as i32 {
-                        resize_elem_slot(rb_ref, rb_ref.i.add(li), span);
+                        resize_elem_slot(rb_ref, &mut *rb_ref.i.add(li), span);
                     } else if rk == SIFT_CELL_F8 as i32 {
-                        resize_elem_slot(rb_ref, rb_ref.f.add(li), span);
+                        resize_elem_slot(rb_ref, &mut *rb_ref.f.add(li), span);
                     } else {
-                        resize_elem_slot(rb_ref, rb_ref.s.add(li), span);
-                        resize_elem_slot(rb_ref, rb_ref.slen.add(li), span);
+                        resize_elem_slot(rb_ref, &mut *rb_ref.s.add(li), span);
+                        resize_elem_slot(rb_ref, &mut *rb_ref.slen.add(li), span);
                     }
                     if !(*rb_ref.xpay.add(li)).is_null() {
-                        resize_elem_slot(rb_ref, rb_ref.xpay.add(li), span);
-                        resize_elem_slot(rb_ref, rb_ref.xplen.add(li), span);
+                        resize_elem_slot(rb_ref, &mut *rb_ref.xpay.add(li), span);
+                        resize_elem_slot(rb_ref, &mut *rb_ref.xplen.add(li), span);
                     }
                     *rb_ref.nelem.add(li) = new_total;
                     *rb_ref.ecap.add(li) = new_total;
