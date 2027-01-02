@@ -89,7 +89,7 @@ pub(crate) fn fuse_scan_arm<'a>(
         return cohort_arm(arm, index).1;
     }
     let arms = spec.as_ptr().cast::<CSiftAggScanArm>();
-    unsafe { PgListRef::from_raw((*(*arms.add(index)).spec).indexqual.cast()) }
+    unsafe { PgListRef::from_raw((*sift_pg_base::guard::opt_slice(arms, index + 1)[index].spec).indexqual.cast()) }
 }
 pub(crate) fn arm_quals<'a>(
     c: NodeOpt<'a>,

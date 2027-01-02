@@ -133,8 +133,8 @@ impl GenAgg {
     }
     pub(super) fn set_direct(&mut self, index: usize, value: u64, is_null: bool) {
         unsafe {
-            *self.dir.add(index) = value as _;
-            *self.dirnull.add(index) = is_null;
+            sift_pg_base::guard::opt_slice_mut(self.dir, index + 1)[index] = value as _;
+            sift_pg_base::guard::opt_slice_mut(self.dirnull, index + 1)[index] = is_null;
         }
     }
 }

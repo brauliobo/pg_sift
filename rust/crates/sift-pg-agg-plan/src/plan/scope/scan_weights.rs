@@ -179,7 +179,8 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
                         let (n, last) = build_extra_sel(extra.n_raw, &rows.active.mask, &rows.weight, &mut extra.mask);
                         extra.n_active = n;
                         extra.all_active = n == extra.n_raw;
-                        let argument = |j| (*args.add(j)).cast::<CSiftVec>().as_ref();
+                        let argument =
+                            |j: usize| sift_pg_base::guard::opt_slice(args, j + 1)[j].cast::<CSiftVec>().as_ref();
                         let cells = scaled_cells(spec, &extra, last, &rows.weight, argument, exact)?;
                         sift_pg_base::pg::pg_try_call(|| {
                             sift_agg_group_update_cells(group, &extra, keys.cast(), args.cast(), cells.as_ptr())

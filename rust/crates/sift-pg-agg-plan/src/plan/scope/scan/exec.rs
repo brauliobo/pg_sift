@@ -651,15 +651,14 @@ impl ScopeScanRun {
                 // SAFETY: the slot has a cell for every column of the group, and the scope key is one more.
                 let found = unsafe {
                     let (values, nulls) = ((*row).tts_values, (*row).tts_isnull);
-                    let found = group_next_run(
-                        &mut *group.as_ptr(),
+                    let (vals, nls) = (
                         crate::guard::opt_slice_mut(values.cast(), slot.column_count()),
                         crate::guard::opt_slice_mut(nulls, slot.column_count()),
-                    )?;
+                    );
+                    let found = group_next_run(&mut *group.as_ptr(), vals, nls)?;
                     if found && by_key {
                         let last = slot.column_count() - 1;
-                        *values.add(last) = self.keys[self.at] as _;
-                        *nulls.add(last) = false;
+                        (vals[last], nls[last]) = (self.keys[self.at] as _, false);
                     }
                     found
                 };

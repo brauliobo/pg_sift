@@ -44,7 +44,9 @@ impl<'a> CardStatsExt<'a> for CardStatsView<'a> {
     #[inline]
     fn col(self, leaf: i32) -> Option<&'a SiftColCardStats> {
         let sv = self.get();
-        (leaf >= 0 && (leaf as u32) < sv.ncols && !sv.cols.is_null()).then(|| unsafe { &*sv.cols.add(leaf as usize) })
+        (leaf >= 0)
+            .then(|| unsafe { sift_pg_base::guard::opt_slice(sv.cols, sv.ncols as usize) }.get(leaf as usize))
+            .flatten()
     }
     #[inline]
     fn sample(self) -> &'a [SiftSampleGranule] {

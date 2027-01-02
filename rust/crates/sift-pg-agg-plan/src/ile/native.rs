@@ -294,9 +294,8 @@ pub(super) fn int_list_ptr(arg0: Ptr, arg1: impl HostWord) -> Result<Ptr, SiftEr
     unsafe {
         pg_try_call(|| {
             let mut l = ptr::null_mut();
-            let base = arg0 as *const c_int;
-            for i in 0..n {
-                l = server::lappend_int(l, *base.add(i));
+            for &v in sift_pg_base::guard::opt_slice(arg0 as *const c_int, n) {
+                l = server::lappend_int(l, v);
             }
             l.cast()
         })
@@ -599,7 +598,7 @@ pub(super) fn rte_ptr(arg0: Ptr, arg1: impl HostWord) -> Result<Ptr, SiftError> 
         let rtes = sift_pg_sys::pg_planner_rtes(p);
         if !rtes.is_null() {
             let sz = sift_pg_sys::pg_planner_rel_count(p).max(0) as usize;
-            return Ok(if idx < sz { (*rtes.add(idx)).cast() } else { core::ptr::null_mut() });
+            return Ok(sift_pg_base::guard::opt_slice(rtes, sz).get(idx).map_or(core::ptr::null_mut(), |&r| r.cast()));
         }
         let parse = sift_pg_sys::pg_planner_parse(p);
         let rtable = sift_pg_sys::pg_query_rtable(parse);

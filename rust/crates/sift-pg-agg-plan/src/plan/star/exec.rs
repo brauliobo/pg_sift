@@ -146,7 +146,8 @@ fn arena_put(d: &mut CSiftStarDim, bytes: &[u8]) -> u64 {
             d.arena_cap = cap;
         }
         if len > 0 {
-            sift_pg_base::guard::copy_opt(bytes.as_ptr(), d.arena.cast::<u8>().add(off as usize), len as usize);
+            opt_slice_mut(d.arena.cast::<u8>(), d.arena_cap as usize)[off as usize..][..len as usize]
+                .copy_from_slice(bytes);
         }
         d.arena_used = off + u64::from(len);
         off

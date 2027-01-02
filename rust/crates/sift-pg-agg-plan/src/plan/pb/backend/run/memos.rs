@@ -109,8 +109,7 @@ pub(crate) fn cached_specs<'a>(
     unsafe {
         let target = text.to_bytes();
         let rel = crate::plan::host::inspect::index_relation({ sift_pg_base::pg::planner::live(index.as_ptr())? }).oid;
-        for i in 0..8 {
-            let s = &mut *slots.add(i);
+        for s in sift_pg_base::guard::opt_slice_mut(slots, 8) {
             if !s.cx.is_null()
                 && s.index == rel
                 && !s.text.is_null()
@@ -141,7 +140,7 @@ pub(crate) fn publish_specs<'a>(
     call_host(|err| sift_ap_specs_memo_next(&mut slot, err))?;
     // SAFETY: C gives the number of one of its slots.
     let (s, memo) = unsafe {
-        let s = &mut *sift_ap_specs_memo().cast::<SpecsMemoSlot>().add(slot as usize);
+        let s = &mut sift_pg_base::guard::opt_slice_mut(sift_ap_specs_memo().cast::<SpecsMemoSlot>(), 8)[slot as usize];
         let memo = PgRef::from_raw(ptr::from_mut(s).cast());
         (s, memo)
     };
@@ -162,9 +161,7 @@ pub(crate) fn cached_legs(
     let mut generation = 0u64;
     call_host(|err| sift_ap_legs_memo_begin(&mut generation, err))?;
     let slots = sift_ap_legs_memo().cast::<LegsMemoSlot>();
-    for i in 0..4 {
-        // SAFETY: the memo has four slots.
-        let s = unsafe { &mut *slots.add(i) };
+    for s in unsafe { sift_pg_base::guard::opt_slice_mut(slots, 4) } {
         if !s.cx.is_null() && s.gen_id == generation && s.index == rel && s.scope == scope {
             s.used = tick()?;
             *legs = s.legs;

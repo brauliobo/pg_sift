@@ -35,7 +35,7 @@ unsafe extern "C" fn bsort_par_worker(_worker: c_int, ctx: *mut c_void) {
             }
             let (lo, hi) = bsort_slice_range(job.nrows, s, job.nslices);
             if hi > lo {
-                let sub = crate::guard::opt_slice_mut(job.entries.add(lo as usize), (hi - lo) as usize);
+                let sub = &mut crate::guard::opt_slice_mut(job.entries, hi as usize)[lo as usize..hi as usize];
                 let _ = fallible_introsort_stoppable(
                     sub,
                     job.depth,

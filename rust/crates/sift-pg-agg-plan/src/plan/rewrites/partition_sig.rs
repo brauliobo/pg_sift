@@ -71,7 +71,8 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel_ref: PgRef<'_, sys::RelationData>) 
                 s.extend_from_slice(&att.to_le_bytes());
             }
             if !p.sch.att_opfamily.is_null() && p.sch.natts > 0 {
-                s.extend_from_slice(opt_slice(p.sch.att_opfamily.add(1).cast(), p.sch.natts.max(0) as usize * 4));
+                let bytes = opt_slice(p.sch.att_opfamily.cast::<u8>(), (p.sch.natts as usize + 1) * 4);
+                s.extend_from_slice(&bytes[4..]);
             }
         }
         for i in 0..natts {
@@ -107,9 +108,10 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel_ref: PgRef<'_, sys::RelationData>) 
             let n = p.column_count();
             s.extend_from_slice(&n.to_le_bytes());
             if n > 0 && !p.leaves.first.is_null() && !p.leaves.nleaves.is_null() && !p.leaves.json.is_null() {
-                s.extend_from_slice(opt_slice(p.leaves.first.add(1).cast(), n.max(0) as usize * 4));
-                s.extend_from_slice(opt_slice(p.leaves.nleaves.add(1).cast(), n.max(0) as usize * 4));
-                s.extend_from_slice(opt_slice(p.leaves.json.add(1).cast(), n.max(0) as usize));
+                let nu = n as usize + 1;
+                s.extend_from_slice(&opt_slice(p.leaves.first.cast::<u8>(), nu * 4)[4..]);
+                s.extend_from_slice(&opt_slice(p.leaves.nleaves.cast::<u8>(), nu * 4)[4..]);
+                s.extend_from_slice(&opt_slice(p.leaves.json.cast::<u8>(), nu)[1..]);
             }
         }
         if ncols > 0 && sch_info[2] != 0 {

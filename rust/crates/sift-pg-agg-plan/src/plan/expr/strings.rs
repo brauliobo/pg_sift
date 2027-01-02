@@ -94,7 +94,7 @@ pub(super) fn fold_case<'pg>(
         for (w, valid) in copy_valid(d, &[a], n).into_iter().enumerate().take(active.len()) {
             for row in word_rows(w, active[w] & valid) {
                 *at = row as c_int;
-                let view = *a.data_mut_ptr().cast::<CSiftStrView>().add(row);
+                let view = &opt_slice(a.data_mut_ptr().cast::<CSiftStrView>(), n as usize)[row];
                 let text = view.as_bytes();
                 let out =
                     if text.is_empty() {
@@ -121,7 +121,7 @@ pub(super) fn fold_case<'pg>(
                         }
                         make_strview(opt_slice(data, len))
                     };
-                *d.data_mut_ptr().cast::<CSiftStrView>().add(row) = out;
+                sift_pg_base::guard::opt_slice_mut(d.data_mut_ptr().cast::<CSiftStrView>(), n as usize)[row] = out;
             }
         }
     }

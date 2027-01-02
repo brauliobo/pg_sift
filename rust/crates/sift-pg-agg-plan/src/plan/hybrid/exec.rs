@@ -31,7 +31,11 @@ pub fn setup_point_cols(sh: HybShell<'_>, st: &mut RustHybState, cols: &[CSiftAg
         let mut pcs = Vec::with_capacity(cols.len());
         let mut nviews = 0usize;
         for c in cols {
-            let attno = if !indkey_p.is_null() { i32::from(*indkey_p.add((c.attno - 1) as usize)) } else { c.attno };
+            let attno = if !indkey_p.is_null() {
+                i32::from(sift_pg_base::guard::opt_slice(indkey_p, c.attno as usize)[(c.attno - 1) as usize])
+            } else {
+                c.attno
+            };
             let typid = exec::scan_column_type(sh, attno as u32 as u64)? as u32;
             if !sift_planner::hybrid_scan::hybrid_point_type(typid) || c.cls == SAGG_C_DATUM {
                 return Ok(false);

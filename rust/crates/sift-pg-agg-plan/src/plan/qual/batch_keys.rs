@@ -53,13 +53,12 @@ pub fn apply_bq_text_qual(q: NodeOpt<'_>, vec_r: &CSiftVec, sel: &mut CSiftBatch
                 }
                 let holds = if is_dict {
                     let d = &*vec_r.dict_ptr().cast::<CSiftGranuleDict>();
-                    let c = core::ptr::read_unaligned(vec_r.data_mut_ptr().cast::<u32>().add(row)) as usize;
+                    let c = sift_pg_base::guard::opt_slice(vec_r.data_mut_ptr().cast::<u32>(), row + 1)[row] as usize;
                     let bytes = sift_pg_agg_exec::views::DictView::new(d).entry(c);
                     sift_text_qual_holds(&*q.as_ptr().cast(), bytes)
                 } else {
-                    let sv = &*vec_r.data_mut_ptr().cast::<CSiftStrView>().add(row);
-                    let bytes = sv.as_bytes();
-                    sift_text_qual_holds(&*q.as_ptr().cast(), bytes)
+                    let sv = &sift_pg_base::guard::opt_slice(vec_r.data_mut_ptr().cast::<CSiftStrView>(), row + 1)[row];
+                    sift_text_qual_holds(&*q.as_ptr().cast(), sv.as_bytes())
                 };
                 if holds {
                     keep |= 1u64 << bit;

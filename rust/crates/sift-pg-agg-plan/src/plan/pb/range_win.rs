@@ -476,7 +476,10 @@ pub(super) fn win_datum_rs(s_p: NodeOpt<'_>, f: i32, v_p: NodeOpt<'_>) -> Result
     unsafe {
         let s = &*s_p.as_ptr().cast_const().cast::<CSiftAggWindowSpec>();
         let fu = f as usize;
-        let (fs, v) = (&*s.win.funcs.add(fu), *v_p.as_ptr().cast_const().cast::<CSiftWinVal>());
+        let (fs, v) = (
+            &sift_pg_base::guard::opt_slice(s.win.funcs, fu + 1)[fu],
+            *v_p.as_ptr().cast_const().cast::<CSiftWinVal>(),
+        );
         use sift_pg_agg_exec::consts::{SWIN_AVG, SWIN_FIRST_VALUE, SWIN_LAG, SWIN_LEAD, SWIN_MAX, SWIN_MIN, SWIN_SUM};
         use stream_abi::{SWIN_CUME_DIST, SWIN_LAST_VALUE, SWIN_NTH_VALUE, SWIN_NTILE, SWIN_PERCENT_RANK};
         match fs.kind {
@@ -486,7 +489,7 @@ pub(super) fn win_datum_rs(s_p: NodeOpt<'_>, f: i32, v_p: NodeOpt<'_>) -> Result
                 if fs.arg_type == SVEC_F64 {
                     return Ok(v.raw[0]);
                 }
-                let res_ty = *s.res_typid.add(fu);
+                let res_ty = sift_pg_base::guard::opt_slice(s.res_typid, fu + 1)[fu];
                 let lo = v.raw[0];
                 let hi = v.raw[1] as i64;
                 if res_ty == NUMERICOID {
@@ -509,8 +512,8 @@ pub(super) fn win_datum_rs(s_p: NodeOpt<'_>, f: i32, v_p: NodeOpt<'_>) -> Result
                 crate::plan::host::exec::bridge::scaled_numeric(lo, coef_hi, scale)
             }
             SWIN_MIN | SWIN_MAX | SWIN_LAG | SWIN_LEAD | SWIN_FIRST_VALUE | SWIN_LAST_VALUE | SWIN_NTH_VALUE => {
-                let arg_ty = *s.arg_typid.add(fu);
-                let arg_sc = (*s.arg_scale.add(fu)) as i64;
+                let arg_ty = sift_pg_base::guard::opt_slice(s.arg_typid, fu + 1)[fu];
+                let arg_sc = i64::from(sift_pg_base::guard::opt_slice(s.arg_scale, fu + 1)[fu]);
                 if fs.arg_type == SVEC_STRVIEW || fs.arg_type == SVEC_DATUM {
                     let ty = if fs.arg_type == SVEC_STRVIEW { 0 } else { arg_ty as u64 };
                     return backend::win_scope::range_win::datum_layout(v.raw[0], ty);

@@ -50,8 +50,7 @@ pub unsafe extern "C" fn sift_agg_star_begin(
             let ndims = (*x).ndims;
             r.budget = (star_leaves::hash_limit()? / 2).max(4096 * (ndims.max(1) as u64));
             r.passes = 1;
-            for d in 0..(ndims as usize) {
-                let ps = *ch.add(d);
+            for (d, &ps) in sift_pg_base::guard::opt_slice(ch, ndims as usize).iter().enumerate() {
                 let lv = if (*x).dim[d].prow_ref == 0 && !ps.is_null() {
                     dim_leaves_open(PgRef::from_raw(ps.cast()), PgRef::from_raw(cx.cast()))?
                 } else {

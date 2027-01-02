@@ -18,9 +18,9 @@ fn value_at(vec: &CSiftVec, r: u32) -> Option<i64> {
             return None;
         }
         Some(if vec.ty() == SVEC_I32 {
-            i64::from(core::ptr::read_unaligned(vec.data_mut_ptr().cast::<i32>().add(r as usize)))
+            i64::from(sift_pg_base::guard::opt_slice(vec.data_mut_ptr().cast::<i32>(), r as usize + 1)[r as usize])
         } else {
-            core::ptr::read_unaligned(vec.data_mut_ptr().cast::<i64>().add(r as usize))
+            sift_pg_base::guard::opt_slice(vec.data_mut_ptr().cast::<i64>(), r as usize + 1)[r as usize]
         })
     }
 }

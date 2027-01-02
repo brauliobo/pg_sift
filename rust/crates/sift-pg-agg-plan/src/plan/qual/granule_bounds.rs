@@ -353,7 +353,7 @@ fn range_add(out: &mut CSiftAggRangeSet, r: &CSiftAggRange) -> bool {
         };
     }
     if !agg_range_is_empty(&tmp[..nb]) {
-        unsafe { out.range.add(out.nranges as usize).write(*r) };
+        unsafe { sift_pg_base::guard::opt_slice_mut(out.range, out.nranges as usize + 1)[out.nranges as usize] = *r };
         out.nranges += 1;
     }
     true

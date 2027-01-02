@@ -281,7 +281,7 @@ pub fn json_check_safe_impl(p: &CAggPlan, col: &CSiftAggCol) -> Result<bool, Sif
                 col.attno as i16
             } else {
                 let iks = node_ptr(fields::index((ix).cast())[4]);
-                ptr::read_unaligned(iks.cast::<i32>().add((col.attno - 1) as usize)) as i16
+                sift_pg_base::guard::opt_slice(iks.cast::<i32>(), col.attno as usize)[(col.attno - 1) as usize] as i16
             };
         } else if col.jleaf > 0 && !col.jtype && col.jleaf <= ncols {
             let dw = native::json_raw(8, schema, (col.jleaf - 1) as u64, 0, 0, 0, 0)?;
@@ -291,7 +291,7 @@ pub fn json_check_safe_impl(p: &CAggPlan, col: &CSiftAggCol) -> Result<bool, Sif
                 d_att
             } else {
                 let iks = node_ptr(fields::index((ix).cast())[4]);
-                ptr::read_unaligned(iks.cast::<i32>().add((d_att - 1) as usize)) as i16
+                sift_pg_base::guard::opt_slice(iks.cast::<i32>(), d_att as usize)[(d_att - 1) as usize] as i16
             };
             if let Some(ps) = crate::guard::opt_cstr(u64_ptr(dw[3])) {
                 if let Some(pos) = ps.find('.') {

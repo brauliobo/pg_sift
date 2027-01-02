@@ -518,7 +518,7 @@ pub fn hybrid_open(sh: HybShell<'_>, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode
                     return Err(SiftError::invalid("sift: a sift_table takes only standard quals in a hybrid scan"));
                 }
                 // SAFETY: `first_p` covers `col + 1`.
-                let leaf = unsafe { *first_p.add((col + 1) as usize) };
+                let leaf = unsafe { sift_pg_base::guard::opt_slice(first_p, (col + 2) as usize)[(col + 1) as usize] };
                 let ci = exec::column_definition(sh, store_index, leaf as u32 as u64, 0)?;
                 let has_arrlen = ((ci.0 >> 16) & 1) != 0;
                 pushed.push(q);

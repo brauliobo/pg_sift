@@ -75,15 +75,16 @@ fn setup_columns(sh: HybShell<'_>, st: &mut RustHybState) -> Result<(), SiftErro
                     continue;
                 }
                 let leaf = if is_table {
-                    *tsch_att_first.add(attno as usize)
+                    sift_pg_base::guard::opt_slice(tsch_att_first, attno as usize + 1)[attno as usize]
                 } else {
-                    let mut found = -1;
-                    for (i, &k) in indkey.iter().enumerate() {
-                        if i32::from(k) == attno {
-                            found = *first_p.add(i + 1);
-                        }
-                    }
-                    found
+                    let first_s = sift_pg_base::guard::opt_slice(first_p, indkey.len() + 1);
+                    indkey
+                        .iter()
+                        .enumerate()
+                        .filter(|&(_, &k)| i32::from(k) == attno)
+                        .map(|(i, _)| first_s[i + 1])
+                        .last()
+                        .unwrap_or(-1)
                 };
                 let (cflags, num_ok, scale) = if !is_table && leaf >= 0 {
                     let ci = crate::plan::s1::hybrid::exec::column_definition(
