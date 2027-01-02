@@ -179,7 +179,7 @@ pub(crate) fn sift_rs_conn_fill_srf(index: &HostRel, fc: &sift_abi::HostCallInfo
 /// # Safety
 /// The relations are open, `snap` is a live snapshot, and `mcxt` outlives the use of the set.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn fill_connection<'a>(
+pub(crate) fn fill_connection<'a>(
     mcxt: &'a HostMemCtx,
     rows: u64,
     parent: &HostRel,
@@ -190,7 +190,7 @@ pub(crate) unsafe fn fill_connection<'a>(
     no_horizon: bool,
 ) -> Result<Option<(SiftConnStampC, Option<&'a sift_f1_store::conn_keys_probe_records::KeySet>)>, SiftError> {
     let mut stamp = SiftConnStampC::default();
-    let why = unsafe { sift_rs_conn_take(parent, pindex, snap, &mut stamp)? };
+    let why = sift_rs_conn_take(parent, pindex, snap, &mut stamp)?;
     if why != SIFT_CONN_OK {
         return Ok(None);
     }
@@ -200,7 +200,7 @@ pub(crate) unsafe fn fill_connection<'a>(
     if sift_conn_probe_cheaper(rows, parent_rows) {
         return Ok(Some((stamp, None)));
     }
-    let keys = unsafe { sift_rs_conn_keyset_load(mcxt, parent, key_att, snap, sift_fill_list_limit()) }?;
+    let keys = sift_rs_conn_keyset_load(mcxt, parent, key_att, snap, sift_fill_list_limit())?;
     Ok(Some((stamp, keys)))
 }
 pub(crate) fn finished_stamp(mut st: SiftConnStampC, orphans: bool) -> SiftConnStampC {

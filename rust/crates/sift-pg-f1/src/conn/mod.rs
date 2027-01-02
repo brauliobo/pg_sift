@@ -58,13 +58,13 @@ pub(crate) struct ConnJournalInfo<'a> {
     pub(crate) next_xid: u32,
     pub(crate) log: Option<PgRef<'a, CSiftTombLog>>,
 }
-pub(crate) unsafe fn conn_vouch_impl<'a>(
+pub(crate) fn conn_vouch_impl<'a>(
     heap: &HostRel,
     index: &'a HostRel,
     stamp: &SiftConnStampC,
     snap: Option<&HostSnap>,
 ) -> Result<ConnJournalInfo<'a>, SiftError> {
-    let mut info = unsafe { read_conn_journal_info(heap, index, snap)? };
+    let mut info = read_conn_journal_info(heap, index, snap)?;
     if info.why == SIFT_CONN_OK {
         info.why = if info.lineage != stamp.lineage {
             ConnWhy::Lineage as i32
@@ -85,7 +85,7 @@ struct JournalKeyChanges {
     nkept: u64,
 }
 #[allow(clippy::too_many_arguments)]
-unsafe fn journal_changes(
+fn journal_changes(
     heap: &HostRel,
     index: &HostRel,
     stamp: &SiftConnStampC,
@@ -167,7 +167,7 @@ unsafe fn journal_changes(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn conn_changed_impl(
+pub fn conn_changed_impl(
     heap: &HostRel,
     index: &HostRel,
     stamp: &SiftConnStampC,
@@ -246,13 +246,13 @@ pub fn sift_conn_tags_add(tr: &mut SiftConnTagsC, keys: &[i64]) {
         journal_tag_set(&mut tr.page_tags, tag);
     }
 }
-pub unsafe fn sift_rs_conn_take(
+pub fn sift_rs_conn_take(
     heap: &HostRel,
     index: &HostRel,
     resolve: Option<&HostSnap>,
     stamp: &mut SiftConnStampC,
 ) -> Result<c_int, SiftError> {
-    let info = unsafe { read_conn_journal_info(heap, index, resolve)? };
+    let info = read_conn_journal_info(heap, index, resolve)?;
     if info.why != SIFT_CONN_OK {
         return Ok(info.why);
     }

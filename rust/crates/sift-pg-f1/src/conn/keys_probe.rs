@@ -19,10 +19,7 @@ pub fn sift_conn_keys_sort_unique(a: &mut [i64], n: u32) -> u32 {
     k as u32
 }
 /// The keys of `parent`, or null when they need more than `limit` bytes.
-///
-/// # Safety
-/// `parent` is open, `snap` a live snapshot, and `cx` outlives the use of the set.
-pub unsafe fn sift_rs_conn_keyset_load<'a>(
+pub fn sift_rs_conn_keyset_load<'a>(
     cx: &'a HostMemCtx,
     parent: &sift_abi::HostRel,
     key: i16,
@@ -49,10 +46,7 @@ pub unsafe fn sift_rs_conn_keyset_load<'a>(
 }
 pub(crate) type SeenKeys = HashMap<i64, bool>;
 /// Sets `one` for each row to whether the parent has a row with its key. A null key has none.
-///
-/// # Safety
-/// `scan` is open on the live probe `probe`; `keys` and `nulls`, when it is not null, have a value for each row of `one`.
-pub(crate) unsafe fn probe_rows(
+pub(crate) fn probe_rows(
     probe: &mut SiftConnProbeC,
     scan: &mut SiftConnProbeScanC,
     keys: &[i64],

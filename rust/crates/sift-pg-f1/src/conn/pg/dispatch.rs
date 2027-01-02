@@ -22,22 +22,22 @@ pub struct SiftConnProbeC {
     pub index: u32,
     pub keytype: u32,
     pub _pad0: u32,
-    pub km: Option<NonNull<sift_pg_base::abi::engine::CSiftKeyMap>>,
+    pub(in crate::conn) km: Option<NonNull<sift_pg_base::abi::engine::CSiftKeyMap>>,
     pub pos: i16,
     pub reads: [i16; 2],
     pub _pad1: i16,
     pub nreads: c_int,
     pub _pad2: u32,
-    pub snap: NonNull<HostSnap>,
-    pub cx: NonNull<HostMemCtx>,
-    pub seen: NonNull<crate::conn::keys_probe::SeenKeys>,
+    pub(in crate::conn) snap: NonNull<HostSnap>,
+    pub(in crate::conn) cx: NonNull<HostMemCtx>,
+    pub(in crate::conn) seen: NonNull<crate::conn::keys_probe::SeenKeys>,
 }
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftConnProbeScanC {
-    pub heap: NonNull<HostRel>,
-    pub idx: NonNull<HostRel>,
-    pub ix: sift_pg_col::admin::CSiftIxScan,
+    pub(in crate::conn) heap: NonNull<HostRel>,
+    pub(in crate::conn) idx: NonNull<HostRel>,
+    pub(in crate::conn) ix: sift_pg_col::admin::CSiftIxScan,
 }
 const _: () = {
     assert!(size_of::<SiftConnProbeScanC>() == 96);
@@ -61,18 +61,19 @@ pub(crate) struct StaleParents {
     pub(crate) snap: RegisteredSnap,
     pub(crate) parents: Vec<StaleParent>,
 }
-pub(crate) unsafe fn sift_r3_scope_cut_info(
+pub(crate) fn sift_r3_scope_cut_info(
     r: &SiftColRel,
     scope: c_int,
     scope_leaf_out: &mut c_int,
     time_leaf_out: &mut c_int,
 ) {
+    assert!(scope >= 0 && (scope as usize) < SIFT_SCOPE_MAX, "scope index {scope} out of range");
     let c = unsafe { pg::scope_time_leaf(ptr::from_ref(r).cast(), i64::from(scope)) };
     let tl = c.0 as i64 as c_int;
     *scope_leaf_out = c.1 as c_int;
     *time_leaf_out = tl;
 }
-pub(crate) unsafe fn sift_r3_scope_fill_init_hook(head: &mut SiftScopeFillHeadC) {
+pub(crate) fn sift_r3_scope_fill_init_hook(head: &mut SiftScopeFillHeadC) {
     unsafe { pg::hook(ptr::from_mut(head).cast()) };
 }
 /// What a scope fill reads with.
@@ -80,7 +81,7 @@ pub(crate) fn sift_r3_scope_snap_begin() -> Result<RegisteredSnap, SiftError> {
     RegisteredSnap::fresh()?.ok_or_else(|| SiftError::invariant("sift: a parallel scope fill has no active snapshot"))
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_r3_scope_snap_xmin(snap: &HostSnap) -> u32 {
+pub(crate) fn sift_r3_scope_snap_xmin(snap: &HostSnap) -> u32 {
     unsafe { sift_pg_base::sys::pg_snap_xmin(snap.as_ptr().cast()) as u32 }
 }
 #[allow(clippy::too_many_arguments)]
@@ -173,7 +174,7 @@ pub(crate) fn sift_r3_scope_carry_info(
     let c = pg::run(|err| unsafe { pg::raw::scope_config(index.as_ptr().cast(), nj_out.as_mut_ptr().cast(), err) })?;
     Ok(c as c_int)
 }
-pub(crate) unsafe fn sift_r3_scope_parent_rows(rel: &HostRel) -> Result<f64, SiftError> {
+pub(crate) fn sift_r3_scope_parent_rows(rel: &HostRel) -> Result<f64, SiftError> {
     Ok(unsafe { pg::table_relation_estimate_size(rel.as_ptr().cast(), true) }?.2)
 }
 #[inline]
@@ -229,7 +230,7 @@ pub(crate) unsafe fn sift_r3_scope_probe_begin<'a>(
         Ok(p)
     }
 }
-pub(crate) unsafe fn sift_r3_scope_probe_open_run<'a>(
+pub(crate) fn sift_r3_scope_probe_open_run<'a>(
     probe: &'a SiftConnProbeC,
     km: Option<PgRef<'_, CSiftKeyMap>>,
 ) -> Result<PgBox<'a, SiftConnProbeScanC>, SiftError> {
@@ -244,7 +245,7 @@ pub(crate) unsafe fn sift_r3_scope_probe_open_run<'a>(
         Ok(scan)
     }
 }
-pub(crate) unsafe fn sift_r3_scope_probe_key(
+pub(crate) fn sift_r3_scope_probe_key(
     probe: &SiftConnProbeC,
     run: &mut SiftConnProbeScanC,
     out_att: i16,
@@ -252,13 +253,13 @@ pub(crate) unsafe fn sift_r3_scope_probe_key(
     val: i64,
     keys: &mut Vec<i64>,
 ) -> Result<(), sift_host::SiftError> {
-    let mut collect = |slot: &mut sift_pg_sys::pg::TupleTableSlot| unsafe {
-        keys.extend(conn_slot_code_rs(TableRow::new(slot), out_att, km)?);
+    let mut collect = |slot: &mut sift_pg_sys::pg::TupleTableSlot| {
+        keys.extend(conn_slot_code_rs(unsafe { TableRow::new(slot) }, out_att, km)?);
         Ok(true)
     };
-    unsafe { conn_probe_key_rs(probe, run, val, &mut collect) }
+    conn_probe_key_rs(probe, run, val, &mut collect)
 }
-pub(crate) unsafe fn sift_r3_scope_probe_close_run(
+pub(crate) fn sift_r3_scope_probe_close_run(
     mut run: PgBox<'_, SiftConnProbeScanC>,
     km: Option<PgRef<'_, CSiftKeyMap>>,
 ) -> Result<(), SiftError> {
@@ -283,27 +284,22 @@ pub(crate) unsafe fn sift_r3_scope_fill_member_pg(
     }
     Ok(())
 }
-pub unsafe fn sift_r3_meta_floor_get(
-    meta: &SiftMetaPageData,
-    scope: c_int,
-    out: &mut [SiftConnStampC; SIFT_SCOPE_JOURNALS],
-) {
+pub fn sift_r3_meta_floor_get(meta: &SiftMetaPageData, scope: c_int, out: &mut [SiftConnStampC; SIFT_SCOPE_JOURNALS]) {
+    assert!(scope >= 0 && (scope as usize) < SIFT_SCOPE_MAX, "scope index {scope} out of range");
     unsafe { pg::meta_floor_get(out.as_mut_ptr().cast(), ptr::from_ref(meta).cast(), i64::from(scope)) };
 }
-pub(crate) unsafe fn sift_r3_meta_floor_put(
+pub(crate) fn sift_r3_meta_floor_put(
     meta: &mut SiftMetaPageData,
     scope: c_int,
     stamp: &[SiftConnStampC; SIFT_SCOPE_JOURNALS],
 ) {
+    assert!(scope >= 0 && (scope as usize) < SIFT_SCOPE_MAX, "scope index {scope} out of range");
     unsafe { pg::meta_floor_set(ptr::from_mut(meta).cast(), i64::from(scope), stamp.as_ptr().cast()) };
 }
-pub(crate) unsafe fn sift_r3_scope_dir_update_put(
-    index: &HostRel,
-    fs: &SiftScopeStampsC,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_r3_scope_dir_update_put(index: &HostRel, fs: &SiftScopeStampsC) -> Result<(), sift_host::SiftError> {
     unsafe { pg::put_directory(index.as_ptr().cast(), ptr::from_ref(fs).cast()) }
 }
-pub(crate) unsafe fn sift_r3_scope_precheck_info(
+pub(crate) fn sift_r3_scope_precheck_info(
     heap: Option<&HostRel>,
     index: Option<&HostRel>,
 ) -> Result<(c_int, u32), SiftError> {
@@ -323,7 +319,7 @@ pub(crate) struct ScopeMembers {
     pub(crate) nulls: Vec<u64>,
 }
 impl ScopeMembers {
-    pub(crate) unsafe fn read(
+    pub(crate) fn read(
         &mut self,
         table: TableRows<'_>,
         blocks: Range<u32>,
@@ -349,11 +345,7 @@ impl ScopeMembers {
         }
     }
 }
-pub(crate) unsafe fn scope_attribute(
-    index: Option<&HostRel>,
-    heap: Option<&HostRel>,
-    scope: c_int,
-) -> Result<i16, SiftError> {
+pub(crate) fn scope_attribute(index: Option<&HostRel>, heap: Option<&HostRel>, scope: c_int) -> Result<i16, SiftError> {
     let (_, attribute) = pg::run(|err| unsafe {
         pg::raw::scope_attribute(
             index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
@@ -365,7 +357,7 @@ pub(crate) unsafe fn scope_attribute(
     Ok(attribute as i16)
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_r3_scope_sample_check_refuse(
+pub(crate) fn sift_r3_scope_sample_check_refuse(
     index: Option<&HostRel>,
     scope: c_int,
     ratio: f64,

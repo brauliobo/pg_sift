@@ -60,14 +60,14 @@ unsafe fn fill_rows(connections: &mut [Connection<'_>], view: &mut SiftColBatchC
                     *answer = !nulls.get(row as u32) && keys.has_one(values[row]);
                 }
             }
-            Lookup::Probe(probe) => unsafe {
+            Lookup::Probe(probe) => {
                 probe_batch(
                     probe,
                     batch.column_keys(fc.fk_leaf),
                     nulls.words(view.nrows).unwrap_or_default(),
                     &mut answers,
                 )?;
-            },
+            }
         }
         if !matches!(fc.lookup, Lookup::Unavailable) {
             fc.orphans |= answers.iter().enumerate().any(|(r, &found)| !found && !nulls.get(r as u32));
@@ -84,12 +84,7 @@ unsafe fn fill_rows(connections: &mut [Connection<'_>], view: &mut SiftColBatchC
 ///
 /// # Safety
 /// `probe` is live, and `keys` and `nulls`, when it is not null, have a value for each row.
-unsafe fn probe_batch(
-    probe: &mut SiftConnProbeC,
-    keys: &[i64],
-    nulls: &[u64],
-    one: &mut [bool],
-) -> Result<(), SiftError> {
+fn probe_batch(probe: &mut SiftConnProbeC, keys: &[i64], nulls: &[u64], one: &mut [bool]) -> Result<(), SiftError> {
     unsafe {
         conn_probe_reads_rs(&mut *probe, 0, 0);
         let mut scan = conn_probe_open_rs(&*probe)?;
@@ -117,7 +112,7 @@ fn conn_probe_oid(key: i16, parent: &HostRel) -> Result<u32, SiftError> {
 ///
 /// # Safety
 /// The backend is in a transaction.
-unsafe fn open_child(indrelid: u32) -> Result<(OpenRel<TableRel>, RegisteredSnap), SiftError> {
+fn open_child(indrelid: u32) -> Result<(OpenRel<TableRel>, RegisteredSnap), SiftError> {
     let heap = OpenRel::<TableRel>::open(indrelid, LockMode::ACCESS_SHARE)?.locked_to_commit();
     // SAFETY: the backend is in a transaction, and the body owns no value.
     let snapshot =
@@ -126,7 +121,7 @@ unsafe fn open_child(indrelid: u32) -> Result<(OpenRel<TableRel>, RegisteredSnap
         NonNull::<HostSnap>::new(snapshot.cast()).ok_or_else(|| SiftError::invariant("sift: no statement snapshot"))?;
     Ok((heap, unsafe { snapshot.as_ref() }.register()?))
 }
-pub(crate) unsafe fn conn_fill_begin_rs<'a>(
+pub(crate) fn conn_fill_begin_rs<'a>(
     index: &HostRel,
     mcxt: &'a HostMemCtx,
     rows: u64,
@@ -137,7 +132,7 @@ pub(crate) unsafe fn conn_fill_begin_rs<'a>(
         return Ok(None);
     }
     let (rel_p, specs, indrelid) = (c.1, c.2, c.3 as u32);
-    let (heap, snap) = unsafe { open_child(indrelid)? };
+    let (heap, snap) = open_child(indrelid)?;
     let entries = mcxt.alloc(core::array::from_fn::<_, { crate::abi::bm::SIFT_CONN_MAX_CONNECTIONS }, _>(|_| {
         Connection::default()
     }))?;
@@ -157,14 +152,14 @@ pub(crate) unsafe fn conn_fill_begin_rs<'a>(
         let (key, parent_rows) = (rc.4 as i16, rc.5);
         let pindex = OpenRel::<IndexRel>::open(pidx, LockMode::ACCESS_SHARE)?.locked_to_commit();
         let no_hz = pg::run(|err| unsafe { pg::raw::col_test_inval(index.as_ptr(), err) })? != 0;
-        let filled = unsafe { fill_connection(mcxt, rows, parent, &pindex, Some(&snap), key, parent_rows, no_hz)? };
+        let filled = fill_connection(mcxt, rows, parent, &pindex, Some(&snap), key, parent_rows, no_hz)?;
         let Some((stamp, keys)) = filled else { continue };
         fc.stamp = stamp;
         fc.lookup = if let Some(keys) = keys {
             Lookup::Keys(keys)
         } else {
             let u0 = conn_probe_oid(key, parent)?;
-            Lookup::Probe(unsafe { conn_probe_begin_on_rs(mcxt, parent, u0, key, &snap)? })
+            Lookup::Probe(conn_probe_begin_on_rs(mcxt, parent, u0, key, &snap)?)
         };
     }
     let snap = connections.iter().any(|fc| matches!(fc.lookup, Lookup::Probe(_))).then_some(snap);
@@ -183,15 +178,12 @@ pub(crate) unsafe fn conn_fill_begin_rs<'a>(
 }
 impl StaleParents {
     /// The parents of `index`, or none when it has no connection.
-    ///
-    /// # Safety
-    /// `index` is open, and `mcxt` a live context.
-    pub(crate) unsafe fn open(index: &HostRel, mcxt: &HostMemCtx) -> Result<Option<Self>, SiftError> {
+    pub(crate) fn open(index: &HostRel, mcxt: &HostMemCtx) -> Result<Option<Self>, SiftError> {
         let c = pg::run(|err| unsafe { pg::raw::col_is_index(index.as_ptr(), mcxt.as_ptr(), err) })?;
         if c.0 as c_int == 0 {
             return Ok(None);
         }
-        let (heap, snap) = unsafe { open_child(c.3 as u32)? };
+        let (heap, snap) = open_child(c.3 as u32)?;
         let parents = (0..c.0 as c_int)
             .map(|i| {
                 let rc = pg::run(|err| unsafe {
@@ -212,7 +204,7 @@ impl StaleParents {
         let stamps = segment.conn.get(..segment.nconn.max(0) as usize).unwrap_or(&segment.conn);
         for (i, parent) in self.parents.iter().enumerate().filter(|(_, parent)| parent.vouches) {
             let stamp = stamps.get(i).copied().unwrap_or_default();
-            if unsafe { parent_outdates(parent, Some(&self.snap), &stamp)? } {
+            if parent_outdates(parent, Some(&self.snap), &stamp)? {
                 return Ok(true);
             }
         }

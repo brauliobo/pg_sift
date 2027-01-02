@@ -264,7 +264,7 @@ pub(super) unsafe fn run_answer(
 /* ---------- FFI entrypoints ---------- */
 pub unsafe fn sift_scope_cut(r: &sift_abi::handles::SiftColRel, scope: c_int, cut: &mut [c_int]) -> c_int {
     let (mut s_leaf, mut t_leaf) = (0, -1);
-    unsafe { sift_r3_scope_cut_info(r, scope, &mut s_leaf, &mut t_leaf) };
+    sift_r3_scope_cut_info(r, scope, &mut s_leaf, &mut t_leaf);
     cut[0] = s_leaf;
     if t_leaf >= 0 {
         cut[1] = t_leaf;

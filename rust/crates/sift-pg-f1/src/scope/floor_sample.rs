@@ -39,7 +39,7 @@ unsafe fn lowered(
     s: usize,
 ) -> ([SiftConnStampC; SIFT_SCOPE_JOURNALS], bool) {
     let mut now = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-    unsafe { sift_r3_meta_floor_get(meta, s as c_int, &mut now) };
+    sift_r3_meta_floor_get(meta, s as c_int, &mut now);
     let mut out = now;
     let nj = mine.nj[s] as usize;
     if !entities {
@@ -114,7 +114,7 @@ pub unsafe fn sift_scope_floor_raise(
     mr: &SiftScopeStampsC,
     ent_sl: &[u64],
 ) {
-    unsafe {
+    {
         let segs = dir.entries();
         for e in segs {
             if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) != 0 {

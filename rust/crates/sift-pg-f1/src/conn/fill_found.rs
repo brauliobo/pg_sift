@@ -33,10 +33,7 @@ pub fn sift_conn_probe_cheaper(rows: u64, parent_rows: f64) -> bool {
     sift_conn_probe_cheaper_than(rows, parent_rows * FILL_SCAN_NS_PER_PARENT_ROW)
 }
 /// Whether the keys of `parent` that changed since `stamp` are more than the share that a refresh waits for.
-///
-/// # Safety
-/// The relations of `parent` are open, and `snap` is a live snapshot.
-pub(crate) unsafe fn parent_outdates(
+pub(crate) fn parent_outdates(
     parent: &StaleParent,
     snap: Option<&sift_abi::HostSnap>,
     stamp: &SiftConnStampC,
@@ -66,9 +63,7 @@ pub(crate) struct FoundProof {
     /// Why the found flags cannot be trusted, none when they can.
     pub(crate) refused: Option<&'static CStr>,
 }
-/// # Safety
-/// `index` is an open Format 1 index.
-pub(crate) unsafe fn found_proof(index: &sift_abi::HostRel, c: c_int) -> Result<FoundProof, SiftError> {
+pub(crate) fn found_proof(index: &sift_abi::HostRel, c: c_int) -> Result<FoundProof, SiftError> {
     unsafe {
         let dir = column_directory(index, false, false)?;
         let segments = dir.columns();

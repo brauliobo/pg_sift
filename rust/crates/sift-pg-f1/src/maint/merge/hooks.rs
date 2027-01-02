@@ -249,7 +249,7 @@ pub(crate) unsafe fn begin_connection<'a>(
     nconn: c_int,
     scoped: bool,
 ) -> Result<Option<&'a mut crate::abi::bm::SiftColFillC>, SiftError> {
-    unsafe {
+    {
         let mut fill = conn_fill_begin_rs(index, cx, rows)?;
         if scoped {
             let sf = sift_rs_scope_fill_carry(index, cx, carry)?;

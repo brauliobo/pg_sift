@@ -47,7 +47,7 @@ pub(crate) struct ConnWalkHandle<'a> {
     mt: Box<SiftMemTrackerC>,
     i: u64,
 }
-pub(in crate::conn) unsafe fn read_conn_journal_info<'a>(
+pub(in crate::conn) fn read_conn_journal_info<'a>(
     heap: &HostRel,
     index: &'a HostRel,
     snap: Option<&sift_abi::HostSnap>,
@@ -93,7 +93,7 @@ pub fn connection_generation(index: &HostRel) -> Result<(SiftConnGenC, bool), Si
     })
 }
 impl<'a> ConnWalkHandle<'a> {
-    pub(crate) unsafe fn open(
+    pub(crate) fn open(
         index: &'a HostRel,
         log: Option<&'a mut CSiftTombLog>,
         xmin: u32,
@@ -136,7 +136,7 @@ impl<'a> ConnWalkHandle<'a> {
 pub(crate) fn sift_r3_conn_xid_aborted(xid: u32, out: &mut bool) {
     unsafe { *out = sift_xid_state(xid) == SIFT_XID_ABORTED };
 }
-pub(crate) unsafe fn sift_r3_conn_tags_fill_cb(tags: &mut SiftConnTagsC) -> Result<(), SiftError> {
+pub(crate) fn sift_r3_conn_tags_fill_cb(tags: &mut SiftConnTagsC) -> Result<(), SiftError> {
     let mut r = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 7, p0: ptr::from_mut(tags));
     unsafe { r.try_call() }
 }
@@ -370,7 +370,7 @@ pub unsafe extern "C" fn sift_rs_f1_cops_proof(
         })
     }
 }
-pub(crate) unsafe fn sift_f1_found_leaf<'a>(
+pub(crate) fn sift_f1_found_leaf<'a>(
     index: Option<&HostRel>,
     lay: &'a SiftSrcLayoutC,
     attno: c_int,

@@ -20,7 +20,7 @@ fn conn_int_code(typid: u32, datum: u64) -> Result<Option<i64>, SiftError> {
     let ic = unsafe { pg::run(|eb| pg::raw::col_int_datum(u64::from(typid), datum, eb))? };
     Ok((ic.0 != 0).then_some(ic.1))
 }
-unsafe fn open_scan(
+fn open_scan(
     rel: &HostRel,
     idx: &HostRel,
     snap: &sift_abi::HostSnap,
@@ -29,7 +29,7 @@ unsafe fn open_scan(
 ) -> Result<CSiftIxScan, SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_col::am::tramps::sift_ixscan_init(rel, idx, snap, nkeys, atts)) }
 }
-unsafe fn conn_ix_each_slot(ix: &mut CSiftIxScan, each: SlotFn<'_>) -> Result<(), SiftError> {
+fn conn_ix_each_slot(ix: &mut CSiftIxScan, each: SlotFn<'_>) -> Result<(), SiftError> {
     loop {
         let sl = unsafe { pg::run(|eb| pg::raw::ixscan_next_slot(ptr::from_mut(ix).cast(), eb))? };
         let Some(slot) = (unsafe { sl.cast::<TupleTableSlot>().as_mut() }) else { break };
@@ -44,7 +44,7 @@ fn row_value(row: TableRow<'_>, att: i16) -> Result<Option<(u32, u64)>, SiftErro
     let value = unsafe { guard_with(|token| row.value(token, att)) }?;
     Ok(value.map(|value| (value.type_id(), value.datum() as u64)))
 }
-pub(crate) unsafe fn conn_slot_code_rs(
+pub(crate) fn conn_slot_code_rs(
     row: TableRow<'_>,
     att: i16,
     km: Option<PgRef<'_, CSiftKeyMap>>,
@@ -60,7 +60,7 @@ pub(crate) fn conn_slot_word_rs(row: TableRow<'_>, att: i16) -> Result<Option<i6
     if hashed != 0 { Ok(Some(word)) } else { conn_int_code(typid, datum) }
 }
 #[allow(clippy::too_many_arguments)]
-unsafe fn emit_slot_pair(
+fn emit_slot_pair(
     slot: TableRow<'_>,
     key: i16,
     km1: Option<PgRef<'_, CSiftKeyMap>>,
@@ -68,23 +68,21 @@ unsafe fn emit_slot_pair(
     km2: Option<PgRef<'_, CSiftKeyMap>>,
     f: PairFn<'_>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let Some(k1) = conn_slot_code_rs(slot, key, km1)? else {
+    let Some(k1) = conn_slot_code_rs(slot, key, km1)? else {
+        return Ok(());
+    };
+    let k2 = if key2 != 0 {
+        let Some(v) = conn_slot_code_rs(slot, key2, km2)? else {
             return Ok(());
         };
-        let k2 = if key2 != 0 {
-            let Some(v) = conn_slot_code_rs(slot, key2, km2)? else {
-                return Ok(());
-            };
-            v
-        } else {
-            0
-        };
-        f(k1, k2)
-    }
+        v
+    } else {
+        0
+    };
+    f(k1, k2)
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn conn_scan_pairs_rs(
+pub(crate) fn conn_scan_pairs_rs(
     rel: Option<&HostRel>,
     pred_index: u32,
     key: i16,
@@ -140,7 +138,7 @@ pub(crate) fn with_keymap(
     let released = unsafe { sift_pg_base::pg::pg_try_call(|| crate::host::sift_keymap_release(&mut *km.as_ptr())) };
     result.and(released.map_err(SiftError::from))
 }
-pub(crate) unsafe fn conn_probe_begin_on_rs<'a>(
+pub(crate) fn conn_probe_begin_on_rs<'a>(
     cx: &'a HostMemCtx,
     parent: &HostRel,
     btree: u32,
@@ -172,13 +170,13 @@ pub(crate) fn conn_probe_reads_rs(p: &mut SiftConnProbeC, a: i16, b: i16) {
     p.reads[1] = b;
     p.nreads = c_int::from(a != 0) + c_int::from(b != 0);
 }
-pub(crate) unsafe fn conn_probe_codec_rs(p: &mut SiftConnProbeC, km: PgRef<'_, CSiftKeyMap>) {
+pub(crate) fn conn_probe_codec_rs(p: &mut SiftConnProbeC, km: PgRef<'_, CSiftKeyMap>) {
     unsafe {
         p.km = ptr::NonNull::new(km.as_ptr());
         p.keytype = if pg::keymap_typid(km.as_ptr()) as u32 == UUIDOID { UUIDOID } else { TEXTOID };
     }
 }
-pub(crate) unsafe fn conn_probe_open_rs(pr: &SiftConnProbeC) -> Result<SiftConnProbeScanC, SiftError> {
+pub(crate) fn conn_probe_open_rs(pr: &SiftConnProbeC) -> Result<SiftConnProbeScanC, SiftError> {
     unsafe {
         let reads = if pr.nreads == PROBE_IXSCAN_ROW {
             None
@@ -195,7 +193,7 @@ pub(crate) unsafe fn conn_probe_open_rs(pr: &SiftConnProbeC) -> Result<SiftConnP
         })
     }
 }
-unsafe fn probe_key_datum(p: &SiftConnProbeC, k: i64) -> Result<Option<(u64, u32)>, SiftError> {
+fn probe_key_datum(p: &SiftConnProbeC, k: i64) -> Result<Option<(u64, u32)>, SiftError> {
     if let Some(km) = p.km {
         let kc = unsafe { pg::run(|eb| pg::raw::keymap_datum(km.as_ptr(), k, eb))? };
         return Ok(Some((kc, if p.keytype == UUIDOID { 2956 } else { 67 })));
@@ -212,7 +210,7 @@ unsafe fn probe_key_datum(p: &SiftConnProbeC, k: i64) -> Result<Option<(u64, u32
     }
     Ok(Some((k as u64, 467)))
 }
-unsafe fn scan_probe_keys(
+fn scan_probe_keys(
     pr: &SiftConnProbeC,
     scan: &mut SiftConnProbeScanC,
     eq: u32,
@@ -240,39 +238,35 @@ unsafe fn scan_probe_keys(
         conn_ix_each_slot(&mut scan.ix, each)
     }
 }
-pub(crate) unsafe fn conn_probe_key_rs(
+pub(crate) fn conn_probe_key_rs(
     pr: &SiftConnProbeC,
     s: &mut SiftConnProbeScanC,
     key: i64,
     each: SlotFn<'_>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let Some((d, eq)) = probe_key_datum(pr, key)? else {
-            return Ok(());
-        };
-        scan_probe_keys(pr, s, eq, each, d, &mut [])
-    }
+    let Some((d, eq)) = probe_key_datum(pr, key)? else {
+        return Ok(());
+    };
+    scan_probe_keys(pr, s, eq, each, d, &mut [])
 }
-pub(crate) unsafe fn conn_probe_keys_rs(
+pub(crate) fn conn_probe_keys_rs(
     p: &SiftConnProbeC,
     s: &mut SiftConnProbeScanC,
     keys: &[i64],
     each: SlotFn<'_>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut vals = Vec::<usize>::with_capacity(keys.len());
-        let mut eq = 467u32;
-        for &k in keys {
-            if let Some((d, e)) = probe_key_datum(p, k)? {
-                vals.push(d as usize);
-                eq = e;
-            }
+    let mut vals = Vec::<usize>::with_capacity(keys.len());
+    let mut eq = 467u32;
+    for &k in keys {
+        if let Some((d, e)) = probe_key_datum(p, k)? {
+            vals.push(d as usize);
+            eq = e;
         }
-        if vals.is_empty() {
-            return Ok(());
-        }
-        scan_probe_keys(p, s, eq, each, 0, &mut vals)
     }
+    if vals.is_empty() {
+        return Ok(());
+    }
+    scan_probe_keys(p, s, eq, each, 0, &mut vals)
 }
 pub(crate) unsafe fn conn_probe_close_rs(s: &mut SiftConnProbeScanC) -> Result<(), SiftError> {
     unsafe {
@@ -282,19 +276,12 @@ pub(crate) unsafe fn conn_probe_close_rs(s: &mut SiftConnProbeScanC) -> Result<(
     }
 }
 /// Whether the parent has a row with `key`.
-///
-/// # Safety
-/// `scan` is open on the live probe `probe`.
-pub(crate) unsafe fn has_row(
-    probe: &SiftConnProbeC,
-    scan: &mut SiftConnProbeScanC,
-    key: i64,
-) -> Result<bool, SiftError> {
+pub(crate) fn has_row(probe: &SiftConnProbeC, scan: &mut SiftConnProbeScanC, key: i64) -> Result<bool, SiftError> {
     let mut found = false;
     let mut first = |_: &mut TupleTableSlot| {
         found = true;
         Ok(false)
     };
-    unsafe { conn_probe_key_rs(probe, scan, key, &mut first)? };
+    conn_probe_key_rs(probe, scan, key, &mut first)?;
     Ok(found)
 }
