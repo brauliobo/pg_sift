@@ -1,6 +1,5 @@
 use crate::leaf::aux::*;
 use core::ffi::CStr;
-use sift_pg_base::guard::opt_slice;
 struct PthCollectCtx {
     allowed: Vec<String>,
     out: Vec<String>,
