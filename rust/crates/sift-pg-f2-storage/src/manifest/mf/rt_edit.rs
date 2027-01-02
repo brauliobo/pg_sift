@@ -141,21 +141,24 @@ pub(crate) fn build_scopes_inner(
 ) -> Result<(), SiftError> {
     let current = read_scope_dir(&crate::c::CAbiHost, crate::manifest::rel_handle(rel), &t.meta)?;
     t.state.pages_read += current.pages_read as i32;
-    let updates = unsafe { opt_slice(e.update_scopes, e.nupdate_scopes.max(0) as usize) };
-    for u in updates {
-        if u.scope_ord > SIFT_SCOPE_ORD_MAX {
-            return Err(SiftError::invalid(format!(
-                "sift index \"{}\": scope ordinal {} is out of range",
-                rel_name_str(rel),
-                u.scope_ord
-            )));
+    let merged = unsafe {
+        let updates = opt_slice(e.update_scopes, e.nupdate_scopes.max(0) as usize);
+        for u in updates {
+            if u.scope_ord > SIFT_SCOPE_ORD_MAX {
+                return Err(SiftError::invalid(format!(
+                    "sift index \"{}\": scope ordinal {} is out of range",
+                    rel_name_str(rel),
+                    u.scope_ord
+                )));
+            }
         }
-    }
-    let expected = (!e.expect_scopes.is_null()).then(|| unsafe { opt_slice(e.expect_scopes, updates.len()) });
-    let merged = merge_scope_refs(&current.refs, updates, expected)?;
-    if expected.is_some() && !e.scope_applied.is_null() {
-        unsafe { ptr::write_volatile(e.scope_applied, merged.is_some()) };
-    }
+        let expected = (!e.expect_scopes.is_null()).then(|| opt_slice(e.expect_scopes, updates.len()));
+        let merged = merge_scope_refs(&current.refs, updates, expected)?;
+        if expected.is_some() && !e.scope_applied.is_null() {
+            ptr::write_volatile(e.scope_applied, merged.is_some());
+        }
+        merged
+    };
     let Some(merged) = merged else { return Ok(()) };
     if merged.is_empty() || (!e.relist_scopes && merged == current.refs) {
         return Ok(());

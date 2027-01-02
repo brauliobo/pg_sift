@@ -437,7 +437,7 @@ pub fn manifest_commit_inner(rel: &sift_abi::HostRel, edit: &CSiftManifestEdit) 
     }
 }
 pub extern "C" fn sift_manifest_commit(rel: *mut sift_abi::HostRel, edit: *const CSiftManifestEdit) -> u64 {
-    pg_call_res(unsafe { rel.as_ref() }, || manifest_commit_inner(unsafe { &*rel }, unsafe { &*edit }))
+    unsafe { pg_call_res(rel.as_ref(), || manifest_commit_inner(&*rel, &*edit)) }
 }
 pub unsafe fn sift_manifest_commit_directory(rel: &sift_abi::HostRel, ed: &mut CSiftManifestEdit) -> u64 {
     pg_call_res(Some(rel), || {

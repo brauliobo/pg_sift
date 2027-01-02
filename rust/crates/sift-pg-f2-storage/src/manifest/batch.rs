@@ -174,22 +174,20 @@ pub fn sift_manifest_batch_begin<'a>(
     version: u64,
     key_sig: u32,
 ) -> sift_pg_base::pg::borrow::PgRef<'a, ManifestBatchHandle> {
-    pg_call_res(Some(rel), || {
-        let rel_static: &'static HostRel = unsafe { &*ptr::from_ref(rel) };
+    pg_call_res(Some(rel), || unsafe {
+        let rel_static: &'static HostRel = &*ptr::from_ref(rel);
         let batch = ManifestBatch::begin(rel_static, before, version, key_sig)?;
         let handle = Box::into_raw(Box::new(ManifestBatchHandle { batch, owned: ptr::null_mut() }));
         // SAFETY: the box is ours until the context has it, and stays where it is after that.
-        unsafe {
-            (*handle).owned = sift_pg_base::pg::pg_try_call(|| {
-                sift_pg_base::pg::server::sift_rs_own(
-                    sift_pg_base::pg::externs::CurrentMemoryContext,
-                    handle.cast(),
-                    drop_handle,
-                )
-            })
-            .inspect_err(|_| drop_handle(handle.cast()))?;
-        }
-        Ok(unsafe { sift_pg_base::pg::borrow::PgRef::from_non_null(core::ptr::NonNull::new_unchecked(handle)) })
+        (*handle).owned = sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_base::pg::server::sift_rs_own(
+                sift_pg_base::pg::externs::CurrentMemoryContext,
+                handle.cast(),
+                drop_handle,
+            )
+        })
+        .inspect_err(|_| drop_handle(handle.cast()))?;
+        Ok(sift_pg_base::pg::borrow::PgRef::from_non_null(core::ptr::NonNull::new_unchecked(handle)))
     })
 }
 

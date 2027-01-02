@@ -83,7 +83,7 @@ use crate::manifest::core_f2_wrap_f2r::{
 /* ---- Bulk buffered page writer (`bulk_io.h`) ---- */
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_bulk_extend(rel: *mut HostRel, ext: *const CSiftExtent, next: c_int) {
-    pg_call_res(unsafe { rel.as_ref() }, || unsafe { bulk_extend_inner(&*rel, opt_slice(ext, next.max(0) as usize)) })
+    unsafe { pg_call_res(rel.as_ref(), || bulk_extend_inner(&*rel, opt_slice(ext, next.max(0) as usize))) }
 }
 pub fn bulk_extend_inner(rel: &HostRel, sl: &[CSiftExtent]) -> Result<(), SiftError> {
     let end = sl.iter().fold(0u32, |end, e| end.max(e.start.wrapping_add(e.nblocks)));
@@ -143,13 +143,17 @@ pub fn bulk_end_inner(w: &mut CSiftPartBulkWriter) -> Result<(), SiftError> {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_bulk_end(w: *mut CSiftPartBulkWriter) {
-    let bw = unsafe { &mut *w };
-    pg_call_res(unsafe { bw.rel.as_ref() }, || bulk_end_inner(bw));
+    unsafe {
+        let bw = &mut *w;
+        pg_call_res(bw.rel.as_ref(), || bulk_end_inner(bw));
+    }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_bulk_page(w: *mut CSiftPartBulkWriter, blk: u32) -> *mut u8 {
-    let bw = unsafe { &mut *w };
-    pg_call_res(unsafe { bw.rel.as_ref() }, || bulk_page_inner(bw, blk).map(|page| page.as_mut_ptr()))
+    unsafe {
+        let bw = &mut *w;
+        pg_call_res(bw.rel.as_ref(), || bulk_page_inner(bw, blk).map(|page| page.as_mut_ptr()))
+    }
 }
 pub fn bulk_page_inner(bw: &mut CSiftPartBulkWriter, blk: u32) -> Result<&mut [u8; BLCKSZ], SiftError> {
     if bw.n == bw.limit {
@@ -228,13 +232,16 @@ pub extern "C" fn sift_bulk_run_start_fresh(
     if next <= 0 {
         return ptr::null_mut();
     }
-    pg_call_res(unsafe { rel.as_ref() }, || {
-        let sl = unsafe { opt_slice(ext, next.max(0) as usize) };
-        bulk_run_start_fresh_inner(unsafe { &*rel }, sl, unsafe { &*xact::current_context() }).map(|run| match run {
-            Some(r) => r.into_raw(),
-            None => ptr::null_mut(),
+    unsafe {
+        let rel = &*rel;
+        pg_call_res(Some(rel), || {
+            let sl = opt_slice(ext, next.max(0) as usize);
+            bulk_run_start_fresh_inner(rel, sl, &*xact::current_context()).map(|run| match run {
+                Some(r) => r.into_raw(),
+                None => ptr::null_mut(),
+            })
         })
-    })
+    }
 }
 fn alloc_bulk_extent_inner<'a>(
     cx: McxtRef<'a>,
@@ -306,10 +313,12 @@ pub extern "C" fn sift_fsm_try_bulk_extent(rel: &HostRel, want_blocks: u32, out:
     })
 }
 pub extern "C" fn sift_bulk_run_begin(rel: &HostRel, ext: *const CSiftExtent, next: c_int) -> *mut CSiftBulkRun {
-    let sl = unsafe { opt_slice(ext, next.max(0) as usize) };
-    match pg_call_res(Some(rel), || bulk_run_begin_inner(rel, sl, unsafe { &*xact::current_context() })) {
-        Some(run) => run.into_raw(),
-        None => ptr::null_mut(),
+    unsafe {
+        let sl = opt_slice(ext, next.max(0) as usize);
+        match pg_call_res(Some(rel), || bulk_run_begin_inner(rel, sl, &*xact::current_context())) {
+            Some(run) => run.into_raw(),
+            None => ptr::null_mut(),
+        }
     }
 }
 pub(crate) fn bulk_run_begin_inner<'a>(
@@ -426,12 +435,14 @@ pub extern "C" fn sift_f2_pages_write(
     if n <= 0 {
         return;
     }
-    let (rel_ref, sl) = unsafe { (&*rel, opt_slice(blks, n as usize)) };
-    pg_call_res(unsafe { rel.as_ref() }, || {
-        pages_write_inner(rel_ref, sl, |i, img| unsafe {
-            pg_try_call(|| fill(img.as_mut_ptr().cast(), i as c_int, sl.as_ptr(), n, arg))
-        })
-    });
+    unsafe {
+        let (rel_ref, sl) = (&*rel, opt_slice(blks, n as usize));
+        pg_call_res(Some(rel_ref), || {
+            pages_write_inner(rel_ref, sl, |i, img| {
+                pg_try_call(|| fill(img.as_mut_ptr().cast(), i as c_int, sl.as_ptr(), n, arg))
+            })
+        });
+    }
 }
 pub(crate) fn chain_write_inner(rel: &HostRel, spec: &CSiftChainSpec) -> Result<u32, SiftError> {
     unsafe {

@@ -492,9 +492,9 @@ pub fn sift_plan_tail_stats<'a>(
     plan_p: &mut Option<PgRef<'a, SiftPlanSnapshot>>,
     mcxt: McxtRef<'a>,
 ) -> CSiftPlanTailStats {
-    pg_call_res(Some(rel), || {
+    pg_call_res(Some(rel), || unsafe {
         let cached = plan_p.ok_or_else(|| SiftError::invalid("missing manifest plan"))?;
-        let cv = plan_view(unsafe { &*cached.as_ptr() });
+        let cv = plan_view(&*cached.as_ptr());
         let appends = if cv.cacheable { plan_tail_appends(rel, &cv) } else { 0 };
         if cv.cacheable && cv.stats_cached && cv.tail_appends == appends && plan_manifest_matches_shm(rel, cv.ver)? {
             return Ok(cv.stats);
@@ -506,7 +506,7 @@ pub fn sift_plan_tail_stats<'a>(
             owned = plan_tails_inner(rel, plan_p, mcxt, TailLoad::Stats, None)?;
             &owned
         };
-        let pv = plan_view(unsafe { &*plan_p.ok_or_else(|| SiftError::invariant(MISSING_REFRESHED_PLAN))?.as_ptr() });
+        let pv = plan_view(&*plan_p.ok_or_else(|| SiftError::invariant(MISSING_REFRESHED_PLAN))?.as_ptr());
         let items: Vec<_> = pv
             .parts
             .iter()
@@ -520,12 +520,10 @@ pub fn sift_plan_tail_stats<'a>(
             && appends == plan_tail_appends(rel, &cv)
             && plan_manifest_matches_shm(rel, cv.ver)?
         {
-            unsafe {
-                let plan = cached.as_ptr();
-                (*plan).tail_appends = appends;
-                (*plan).tail_stats = sift_pg_table::types::CPlanTailStats { addr_frac, has_l0 };
-                (*plan).tail_stats_cached = true;
-            }
+            let plan = cached.as_ptr();
+            (*plan).tail_appends = appends;
+            (*plan).tail_stats = sift_pg_table::types::CPlanTailStats { addr_frac, has_l0 };
+            (*plan).tail_stats_cached = true;
         }
         Ok(stats)
     })

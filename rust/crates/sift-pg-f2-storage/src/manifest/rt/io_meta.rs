@@ -123,12 +123,13 @@ fn ios_begin_stream(ios: &mut CSiftExtentReadStream, mode: u32, nblocks: u64) ->
     ios.paced = paced;
     ios.bas = ptr::null_mut();
     ios.stream = ptr::null_mut();
-    let rel = unsafe { ios.rel.as_ref() }.ok_or_else(|| SiftError::invariant("uninitialized read stream"))?;
-    let mut a =
-        sift_pg_base::pg_leaf!(Cf2StreamBegin; p1:ptr::from_mut(ios),p0:rel.as_ptr(),n1:u32::from(sk),n0:u32::from(fk));
-    unsafe { a.try_call() }?;
-    ios.bas = a.p2;
-    ios.stream = a.p3;
+    unsafe {
+        let rel = ios.rel.as_ref().ok_or_else(|| SiftError::invariant("uninitialized read stream"))?;
+        let mut a = sift_pg_base::pg_leaf!(Cf2StreamBegin; p1:ptr::from_mut(ios),p0:rel.as_ptr(),n1:u32::from(sk),n0:u32::from(fk));
+        a.try_call()?;
+        ios.bas = a.p2;
+        ios.stream = a.p3;
+    }
     Ok(())
 }
 fn ios_reset_common(
@@ -159,18 +160,21 @@ pub extern "C" fn sift_ios_begin_range(
     expect_part_id: u32,
     mode: u32,
 ) {
-    pg_call_res(unsafe { rel.as_ref() }, || {
-        let s = unsafe { &mut *ios };
-        ios_reset_common(s, unsafe { &*rel }, expect_type, expect_gen, expect_part_id);
-        s.extents = extents;
-        s.pagestart = pagestart;
-        s.nextents = nextents;
-        s.ext_cursor = unsafe { extent_stream_seek(opt_slice(pagestart, nextents as usize), first_lpage) as u32 };
-        s.cur_lpage = first_lpage;
-        s.end_lpage = end_lpage;
-        sift_f2r_pg_ios_pace_and_progress(0, 1);
-        ios_begin_stream(s, mode, end_lpage.saturating_sub(first_lpage))
-    });
+    unsafe {
+        let rel = &*rel;
+        pg_call_res(Some(rel), || {
+            let s = &mut *ios;
+            ios_reset_common(s, rel, expect_type, expect_gen, expect_part_id);
+            s.extents = extents;
+            s.pagestart = pagestart;
+            s.nextents = nextents;
+            s.ext_cursor = extent_stream_seek(opt_slice(pagestart, nextents as usize), first_lpage) as u32;
+            s.cur_lpage = first_lpage;
+            s.end_lpage = end_lpage;
+            sift_f2r_pg_ios_pace_and_progress(0, 1);
+            ios_begin_stream(s, mode, end_lpage.saturating_sub(first_lpage))
+        });
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -231,8 +235,10 @@ fn ios_next_inner(ios: &mut CSiftExtentReadStream, meta_out: Option<&mut CSiftIo
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ios_next(ios: *mut CSiftExtentReadStream, meta: *mut CSiftIoBufMeta) -> i32 {
-    let s = unsafe { &mut *ios };
-    pg_call_res(unsafe { s.rel.as_ref() }, || ios_next_inner(s, unsafe { meta.as_mut() }))
+    unsafe {
+        let s = &mut *ios;
+        pg_call_res(s.rel.as_ref(), || ios_next_inner(s, meta.as_mut()))
+    }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ios_end(ios: *mut CSiftExtentReadStream) {
@@ -259,41 +265,42 @@ pub extern "C" fn sift_ios_exec_slices(
     expect_part_id: u32,
     mode: u32,
 ) {
-    pg_call_res(unsafe { rel.as_ref() }, || {
-        let mut ios = <CSiftExtentReadStream as FromZeros>::new_zeroed();
-        let (rel_ref, req_sl) = unsafe { (&*rel, opt_slice(reqs, nreqs as usize)) };
-        ios_begin_reqs(&mut ios, rel_ref, req_sl, expect_type, expect_gen, expect_part_id, mode)?;
-        struct EndIos(*mut CSiftExtentReadStream);
-        impl Drop for EndIos {
-            fn drop(&mut self) {
-                unsafe { sift_ios_end(self.0) };
+    unsafe {
+        let rel = &*rel;
+        pg_call_res(Some(rel), || {
+            let mut ios = <CSiftExtentReadStream as FromZeros>::new_zeroed();
+            let req_sl = opt_slice(reqs, nreqs as usize);
+            ios_begin_reqs(&mut ios, rel, req_sl, expect_type, expect_gen, expect_part_id, mode)?;
+            struct EndIos(*mut CSiftExtentReadStream);
+            impl Drop for EndIos {
+                fn drop(&mut self) {
+                    unsafe { sift_ios_end(self.0) };
+                }
             }
-        }
-        let _end = EndIos(&raw mut ios);
-        let mut meta = CSiftIoBufMeta::default();
-        loop {
-            let buf = ios_next_inner(&mut ios, Some(&mut meta))?;
-            if buf == INVALID_BUFFER {
-                break;
-            }
-            let r = unsafe { &*reqs.add(meta.req_idx as usize) };
-            let page_data = unsafe { sift_f2_pg_buf_page(buf).as_ptr().add(SIFT_PAGE_DATA_OFFSET) };
-            let first = r.slice_first as usize;
-            let end = first + r.slice_count as usize;
-            for s_idx in first..end {
-                let sl = unsafe { &*slices.add(s_idx) };
-                unsafe {
+            let _end = EndIos(&raw mut ios);
+            let mut meta = CSiftIoBufMeta::default();
+            loop {
+                let buf = ios_next_inner(&mut ios, Some(&mut meta))?;
+                if buf == INVALID_BUFFER {
+                    break;
+                }
+                let r = &*reqs.add(meta.req_idx as usize);
+                let page_data = sift_f2_pg_buf_page(buf).as_ptr().add(SIFT_PAGE_DATA_OFFSET);
+                let first = r.slice_first as usize;
+                let end = first + r.slice_count as usize;
+                for s_idx in first..end {
+                    let sl = &*slices.add(s_idx);
                     sift_pg_base::guard::copy_opt(
                         page_data.add(sl.page_off as usize),
                         dst_base.add(sl.dst_off as usize),
                         sl.len as usize,
                     );
                 }
+                sift_f2_pg_buf_unlock_release(buf);
             }
-            sift_f2_pg_buf_unlock_release(buf);
-        }
-        Ok(())
-    });
+            Ok(())
+        });
+    }
 }
 /* ---- Meta, block, standby-recycle, and GenericXLog helpers (`core/f2/meta.h`) ---- */
 #[unsafe(no_mangle)]
@@ -386,23 +393,20 @@ pub fn f2_pages<'r>(rel: &'r HostRel) -> PgPages<'r> {
 }
 
 fn refuse_page(pages: &PgPages<'_>, at: PageAt, expected: Option<PageId>, found: SiftError) -> SiftError {
+    let rel = unsafe { &*pages.rel().as_raw() };
     let Some(expected) = expected else {
-        return report_damage(unsafe { &*pages.rel().as_raw() }, found);
+        return report_damage(rel, found);
     };
     let recycled = || {
         let pinned = pages.pin(at)?;
         let page = pinned.read()?;
         let lsn = payload(at.block, &page, expected).is_err().then(|| PgPageHeader::decode(&page).lsn());
         drop(page);
-        lsn.map_or(Ok(false), |lsn| {
-            standby_recycled_inner(unsafe { &*pages.rel().as_raw() }, at.block.as_u32(), lsn, 0)
-        })
+        lsn.map_or(Ok(false), |lsn| standby_recycled_inner(rel, at.block.as_u32(), lsn, 0))
     };
     match recycled() {
-        Ok(false) => report_damage(unsafe { &*pages.rel().as_raw() }, found),
-        Ok(true) => {
-            recycled_err(unsafe { &*pages.rel().as_raw() }, at.block.as_u32(), expected.kind, expected.generation, 0)
-        }
+        Ok(false) => report_damage(rel, found),
+        Ok(true) => recycled_err(rel, at.block.as_u32(), expected.kind, expected.generation, 0),
         Err(failed) => failed,
     }
 }
@@ -541,18 +545,21 @@ pub fn newlog_page_inner(nl: &mut CSiftNewPageLog, blk: u32) -> Result<&mut crat
         xlog_done_inner(&mut nl.x)?;
         nl.x.n = 0;
     }
+    let index = unsafe { &*nl.index };
     if nl.x.n == 0 {
-        sift_f2_pg_xlog_start_try(unsafe { nl.index.as_ref() }, &mut nl.x)?;
+        sift_f2_pg_xlog_start_try(Some(index), &mut nl.x)?;
     }
-    let page = PgBuf::new_blk(unsafe { &*nl.index }, blk)?;
+    let page = PgBuf::new_blk(index, blk)?;
     let image = sift_f2_pg_xlog_register_try(&mut nl.x, page.raw(), GENERIC_XLOG_FULL_IMAGE)?;
     let _ = page.into_raw();
     Ok(image)
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_xlog_done(x: *mut CSiftXlog) {
-    let xl = unsafe { &mut *x };
-    pg_call_res(unsafe { xl.index.as_ref() }, || xlog_done_inner(xl));
+    unsafe {
+        let xl = &mut *x;
+        pg_call_res(xl.index.as_ref(), || xlog_done_inner(xl));
+    }
 }
 pub extern "C" fn sift_xlog_catch_release(x: *mut CSiftXlog, holdoff: u32, extra: i32) {
     unsafe { sift_f2r_pg_xlog_catch_rel(&mut *x, holdoff, extra) };

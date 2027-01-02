@@ -125,25 +125,23 @@ pub fn read_col_delta_inner(
         return Ok(SiftColDeltaAnchor::none());
     }
     let loc = rel.locator();
-    if let Some(a) = unsafe { sift_f2d_anchor_lru_get(&loc, entry.part_id, entry.manifest_gen, entry.manifest_blk) } {
-        return Ok(a);
-    }
-    sift_mf_pg_phase_visit(2);
-    let mut img = [0u8; BLCKSZ];
-    let (blk, mgen, pid) = (entry.manifest_blk, entry.manifest_gen, entry.part_id as u32);
-    read_image_inner(rel, blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, mgen, pid, &mut img)?;
-    let nparts = u16::from_ne_bytes([img[SIFT_PAGE_DATA_OFFSET + 4], img[SIFT_PAGE_DATA_OFFSET + 5]]);
     unsafe {
+        if let Some(a) = sift_f2d_anchor_lru_get(&loc, entry.part_id, entry.manifest_gen, entry.manifest_blk) {
+            return Ok(a);
+        }
+        sift_mf_pg_phase_visit(2);
+        let mut img = [0u8; BLCKSZ];
+        let (blk, mgen, pid) = (entry.manifest_blk, entry.manifest_gen, entry.part_id as u32);
+        read_image_inner(rel, blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, mgen, pid, &mut img)?;
+        let nparts = u16::from_ne_bytes([img[SIFT_PAGE_DATA_OFFSET + 4], img[SIFT_PAGE_DATA_OFFSET + 5]]);
         sift_owner_stats.list_pages += 1;
         sift_owner_stats.descriptors += u64::from(nparts);
-    }
-    let a = decode_partlist_anchor_from_page(&img)?;
-    if mgen != 0 {
-        unsafe {
+        let a = decode_partlist_anchor_from_page(&img)?;
+        if mgen != 0 {
             sift_f2d_anchor_lru_put(&loc, entry.part_id, mgen, blk, &a)?;
         }
+        Ok(a)
     }
-    Ok(a)
 }
 pub fn sift_manifest_read_col_delta(rel: &sift_abi::HostRel, entry: &SiftPartitionEntry) -> SiftColDeltaAnchor {
     pg_call_res(Some(rel), || read_col_delta_inner(rel, entry))
@@ -280,10 +278,11 @@ pub fn bump_counter_inner(rel: &sift_abi::HostRel, part_id: bool, n: u64) -> Res
     Ok(first)
 }
 pub(crate) extern "C" fn gen_chunk_cb(arg: *mut core::ffi::c_void, want: u64, got: *mut u64) -> u64 {
-    unsafe { *got = want };
-    pg_call_res(unsafe { arg.cast::<sift_abi::HostRel>().as_ref() }, || {
-        bump_counter_inner(unsafe { &*arg.cast::<sift_abi::HostRel>() }, false, want)
-    })
+    unsafe {
+        *got = want;
+        let rel = arg.cast::<sift_abi::HostRel>();
+        pg_call_res(rel.as_ref(), || bump_counter_inner(&*rel, false, want))
+    }
 }
 pub fn new_gen_inner(rel: &sift_abi::HostRel, n: u32) -> Result<u64, SiftError> {
     sift_mf_pg_lease_take_gen_try(rel, n)
