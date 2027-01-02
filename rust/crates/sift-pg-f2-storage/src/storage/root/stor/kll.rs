@@ -532,7 +532,7 @@ unsafe fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: &mut
                         }
                     }
                     if !patched && let Some(section) = unsafe { sift_f2_kll_load(idx, &*part_p.cast()) } {
-                        merged_ok = unsafe { sift_f2_kll_merge_col(&section, leaf as u16, &mut *out) };
+                        merged_ok = sift_f2_kll_merge_col(&section, leaf as u16, &mut *out);
                     }
                 }
                 if !merged_ok {

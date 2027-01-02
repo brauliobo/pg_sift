@@ -342,7 +342,7 @@ fn follow_catalogs_column(heapoid: u32, ch: &NameChange) -> Result<(), SiftError
     Ok(())
 }
 
-unsafe fn change_of(stmt: &sift_pg_sys::pg::Node, relid: u32) -> Result<Option<NameChange>, SiftError> {
+fn change_of(stmt: &sift_pg_sys::pg::Node, relid: u32) -> Result<Option<NameChange>, SiftError> {
     // SAFETY: caller guarantees `stmt` is a valid DDL command `Node *`.
     unsafe {
         let (mut st_i0, mut st_p1, mut st_p2, mut st_p3, mut st_u1) =

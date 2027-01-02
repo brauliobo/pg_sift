@@ -186,7 +186,7 @@ pub(crate) fn find_legs(
     generation: u64,
     legs: &mut [CSiftScopeLeg; 2],
 ) -> Result<(i32, bool), SiftError> {
-    let (found_legs, found) = unsafe { sift_scope_legs_find(index, scope) }?;
+    let (found_legs, found) = sift_scope_legs_find(index, scope)?;
     *legs = found_legs.map(|leg| CSiftScopeLeg {
         rel: leg.rel,
         member: leg.member,

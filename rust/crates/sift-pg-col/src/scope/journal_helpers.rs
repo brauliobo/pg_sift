@@ -32,7 +32,7 @@ pub(super) fn jstmt_str(rel: &HostRel, m: &CStr, k: &CStr, conc: bool) -> Result
         qk.to_string_lossy()
     ))
 }
-pub unsafe fn resolve_tagatt_rs(owner: u32, heap: &HostRel, index: &HostRel) -> Result<i16, SiftError> {
+pub fn resolve_tagatt_rs(owner: u32, heap: &HostRel, index: &HostRel) -> Result<i16, SiftError> {
     unsafe {
         if !crate::am::tramps::sift_col_track_ctid(index.as_ptr()) {
             return Ok(0);
@@ -46,7 +46,7 @@ pub unsafe fn resolve_tagatt_rs(owner: u32, heap: &HostRel, index: &HostRel) -> 
         att
     }
 }
-unsafe fn journal_tagatt(owner: u32, heap: &HostRel, index: &HostRel) -> Result<i16, SiftError> {
+fn journal_tagatt(owner: u32, heap: &HostRel, index: &HostRel) -> Result<i16, SiftError> {
     unsafe {
         let (mut specs, mut fact, mut count) = (ptr::null_mut(), 0, 0);
         host_result!(super::ffi::sift_sc_owner_specs(owner, index.as_ptr(), &mut fact, &mut count, &mut specs,))?;

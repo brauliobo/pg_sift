@@ -58,7 +58,7 @@ fn format_type_string(to: u32) -> Result<String, SiftError> {
 
 impl CSiftShredRecheck {
     #[cfg(feature = "testing")]
-    pub unsafe fn create<'a>(mcxt: McxtRef<'a>, spec: &'a CSiftShredSpec) -> Result<&'a mut Self, SiftError> {
+    pub fn create<'a>(mcxt: McxtRef<'a>, spec: &'a CSiftShredSpec) -> Result<&'a mut Self, SiftError> {
         let col = mcxt.alloc_zeroed_slice::<u8>(spec.ncols.max(1) as usize)?;
         let grp = mcxt.alloc_zeroed_slice::<u8>(spec.ngroups.max(1) as usize)?;
         let mut err_cx = ptr::null_mut();

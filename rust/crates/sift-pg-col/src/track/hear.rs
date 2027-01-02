@@ -131,10 +131,10 @@ pub fn sift_rs_col_hear_witness(trigs: &[CHearTrig], event: c_int) -> u32 {
     w
 }
 pub fn tracks_addresses(index: &HostRel) -> Result<bool, SiftError> {
-    unsafe { th_tracks_addresses(index) }
+    th_tracks_addresses(index)
 }
 pub fn track_ctid(index: &HostRel) -> Result<bool, SiftError> {
-    unsafe { th_track_ctid(index) }
+    th_track_ctid(index)
 }
 pub fn sift_rs_col_hear_read(heapoid: u32, index: &HostRel, trigs: &[CHearTrig]) -> Result<[CHear; 2], SiftError> {
     let row = track_ctid(index)?;
@@ -247,7 +247,7 @@ pub fn sift_rs_col_hear_all_ok(trigs: &[CHearTrig], event: c_int) -> (u32, bool)
     let mask = hear_event(event);
     (sift_rs_col_hear_witness(trigs, event), trigs.iter().all(|t| t.events & mask == 0 || t.ok))
 }
-pub unsafe fn sift_rs_col_open_heap_briefly(index: &HostRel, mode: c_int, what: &CStr) -> Result<OpenRel, SiftError> {
+pub fn sift_rs_col_open_heap_briefly(index: &HostRel, mode: c_int, what: &CStr) -> Result<OpenRel, SiftError> {
     unsafe {
         let heapid = index.indexed_table().unwrap_or_default();
         if !lock_briefly_impl(heapid, mode)? {
@@ -266,7 +266,7 @@ pub unsafe fn sift_rs_col_open_heap_briefly(index: &HostRel, mode: c_int, what: 
         OpenRel::from_open(raw).ok_or_else(|| SiftError::invariant("missing locked heap"))
     }
 }
-pub unsafe fn sift_rs_col_hear_create(heap: &HostRel, index: &HostRel) -> Result<(), SiftError> {
+pub fn sift_rs_col_hear_create(heap: &HostRel, index: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let heap_oid = heap.oid();
         let tables = collect_hear_tables(heap_oid, track_ctid(index)?)?;

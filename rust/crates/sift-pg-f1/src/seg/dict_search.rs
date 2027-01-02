@@ -205,7 +205,7 @@ pub(super) unsafe fn look_contains(
 ) -> Result<(u32, u32), SiftError> {
     let first_value = &values[0];
     // SAFETY: the caller holds the lookup and all search values through this scan.
-    let (seg, needle) = unsafe { (Segment::for_lookup(lr), first_value.str_bytes()) };
+    let (seg, needle) = (Segment::for_lookup(lr), first_value.str_bytes());
     let mut bits = Vec::new();
     let mut sig = Vec::new();
     let sigbytes = if lr.sig_at != 0 { (1usize << lr.sig_lg) / 8 } else { 0 };

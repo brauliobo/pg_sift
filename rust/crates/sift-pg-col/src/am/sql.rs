@@ -83,7 +83,7 @@ fn sql_require_acl(relid: u32, sql_fn: c_int) -> Result<(), SiftError> {
     unsafe { host_result!(access::sift_cm_check_acl(u64::from(relid), sift_rs_col_sql_requires_maintain(sql_fn))) }
 }
 
-unsafe fn sql_dispatch(sql_fn: c_int, fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
+fn sql_dispatch(sql_fn: c_int, fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
     unsafe {
         let relid = fcinfo.args().value::<u32>(0);
         sql_require_acl(relid, sql_fn)?;
@@ -107,7 +107,7 @@ unsafe fn sql_dispatch(sql_fn: c_int, fcinfo: &HostCallInfo) -> Result<usize, Si
     }
 }
 
-unsafe fn sql_dispatch_stored(sql_fn: c_int, fcinfo: &HostCallInfo) -> Result<Option<usize>, SiftError> {
+fn sql_dispatch_stored(sql_fn: c_int, fcinfo: &HostCallInfo) -> Result<Option<usize>, SiftError> {
     unsafe {
         let relid = fcinfo.args().value::<u32>(0);
         sql_require_acl(relid, sql_fn)?;
@@ -173,7 +173,7 @@ unsafe fn sql_dispatch_stored(sql_fn: c_int, fcinfo: &HostCallInfo) -> Result<Op
     }
 }
 
-pub unsafe fn conn_fill_none_try(idx: &sift_abi::HostRel, fcinfo: &HostCallInfo) -> Result<(), SiftError> {
+pub fn conn_fill_none_try(idx: &sift_abi::HostRel, fcinfo: &HostCallInfo) -> Result<(), SiftError> {
     unsafe {
         let rsi = crate::pg_prim::init_srf(fcinfo)?;
         let sp = host_out(ptr::null_mut(), |out, eb| sift_r3_conn_specs_try(idx.as_ptr(), out, eb))?;
@@ -191,12 +191,12 @@ pub unsafe fn conn_fill_none_try(idx: &sift_abi::HostRel, fcinfo: &HostCallInfo)
 fn sql_open_inspect(oid: u32) -> Result<OpenRel, SiftError> {
     Ok(crate::host::f1::open_inspect(oid)?.locked_to_commit())
 }
-unsafe fn sql_open_inspect_major(fcinfo: &HostCallInfo) -> Result<(OpenRel, u16), SiftError> {
+fn sql_open_inspect_major(fcinfo: &HostCallInfo) -> Result<(OpenRel, u16), SiftError> {
     let idx = sql_open_inspect(fcinfo.args().value::<u32>(0))?;
     let major = cm_in_service_major(&idx)?;
     Ok((idx, major))
 }
-unsafe fn sql_conn_state(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
+fn sql_conn_state(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
     unsafe {
         let (idx, major) = sql_open_inspect_major(fcinfo)?;
         let hoid = cm_rel_info(idx.as_ptr().cast()).heap_oid;
@@ -230,7 +230,7 @@ unsafe fn sql_conn_state(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
     }
 }
 
-unsafe fn sql_conn_fill(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
+fn sql_conn_fill(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
     unsafe {
         let (idx, major) = sql_open_inspect_major(fcinfo)?;
         if major == 0 {
@@ -252,7 +252,7 @@ unsafe fn sql_conn_fill(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
     }
 }
 
-unsafe fn sql_conn_list(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
+fn sql_conn_list(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
     unsafe {
         let idx = sql_open_inspect(fcinfo.args().value::<u32>(0))?;
         let rsi = crate::pg_prim::init_srf(fcinfo)?;
@@ -304,7 +304,7 @@ unsafe fn sql_conn_list(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
     }
 }
 
-unsafe fn sql_proj_index_sql(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
+fn sql_proj_index_sql(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
     unsafe {
         for (i, nm) in [(0, "index"), (1, "source"), (2, "leaves"), (5, "conc")] {
             if fcinfo.args().is_null(i as usize) {
@@ -349,7 +349,7 @@ unsafe fn sql_proj_index_sql(fcinfo: &HostCallInfo) -> Result<usize, SiftError> 
     }
 }
 
-unsafe fn sql_track_old_rows(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
+fn sql_track_old_rows(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
     unsafe {
         let info = access::sift_cm_trigger_info(fcinfo.as_ptr().cast());
         let mut ops = if info.trigger {

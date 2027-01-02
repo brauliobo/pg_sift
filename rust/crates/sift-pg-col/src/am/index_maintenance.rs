@@ -49,7 +49,7 @@ pub(super) unsafe extern "C" fn route_amcostestimate(
         });
     }
 }
-pub unsafe fn sift_r3_col_ops_first_build_phase(ops: &sift_abi::handles::SiftColFormatOps) -> i64 {
+pub fn sift_r3_col_ops_first_build_phase(ops: &sift_abi::handles::SiftColFormatOps) -> i64 {
     let format_flags = unsafe { access::sift_cm_format_flags(ptr::from_ref(ops).cast_mut().cast()) };
     format_flags.phase
 }
@@ -60,7 +60,7 @@ pub struct ColIndexStmt<'a> {
 }
 impl<'a> ColIndexStmt<'a> {
     /// The parse tree and its strings must stay live and unchanged through acquisition of the locks.
-    pub unsafe fn ordinary(parse: Option<&'a sift_abi::PgNode>) -> Option<Self> {
+    pub fn ordinary(parse: Option<&'a sift_abi::PgNode>) -> Option<Self> {
         unsafe {
             let info = access::sift_cm_index_statement(parse?.as_ptr().cast());
             let stmt = info.statement.cast::<IndexStmt>().as_ref()?;
@@ -151,7 +151,7 @@ fn parent_held_strong(relid: u32) -> Result<bool, SiftError> {
         Ok(c_i2 > 0)
     }
 }
-pub unsafe fn sift_r3_lock_prelock_parent_try(table: u32, att: i16, ops: &SiftColFormatOps) -> Result<(), SiftError> {
+pub fn sift_r3_lock_prelock_parent_try(table: u32, att: i16, ops: &SiftColFormatOps) -> Result<(), SiftError> {
     unsafe {
         if sift_r3_lock_held_by_me(table, SHARE_LOCK) || parent_held_strong(table)? {
             return Ok(());
@@ -242,7 +242,7 @@ sift_pg_base::pg_status! {
 }
 
 #[inline]
-pub unsafe fn sift_r3_lock_unlock_oid_try(oid: u32, mode: c_int) -> Result<(), SiftError> {
+pub fn sift_r3_lock_unlock_oid_try(oid: u32, mode: c_int) -> Result<(), SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_sys::pg::UnlockRelationOid(oid, mode)) }
 }
 

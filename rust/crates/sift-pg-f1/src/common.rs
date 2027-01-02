@@ -327,7 +327,7 @@ pub(crate) fn put_row<const N: usize>(
     vals: [usize; N],
     nulls: [bool; N],
 ) -> Result<(), SiftError> {
-    unsafe { sift_cpg_srf_put(&*rsi, &vals, &nulls) }
+    sift_cpg_srf_put(&*rsi, &vals, &nulls)
 }
 
 #[cfg(feature = "host-pg")]

@@ -253,7 +253,7 @@ pub struct KeyRun<'a> {
     pub meta_flag: u32,
 }
 
-pub unsafe fn write_run(
+pub fn write_run(
     KeyRun { rel, dict, pol, header, bulk, lo, n, old, format_minor, meta_flag }: KeyRun<'_>,
 ) -> Result<(), SiftError> {
     let nold = old.len() as i32;
@@ -336,7 +336,7 @@ pub fn sift_ks_unlock_merge_lock(rel: &HostRel) {
     unsafe { UnlockPage(rel.as_ptr(), SIFT_KEYSTORE_MERGE_LOCK_BLKNO, EXCLUSIVE_LOCK) };
 }
 
-pub(super) unsafe fn vs_refuse_rel(rel: &HostRel) {
+pub(super) fn vs_refuse_rel(rel: &HostRel) {
     // SAFETY: called only from PostgreSQL table AM callbacks with no Rust `Drop` frames on the stack.
     unsafe {
         pg_rs_call(rel.as_ptr(), |eb| {

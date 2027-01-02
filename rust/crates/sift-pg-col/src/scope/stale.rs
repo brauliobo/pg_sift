@@ -44,11 +44,11 @@ pub struct ScopeStaleState<'a> {
     entries: [Option<StaleScopeEntry<'a>>; SIFT_SCOPE_MAX],
     floored: Option<bool>,
 }
-pub unsafe fn sift_rs_scope_stale_begin<'a>(
+pub fn sift_rs_scope_stale_begin<'a>(
     index: &'a HostRel,
     mcxt: McxtRef<'a>,
 ) -> Result<Option<PgBox<'a, ScopeStaleState<'a>>>, SiftError> {
-    let Some((n, oid)) = (unsafe { super::host_b2::stale_scopes(index) })? else { return Ok(None) };
+    let Some((n, oid)) = (super::host_b2::stale_scopes(index))? else { return Ok(None) };
     if n > SIFT_SCOPE_MAX {
         return Err(SiftError::invariant("invalid scope count"));
     }
@@ -92,7 +92,7 @@ pub fn sift_rs_scope_refresh_balance(st: &ScopeStaleState<'_>) -> Result<(u64, f
             vouch_mask |= 1u64 << i;
         }
     }
-    let dc = unsafe { super::host_b2::dir_summary(st.index, st.entries.iter().flatten().count() as i64, vouch_mask) }?;
+    let dc = super::host_b2::dir_summary(st.index, st.entries.iter().flatten().count() as i64, vouch_mask)?;
     Ok((dc.paid, MAINT_HALF * super::host_b2::refresh_price(dc.rows, dc.entries, dc.columns)))
 }
 pub(super) fn sift_rs_scope_floor_stale(st: &mut ScopeStaleState<'_>) -> Result<bool, SiftError> {

@@ -123,7 +123,7 @@ fn km_store_close(m: &CSiftKeyMap, vs: PgRef<'_, SiftKeyStore>) -> Result<(), Si
 fn km_intern_batch(m: &CSiftKeyMap, batch: &sift_abi::handles::SiftCDict, codes: &mut [u32]) -> Result<(), SiftError> {
     let pol = unsafe { &*m.pol.as_ptr().cast::<sift_abi::handles::SiftCcPolicy>() };
     let vs = km_store_open(m)?;
-    let r = planner::pg_try(|| unsafe {
+    let r = planner::pg_try(|| {
         let _ = sift_pg_col::ks_catalog::sift_keystore_intern(vs, batch, pol, codes);
     });
     km_store_close(m, vs)?;

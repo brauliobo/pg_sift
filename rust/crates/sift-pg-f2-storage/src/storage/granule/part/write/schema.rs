@@ -244,7 +244,7 @@ pub unsafe fn sift_part_compressible_bytes(input: &CRows, data_bytes: u64) -> u6
     data_bytes.saturating_sub(raw)
 }
 pub fn sift_granule_xid_bounds(xmin: &[u32], gi: &mut CGranuleIn) {
-    unsafe {
+    {
         let (mut lo, mut hi, mut frozen) = (0u32, 0u32, true);
         for &x in xmin {
             if xid_is_normal(x) {

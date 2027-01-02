@@ -216,7 +216,7 @@ impl SiftColValueC {
     /// # Safety
     /// A string value: `v` is zero or the address of `len` live bytes.
     #[inline]
-    pub unsafe fn str_bytes(&self) -> &[u8] {
+    pub fn str_bytes(&self) -> &[u8] {
         // SAFETY: the caller upholds the contract.
         unsafe { sift_pg_base::guard::opt_slice(self.v as *const u8, self.len as usize) }
     }

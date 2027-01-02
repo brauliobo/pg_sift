@@ -43,7 +43,7 @@ use crate::am::relation_access::{
     sift_r3_proj_quote_ident, sift_r3_proj_source_qualname, sift_r3_proj_validate_stmt, sift_r3_require_stats_reader,
     sift_r3_shm_notes_copy, sift_r3_shm_put_row,
 };
-pub unsafe fn sift_rs_cache_stats(fcinfo: &sift_abi::HostCallInfo, scope_s: &str) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_cache_stats(fcinfo: &sift_abi::HostCallInfo, scope_s: &str) -> Result<(), sift_host::SiftError> {
     unsafe {
         let all = scope_s == "all";
         let shared = all || scope_s == "shared";
@@ -82,7 +82,7 @@ fn cbytes_of(buf: &[u8]) -> &[u8] {
     let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
     &buf[..end]
 }
-pub unsafe fn sift_rs_shared_memory(fcinfo: &sift_abi::HostCallInfo) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_shared_memory(fcinfo: &sift_abi::HostCallInfo) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_pg_base::host_result!(sift_r3_require_stats_reader(c"sift.shared_memory()".as_ptr()))?;
         crate::pg_prim::init_srf(fcinfo)?;
@@ -176,7 +176,7 @@ pub fn sift_rs_ix_att_pos(ix: &HostRel, att: i16) -> Result<c_int, SiftError> {
 
 /// # Safety
 /// Keep the relations and snapshot live until the scan ends.
-pub unsafe fn sift_rs_ixscan_init(
+pub fn sift_rs_ixscan_init(
     rel: &HostRel,
     ix: &HostRel,
     snap: &sift_abi::HostSnap,
@@ -210,7 +210,7 @@ pub unsafe fn sift_rs_ixscan_init(
 }
 /// # Safety
 /// The scan is live and the key arguments last until the next search.
-pub unsafe fn sift_rs_ixscan_rescan(s: &mut CSiftIxScan, keys: &mut [ScanKeyData]) -> Result<(), SiftError> {
+pub fn sift_rs_ixscan_rescan(s: &mut CSiftIxScan, keys: &mut [ScanKeyData]) -> Result<(), SiftError> {
     if keys.len() != s.nkeys as usize {
         return Err(SiftError::invariant("wrong number of index scan keys"));
     }
@@ -219,7 +219,7 @@ pub unsafe fn sift_rs_ixscan_rescan(s: &mut CSiftIxScan, keys: &mut [ScanKeyData
 }
 /// # Safety
 /// The scan has been started and has not ended.
-pub unsafe fn sift_rs_ixscan_next_slot(s: &mut CSiftIxScan) -> Result<Option<&HostSlot>, SiftError> {
+pub fn sift_rs_ixscan_next_slot(s: &mut CSiftIxScan) -> Result<Option<&HostSlot>, SiftError> {
     unsafe {
         if !s.ios {
             let slot = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
@@ -252,9 +252,9 @@ pub unsafe fn sift_rs_ixscan_next_slot(s: &mut CSiftIxScan) -> Result<Option<&Ho
 }
 /// # Safety
 /// The scan is live and projects two attributes.
-pub unsafe fn sift_rs_ixscan_next(s: &mut CSiftIxScan) -> Result<Option<[(usize, bool); 2]>, SiftError> {
+pub fn sift_rs_ixscan_next(s: &mut CSiftIxScan) -> Result<Option<[(usize, bool); 2]>, SiftError> {
     let [first, second] = s.att;
-    let Some(slot) = (unsafe { sift_rs_ixscan_next_slot(s) })? else { return Ok(None) };
+    let Some(slot) = (sift_rs_ixscan_next_slot(s))? else { return Ok(None) };
     let (mut a, mut b, mut na, mut nb) = (0, 0, false, false);
     unsafe {
         host_result!(sift_r3_ixscan_slot_pair(slot.as_ptr(), first, second, &mut a, &mut na, &mut b, &mut nb))?;
@@ -263,7 +263,7 @@ pub unsafe fn sift_rs_ixscan_next(s: &mut CSiftIxScan) -> Result<Option<[(usize,
 }
 /// # Safety
 /// End a live scan once, before its relations and snapshot are released.
-pub unsafe fn sift_rs_ixscan_end(s: &mut CSiftIxScan) -> Result<(), SiftError> {
+pub fn sift_rs_ixscan_end(s: &mut CSiftIxScan) -> Result<(), SiftError> {
     unsafe { host_result!(sift_r3_ixscan_end_pg(s)) }
 }
 

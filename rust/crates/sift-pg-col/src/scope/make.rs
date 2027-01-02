@@ -38,7 +38,7 @@ sift_pg_base::pg_backend_local! {
     };
 }
 pub fn sift_rs_scope_journal_managed(index: u32) -> Result<bool, SiftError> {
-    if !unsafe { super::host_b2::journal_managed_precheck(u64::from(index)) }? {
+    if !super::host_b2::journal_managed_precheck(u64::from(index))? {
         return Ok(false);
     }
     let gen_val = super::journal::catmemo_begin(2)?;
@@ -144,13 +144,13 @@ pub(super) fn sift_rs_scope_journal_make(
     btree: u32,
     make: c_int,
 ) -> Result<u32, SiftError> {
-    unsafe { super::host_b2::journal_make_lock_check(key_name, rel, i64::from(member), i64::from(key)) }?;
+    super::host_b2::journal_make_lock_check(key_name, rel, i64::from(member), i64::from(key))?;
     let (a, b) = if hop == 2 { (key, member) } else { (member, key) };
     let existing = sift_rs_scope_hop_journal(rel, hop, a, b, btree)?;
     if existing != 0 {
         return Ok(existing);
     }
-    unsafe {
+    {
         super::host_b2::journal_make_build_and_finish(
             key_name,
             rel,
@@ -173,11 +173,11 @@ pub fn sift_rs_scope_journal_drop_unused() -> Result<(), SiftError> {
         unsafe { pfree(ptr.cast()) };
     }
     for index in made {
-        unsafe { super::host_b2::journal_drop_one(u64::from(index)) }?;
+        super::host_b2::journal_drop_one(u64::from(index))?;
     }
     Ok(())
 }
-pub unsafe fn sift_rs_scope_journals_validate() -> Result<(), SiftError> {
+pub fn sift_rs_scope_journals_validate() -> Result<(), SiftError> {
     unsafe {
         let mut raw = ptr::null_mut();
         let mut n = 0u32;
@@ -219,6 +219,6 @@ pub unsafe fn sift_rs_scope_journals_validate() -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub unsafe fn sift_rs_scope_journal_alter(index: &HostRel) -> Result<(), SiftError> {
-    unsafe { super::host_b2::journal_alter_check(index) }
+pub fn sift_rs_scope_journal_alter(index: &HostRel) -> Result<(), SiftError> {
+    super::host_b2::journal_alter_check(index)
 }

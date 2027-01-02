@@ -26,21 +26,21 @@ use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::pg::guard;
 use sift_pg_base::pg::server::table_open;
 use sift_pg_sys::pg::pfree;
-pub unsafe fn th_tracks_addresses(index: &HostRel) -> Result<bool, SiftError> {
+pub fn th_tracks_addresses(index: &HostRel) -> Result<bool, SiftError> {
     unsafe {
         let ops = cm_col_ops(index)?;
         Ok(access::sift_cm_format_flags(ops.cast_mut()).tracks_addresses)
     }
 }
-pub unsafe fn th_track_ctid(index: &HostRel) -> Result<bool, SiftError> {
-    unsafe {
+pub fn th_track_ctid(index: &HostRel) -> Result<bool, SiftError> {
+    {
         let addrs = th_tracks_addresses(index)?;
         let rk = crate::am::relation_access::option_text(index, 21).0.unwrap_or(c"auto");
         Ok(crate::host::agg::sift_rs_col_track_ctid(addrs, rk))
     }
 }
 pub use crate::ks::sift_ks_advance_command as sift_r3_th_cci;
-pub unsafe fn th_may_make_heap_check(heap: &HostRel, index: &HostRel, concurrent: bool) -> Result<bool, SiftError> {
+pub fn th_may_make_heap_check(heap: &HostRel, index: &HostRel, concurrent: bool) -> Result<bool, SiftError> {
     unsafe {
         let iinfo = crate::am::relation_access::cm_rel_info(index.as_ptr());
         let hoid = heap.oid();
@@ -52,10 +52,10 @@ pub unsafe fn th_may_make_heap_check(heap: &HostRel, index: &HostRel, concurrent
         Ok(cc_i2 == 0)
     }
 }
-pub unsafe fn sift_r3_th_register_swap_xact() {
+pub fn sift_r3_th_register_swap_xact() {
     unsafe { access::sift_cm_th_register_swap_xact(true) };
 }
-pub unsafe fn sift_r3_th_unregister_swap_xact() {
+pub fn sift_r3_th_unregister_swap_xact() {
     unsafe { access::sift_cm_th_register_swap_xact(false) };
 }
 pub fn th_depend_index(trigger: u32, legacy: bool) -> Result<u32, SiftError> {
@@ -89,7 +89,7 @@ pub fn th_depend_index(trigger: u32, legacy: bool) -> Result<u32, SiftError> {
         res.map(|()| found)
     }
 }
-pub unsafe fn th_ric_find_origin(copy: u32, am: u32, seen: &[u32], register_cleanup: bool) -> Result<u32, SiftError> {
+pub fn th_ric_find_origin(copy: u32, am: u32, seen: &[u32], register_cleanup: bool) -> Result<u32, SiftError> {
     unsafe {
         let c_res = host_out(0u64, |out, eb| access::sift_cm_reindex_heap(u64::from(copy), u64::from(am), out, eb))?;
         if c_res == 0 {
@@ -257,7 +257,7 @@ pub unsafe extern "C" fn sift_col_track_trigger_index(trigger: u32) -> u32 {
         })
     }
 }
-pub unsafe fn sift_col_ric_record(copy: u32, am: u32) {
+pub fn sift_col_ric_record(copy: u32, am: u32) {
     unsafe { pg_global::result(|| sift_rs_col_ric_record(copy, am)) };
 }
 pub unsafe extern "C" fn sift_col_swap_origin_evidence(
@@ -292,7 +292,7 @@ pub unsafe extern "C" fn sift_col_swap_origin(heap: *mut HostRel, index: *mut Ho
     }
 }
 #[inline]
-pub unsafe fn sift_r3_th_usleep(usec: i64) {
+pub fn sift_r3_th_usleep(usec: i64) {
     unsafe { sift_pg_base::pg::externs::pg_usleep(usec as core::ffi::c_long) }
 }
 sift_pg_base::pg_status! {

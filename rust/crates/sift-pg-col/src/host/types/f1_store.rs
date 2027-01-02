@@ -121,7 +121,7 @@ impl SiftColSegmentC {
     ///
     /// # Safety
     /// `state` lives as long as the segment.
-    pub const unsafe fn set_state(&mut self, state: &SegPriv<'_>) {
+    pub const fn set_state(&mut self, state: &SegPriv<'_>) {
         self.private = ptr::from_ref(state).cast_mut().cast();
     }
     #[inline]

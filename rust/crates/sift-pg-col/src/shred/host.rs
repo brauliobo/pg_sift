@@ -175,7 +175,7 @@ fn read_u32_le(bytes: &[u8], off: usize) -> Option<u32> {
 impl<'a> JbContainer<'a> {
     /// # Safety
     /// `jb` must point to a valid detoasted 4-byte-header PostgreSQL `Jsonb` varlena for `'a`.
-    pub(crate) unsafe fn from_pg_jsonb(
+    pub(crate) fn from_pg_jsonb(
         jb: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Jsonb>>,
     ) -> Result<Self, SiftError> {
         let jb = jb.ok_or_else(|| SiftError::invalid("null jsonb pointer"))?.as_ptr();
@@ -395,7 +395,7 @@ pub(super) struct EventGuard<'a> {
 }
 impl<'a> EventGuard<'a> {
     /// The value and its backing bytes must remain live until all frames entered here have been popped.
-    pub(super) unsafe fn enter(shred: &'a mut CSiftShred, value: &'a PgJbv) -> Self {
+    pub(super) fn enter(shred: &'a mut CSiftShred, value: &'a PgJbv) -> Self {
         let previous = shred.ev.replace(PayloadEvent(value.into()));
         Self { shred, previous, _value: value }
     }

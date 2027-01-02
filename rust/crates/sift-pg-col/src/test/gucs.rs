@@ -126,7 +126,7 @@ unsafe extern "C-unwind" fn show_open_stats() -> *const c_char {
 }
 /// # Safety
 /// Call once from `_PG_init`.
-pub unsafe fn define_test_settings() {
+pub fn define_test_settings() {
     let bools: &[(&'static CStr, &'static CStr, *mut bool, bool)] = &[
         (c"sift.test_legacy_part_tail", c"Testing: new Format 2 relations store tail pointers in the manifest instead of in PartTail pages.", &raw mut sift_test_legacy_part_tail, false),
         (c"sift.test_io_read_stream", c"Testing: off, the blocks of a part are read one ReadBuffer after another in the order a ReadStream would ask for them (the answers are the same).", &raw mut sift_test_io_read_stream, true),

@@ -94,13 +94,13 @@ fn put_shred_row(
     ];
     unsafe { sift_cpg_srf_put(&*rsi.as_ptr(), &vals, &nulls) }
 }
-unsafe fn parse_spec(spec_text: &CStr) -> Result<&CSiftShredSpec, SiftError> {
+fn parse_spec(spec_text: &CStr) -> Result<&CSiftShredSpec, SiftError> {
     let spec = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
         sift_rs_shred_spec_parse(spec_text.as_ptr(), false, output, eb)
     })?;
     unsafe { spec.as_ref() }.ok_or_else(|| SiftError::invalid("missing shred specification"))
 }
-pub(super) unsafe fn sift_rs_test_shred(
+pub(super) fn sift_rs_test_shred(
     fcinfo: &HostCallInfo,
     jb: JbContainer<'_>,
     spec_text: &CStr,
@@ -175,7 +175,7 @@ pub(super) unsafe fn sift_rs_test_shred(
         Ok(())
     }
 }
-pub(super) unsafe fn sift_rs_test_shred_payloads(
+pub(super) fn sift_rs_test_shred_payloads(
     fcinfo: &HostCallInfo,
     jb: JbContainer<'_>,
     spec_text: &CStr,
@@ -210,7 +210,7 @@ pub(super) unsafe fn sift_rs_test_shred_payloads(
         Ok(())
     }
 }
-pub(super) unsafe fn sift_rs_test_shred_recheck(
+pub(super) fn sift_rs_test_shred_recheck(
     fcinfo: &HostCallInfo,
     jb: JbContainer<'_>,
     spec_text: &CStr,
@@ -260,11 +260,11 @@ pub(super) unsafe fn sift_rs_test_shred_recheck(
         Ok(())
     }
 }
-unsafe fn with_shred_srf<F>(fcinfo: &HostCallInfo, spec_text: &CStr, f: F) -> Result<(), SiftError>
+fn with_shred_srf<F>(fcinfo: &HostCallInfo, spec_text: &CStr, f: F) -> Result<(), SiftError>
 where
     F: FnOnce(&mut CSiftShred, crate::pg_prim::Rows<'_>) -> Result<(), SiftError>,
 {
-    unsafe {
+    {
         let spec = parse_spec(spec_text)?;
         let mut owner = CSiftShred::create(Some(spec), None, false)?;
         let sh = owner.in_place();
@@ -272,7 +272,7 @@ where
         f(sh, rsi)
     }
 }
-pub(super) unsafe fn sift_rs_test_shred_summary(
+pub(super) fn sift_rs_test_shred_summary(
     fcinfo: &HostCallInfo,
     jb: JbContainer<'_>,
     spec_text: &CStr,
@@ -336,7 +336,7 @@ pub(super) struct DynJsonbProbe<'a> {
     pub val: i64,
     pub text: &'a [u8],
 }
-pub(super) unsafe fn sift_rs_test_dyn_jsonb_roundtrip<'a>(
+pub(super) fn sift_rs_test_dyn_jsonb_roundtrip<'a>(
     rsi: crate::pg_prim::Rows<'_>,
     limits: (i32, i32),
     probe: DynJsonbProbe<'_>,

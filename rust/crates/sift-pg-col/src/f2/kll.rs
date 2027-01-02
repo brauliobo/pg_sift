@@ -177,12 +177,7 @@ pub unsafe extern "C" fn sift_f2_kll_add_col(
         });
     }
 }
-pub unsafe fn sift_f2_kll_add_granule(
-    build: &mut CSiftF2KllBuild<'_>,
-    view: &CGranuleView,
-    kinds: &[c_int],
-    scales: &[u8],
-) {
+pub fn sift_f2_kll_add_granule(build: &mut CSiftF2KllBuild<'_>, view: &CGranuleView, kinds: &[c_int], scales: &[u8]) {
     unsafe {
         pg_global::result(|| {
             let nrows = usize::from((*view.hdr).nrows);
@@ -236,10 +231,7 @@ pub fn sift_rs_f2_kll_add_section(build: &mut CSiftF2KllBuild<'_>) -> Option<CSe
     Some(CSecInput { tag: 0x020C, data: data.as_ptr(), len: data.len() as u64, ..CSecInput::default() })
 }
 /// The current context must stay live until the returned section is dropped.
-pub unsafe fn sift_rs_f2_kll_load<'a>(
-    rel: &'a HostRel,
-    part: &'a CSiftPart,
-) -> Result<Option<PgSlice<'a, u8>>, SiftError> {
+pub fn sift_rs_f2_kll_load<'a>(rel: &'a HostRel, part: &'a CSiftPart) -> Result<Option<PgSlice<'a, u8>>, SiftError> {
     if part.secdir().binary_search_by_key(&0x020C, |e| e.tag).is_err() {
         return Ok(None);
     }
@@ -255,7 +247,7 @@ pub unsafe fn sift_rs_f2_kll_load<'a>(
     let st = unsafe { sift_r3_kll_damage_data(rel, part_gen, &mut eb) };
     Err(sift_pg_base::guard::err_from_buf(st, &eb))
 }
-pub unsafe fn sift_f2_kll_load<'a>(rel: &'a HostRel, part: &'a CSiftPart) -> Option<PgSlice<'a, u8>> {
+pub fn sift_f2_kll_load<'a>(rel: &'a HostRel, part: &'a CSiftPart) -> Option<PgSlice<'a, u8>> {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), None, |section| {
             *section = sift_rs_f2_kll_load(rel, part)?;
@@ -263,7 +255,7 @@ pub unsafe fn sift_f2_kll_load<'a>(rel: &'a HostRel, part: &'a CSiftPart) -> Opt
         })
     }
 }
-pub unsafe fn sift_f2_kll_merge_col(section: &[u8], col: u16, dst: &mut SiftKll) -> bool {
+pub fn sift_f2_kll_merge_col(section: &[u8], col: u16, dst: &mut SiftKll) -> bool {
     sec_find(section, col, SIFT_KLL_WHOLE_PART)
         .ok()
         .flatten()
@@ -277,7 +269,7 @@ pub fn kll_section_has_all_cols(section: &[u8], cols: &[u16]) -> Result<bool, Si
     }
     Ok(true)
 }
-pub unsafe fn sift_rs_f2_kll_merge_part(
+pub fn sift_rs_f2_kll_merge_part(
     build: &mut CSiftF2KllBuild<'_>,
     rel: &HostRel,
     part: &CSiftPart,
@@ -286,7 +278,7 @@ pub unsafe fn sift_rs_f2_kll_merge_part(
     if desc._rest[..8] != [0; 8] {
         return Ok(false);
     }
-    let Some(section) = (unsafe { sift_rs_f2_kll_load(rel, part)? }) else {
+    let Some(section) = sift_rs_f2_kll_load(rel, part)? else {
         return Ok(false);
     };
     let cols = &build.cols.col[..build.sketches.len()];
@@ -294,7 +286,7 @@ pub unsafe fn sift_rs_f2_kll_merge_part(
         return Ok(false);
     }
     for (&col, sk) in cols.iter().zip(build.sketches.iter_mut()) {
-        if !unsafe { sift_f2_kll_merge_col(&section, col, sk) } {
+        if !sift_f2_kll_merge_col(&section, col, sk) {
             return Err(SiftError::invariant("sift: a quantile sketch checked is missing"));
         }
     }

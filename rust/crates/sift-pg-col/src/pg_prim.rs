@@ -50,7 +50,7 @@ fn array_datum(mut datums: Vec<usize>, oid: u32) -> Result<usize, SiftError> {
 ///
 /// # Safety
 /// `vals` and `nulls` have one entry for each column of `rsi`, of its type.
-pub unsafe fn sift_cpg_srf_put(rsi: &sys::ReturnSetInfo, vals: &[usize], nulls: &[bool]) -> Result<(), SiftError> {
+pub fn sift_cpg_srf_put(rsi: &sys::ReturnSetInfo, vals: &[usize], nulls: &[bool]) -> Result<(), SiftError> {
     let (vals, nulls) = (vals.as_ptr().cast_mut(), nulls.as_ptr().cast_mut());
     // SAFETY: the caller upholds the contract.
     Ok(guard(|| unsafe { pg_server::tuplestore_putvalues(rsi.setResult, rsi.setDesc.cast(), vals, nulls) })?)
@@ -199,7 +199,7 @@ pub use crate::pg::externs::{sift_host_buffile_read_exact, sift_host_buffile_wri
 pub type Rows<'a> = sift_pg_base::pg::borrow::PgRef<'a, sift_pg_base::sys::pg::ReturnSetInfo>;
 /// # Safety
 /// The call returns a set and no result is materialized for it yet.
-pub unsafe fn init_srf(fcinfo: &HostCallInfo) -> Result<Rows<'_>, SiftError> {
+pub fn init_srf(fcinfo: &HostCallInfo) -> Result<Rows<'_>, SiftError> {
     // SAFETY: the caller upholds the contract, and a `&HostCallInfo` is the running call.
     let rsi = guard(|| unsafe {
         pg_server::InitMaterializedSRF(fcinfo.as_ptr(), 0);

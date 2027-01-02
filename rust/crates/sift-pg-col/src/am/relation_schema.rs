@@ -230,7 +230,7 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
 }
 /// # Safety
 /// The open index must use the column access method.
-pub unsafe fn sift_r3_rel_build_with_try<'a>(
+pub fn sift_r3_rel_build_with_try<'a>(
     index: &HostRel,
     mcxt: McxtRef<'a>,
     present: u32,
@@ -261,7 +261,7 @@ pub fn sift_r3_rel_set_status_flags(rel: BuiltRelation<'_>, stale: bool, out_fla
     rel.0.out = out_flag;
     ptr::from_mut(rel.0).cast()
 }
-pub unsafe fn sift_r3_rel_rekey_run_try(
+pub fn sift_r3_rel_rekey_run_try(
     index: &HostRel,
     attno: c_int,
     from: &core::ffi::CStr,

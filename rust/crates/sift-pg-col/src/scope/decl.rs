@@ -71,8 +71,7 @@ fn recorded_btree(index_oid: u32, rel: &HostRel, member: i16, key: i16) -> Resul
     if cached != 0 {
         return Ok(cached);
     }
-    let btree =
-        unsafe { super::host_a2::find_recorded_btree(rel, u64::from(index_oid), i64::from(member), i64::from(key)) }?;
+    let btree = super::host_a2::find_recorded_btree(rel, u64::from(index_oid), i64::from(member), i64::from(key))?;
     if btree == 0 {
         return Ok(0);
     }
@@ -105,7 +104,7 @@ fn open_path(
     spec: &SiftScopeSpec,
     path: i32,
 ) -> Result<(OpenRel, [i16; 2]), SiftError> {
-    let (rel, a, b) = unsafe {
+    let (rel, a, b) = {
         if path == 0 {
             super::declaration::scope_relation_rs(heap, index, spec)?
         } else {
@@ -114,7 +113,7 @@ fn open_path(
     };
     Ok((rel, [a, b]))
 }
-pub unsafe fn sift_rs_scope_path_index(
+pub fn sift_rs_scope_path_index(
     heap: &HostRel,
     index: &HostRel,
     spec: &SiftScopeSpec,
@@ -148,12 +147,7 @@ fn push_unique(v: &mut Vec<u32>, oid: u32) {
         v.push(oid);
     }
 }
-pub unsafe fn sift_rs_scope_resolve(
-    heap: &HostRel,
-    index: &HostRel,
-    sticky: bool,
-    make: c_int,
-) -> Result<(), SiftError> {
+pub fn sift_rs_scope_resolve(heap: &HostRel, index: &HostRel, sticky: bool, make: c_int) -> Result<(), SiftError> {
     unsafe {
         let (pc_count, pc_owner, is_col) = super::host_a3::resolve_precheck(heap, index, sticky)?;
         let nscopes = pc_count as usize;
@@ -284,13 +278,13 @@ pub unsafe fn sift_rs_scope_resolve(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_scope_alter(heap: &HostRel, index: &HostRel) -> Result<(), SiftError> {
-    if unsafe { sift_rs_scope_stamp_key(index) }? {
-        unsafe { super::host_a3::alter_check_major(index) }?;
+pub fn sift_rs_scope_alter(heap: &HostRel, index: &HostRel) -> Result<(), SiftError> {
+    if sift_rs_scope_stamp_key(index)? {
+        super::host_a3::alter_check_major(index)?;
     }
-    unsafe { sift_rs_scope_resolve(heap, index, true, SIFT_JOURNAL_PLAIN) }?;
+    sift_rs_scope_resolve(heap, index, true, SIFT_JOURNAL_PLAIN)?;
     sift_rs_scope_journal_drop_unused()?;
-    unsafe { sift_rs_scope_start(index, false) }
+    sift_rs_scope_start(index, false)
 }
 fn declaration(index: &HostRel, scope: i32) -> Result<(i32, Option<ptr::NonNull<SiftScopeSpec>>), SiftError> {
     let (count, spec) = sift_pg_base::guard::host_out((0, ptr::null_mut()), |(count, spec), eb| unsafe {
@@ -303,29 +297,29 @@ pub(super) fn specs_count(index: &HostRel) -> Result<c_int, SiftError> {
 }
 /// # Safety
 /// Finish using the declaration before another cache lookup can evict it.
-pub(super) unsafe fn spec_at(index: &HostRel, scope: i32) -> Result<&SiftScopeSpec, SiftError> {
+pub(super) fn spec_at(index: &HostRel, scope: i32) -> Result<&SiftScopeSpec, SiftError> {
     let spec = declaration(index, scope)?.1.ok_or_else(|| SiftError::invariant("missing scope declaration"))?;
     // SAFETY: the caller limits the borrow to the lifetime of this cache entry.
     Ok(unsafe { spec.as_ref() })
 }
-pub unsafe fn sift_rs_scope_coded(index: &HostRel) -> Result<bool, SiftError> {
+pub fn sift_rs_scope_coded(index: &HostRel) -> Result<bool, SiftError> {
     for c in 0..specs_count(index)? {
-        let (key, member) = unsafe { super::host_a3::scope_text_columns(index, i64::from(c)) }?;
+        let (key, member) = super::host_a3::scope_text_columns(index, i64::from(c))?;
         if key || member {
             return Ok(true);
         }
     }
     Ok(false)
 }
-pub unsafe fn sift_rs_scope_stamp_key(index: &HostRel) -> Result<bool, SiftError> {
+pub fn sift_rs_scope_stamp_key(index: &HostRel) -> Result<bool, SiftError> {
     for ord in 0..specs_count(index)? {
-        if unsafe { super::host_a3::stamp_key_of(index, i64::from(ord)) }? {
+        if super::host_a3::stamp_key_of(index, i64::from(ord))? {
             return Ok(true);
         }
     }
     Ok(false)
 }
-pub unsafe fn sift_rs_scope_leaves(
+pub fn sift_rs_scope_leaves(
     index: &HostRel,
     defs: &mut [SiftColDef],
     first: c_int,
@@ -342,7 +336,7 @@ pub unsafe fn sift_rs_scope_leaves(
     }
     let mut n = first;
     for (c, slot) in leaf[..nsp as usize].iter_mut().enumerate() {
-        defs[n as usize] = unsafe { super::host_a3::init_scope_leaf(index, c as i64, n) }?;
+        defs[n as usize] = super::host_a3::init_scope_leaf(index, c as i64, n)?;
         *slot = n;
         n += 1;
     }
@@ -350,7 +344,7 @@ pub unsafe fn sift_rs_scope_leaves(
     let time = time_leaf(&cols[..first as usize]);
     for (c, &own) in leaf[..nsp as usize].iter().enumerate() {
         let row = &mut kept[c][..cols.len()];
-        if let Some(atts) = unsafe { super::host_a3::scope_kept_data(index, c as i64) }? {
+        if let Some(atts) = super::host_a3::scope_kept_data(index, c as i64)? {
             for (id, (keep, col)) in row.iter_mut().zip(cols).enumerate() {
                 *keep = if col.flags & SIFT_COLD_SCOPE != 0 {
                     id as c_int == own
@@ -365,7 +359,7 @@ pub unsafe fn sift_rs_scope_leaves(
     Ok((nsp, n))
 }
 pub fn scope_pairs_multiset(index: &HostRel, ord: i32) -> Result<bool, SiftError> {
-    let spec = unsafe { spec_at(index, ord)? };
+    let spec = spec_at(index, ord)?;
     sift_rs_scope_pairs_multiset(index, spec)
 }
 
@@ -376,16 +370,16 @@ pub(super) fn sift_rs_scope_pairs_multiset(index: &HostRel, spec: &SiftScopeSpec
         return Ok(false);
     }
     if !mc_has_heap {
-        let (_, _, _, bt) = unsafe { super::host_a2::table_pairs_btree(index, spec) }?;
+        let (_, _, _, bt) = super::host_a2::table_pairs_btree(index, spec)?;
         return Ok(bt == 0);
     }
-    let (rel, a, b) = unsafe { super::host_a3::pairs_multiset_index(index, spec) }?;
+    let (rel, a, b) = super::host_a3::pairs_multiset_index(index, spec)?;
     let bt = recorded_btree(index.oid(), &rel, a, b)?;
     drop(rel);
     let uniq = if bt != 0 { super::host_a3::btree_unique(u64::from(bt))? } else { false };
     Ok(bt == 0 || !uniq)
 }
-pub unsafe fn sift_rs_scope_legs_find(index: &HostRel, scope: c_int) -> Result<([SiftScopeLegC; 2], c_int), SiftError> {
+pub fn sift_rs_scope_legs_find(index: &HostRel, scope: c_int) -> Result<([SiftScopeLegC; 2], c_int), SiftError> {
     let mut legs = [SiftScopeLegC::default(); 2];
     unsafe {
         let spec = spec_at(index, scope)?;

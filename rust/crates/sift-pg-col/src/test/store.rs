@@ -45,7 +45,7 @@ pub(super) fn run_store_alloc_cache(
 ) -> Result<usize, SiftError> {
     match sub {
         0 => {
-            let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
+            let rsi = crate::pg_prim::init_srf(fcinfo)?;
             let (g, rel, outfn, batches, naggs) = unsafe {
                 let mut c_p1 = Default::default();
                 let mut c_p2 = Default::default();
@@ -201,7 +201,7 @@ pub(super) fn run_store_alloc_cache(
         }
         _ => {
             let rel = crate::test::misc::open_arg_relation(fcinfo, ACCESS_SHARE)?;
-            let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
+            let rsi = crate::pg_prim::init_srf(fcinfo)?;
             let c_b0: bool = false;
             let mut c_b1: bool = false;
             let mut c_d0: f64 = 0.0;
@@ -385,7 +385,7 @@ pub(super) fn run_part_op(sub: i64, fcinfo: &sift_abi::HostCallInfo) -> Result<u
 pub fn dispatch_extra_test(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &mut bool) -> Result<usize, SiftError> {
     match id {
         141 => {
-            let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
+            let rsi = crate::pg_prim::init_srf(fcinfo)?;
             let workers = fcinfo.args().value::<i32>(5);
             let sum_att = if fcinfo.args().is_null(2) { 0 } else { fcinfo.args().value::<i32>(2) };
             let mut parts =
@@ -491,7 +491,7 @@ pub(super) fn visibility_counts(fcinfo: &sift_abi::HostCallInfo) -> Result<usize
 pub(super) fn leaf_stats(fcinfo: &sift_abi::HostCallInfo, sub: i64) -> Result<usize, SiftError> {
     let mut result = 0;
     if sub == 0 {
-        let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
+        let rsi = crate::pg_prim::init_srf(fcinfo)?;
         let idx = crate::test::scope::open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 0)?;
         let r = (|| -> Result<(), SiftError> {
             let pre = unsafe { col_pre_stats_impl(&*idx.cast(), false) }?;

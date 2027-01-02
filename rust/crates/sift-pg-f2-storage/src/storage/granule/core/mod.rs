@@ -113,7 +113,7 @@ pub unsafe extern "C" fn sift_granule_prepare_dicts(v: *mut CGranuleView, want: 
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_xid_to_fxid(xid: u32) -> u64 {
-    unsafe { sift_f2d_gran_xid_to_fxid(xid) }
+    sift_f2d_gran_xid_to_fxid(xid)
 }
 pub unsafe extern "C" fn sift_colin_slice(c: *const CColIn, from: c_int) -> CColIn {
     unsafe {
@@ -223,7 +223,7 @@ pub(crate) unsafe fn open_part_prefix(
     let mut view = unsafe { open_granule_header(rec, len, desc) }?;
     view.dict_rel = core::ptr::from_ref(reader.rel).cast_mut().cast();
     view.dict_part = reader.part.raw().as_ptr().cast_const().cast();
-    view.load_dict = unsafe { sift_f2d_gran_part_dict_load_fn() };
+    view.load_dict = sift_f2d_gran_part_dict_load_fn();
     Ok(view)
 }
 pub unsafe fn sift_rs_granule_tids_head(v: &CGranuleView, out: &mut [u64]) -> Result<(), sift_host::SiftError> {

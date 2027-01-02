@@ -287,7 +287,7 @@ pub(crate) unsafe fn part_put_str_dict_impl(
     d: &CR3DictEnc,
     pol: &CCcPolicy,
 ) -> Result<CDictsEntry, SiftError> {
-    unsafe {
+    {
         let dn = d.n;
         let nchunks = dn.div_ceil(SIFT_DICTS_CHUNK);
 
@@ -476,5 +476,5 @@ pub(crate) fn granule_summarize_impl(
     }
 }
 fn append_pod_buf<T>(buf: &mut CPartBuf, val: &T) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_r3_gpw_buf_append_try(buf, core::slice::from_ref(val))) }
+    host_result!(sift_r3_gpw_buf_append_try(buf, core::slice::from_ref(val)))
 }

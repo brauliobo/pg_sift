@@ -28,7 +28,7 @@ use sift_pg_core::abi::SiftColDef;
 use sift_pg_sys::pg::get_attnum;
 use std::collections::HashSet;
 use std::format;
-pub(super) unsafe fn resolve_precheck(
+pub(super) fn resolve_precheck(
     heap: &sift_abi::HostRel,
     idx: &sift_abi::HostRel,
     sticky: bool,
@@ -69,7 +69,7 @@ pub(super) unsafe fn resolve_precheck(
         Ok((sp_n, owner, sift_col_is_index(idx.as_ptr())))
     }
 }
-pub(super) unsafe fn sync_edges(rel: &sift_abi::HostRel, arg_keep: &[u32]) -> Result<(), SiftError> {
+pub(super) fn sync_edges(rel: &sift_abi::HostRel, arg_keep: &[u32]) -> Result<(), SiftError> {
     unsafe {
         let idx_oid = rel.oid();
         let mut keep = std::vec::Vec::new();
@@ -130,7 +130,7 @@ pub(super) unsafe fn sync_edges(rel: &sift_abi::HostRel, arg_keep: &[u32]) -> Re
         crate::ks::sift_ks_advance_command()
     }
 }
-pub(super) unsafe fn record_limits(idx: &sift_abi::HostRel) -> Result<(), SiftError> {
+pub(super) fn record_limits(idx: &sift_abi::HostRel) -> Result<(), SiftError> {
     unsafe {
         let count = specs_count(idx)?;
         let mut txt = std::string::String::new();
@@ -155,7 +155,7 @@ pub(super) unsafe fn record_limits(idx: &sift_abi::HostRel) -> Result<(), SiftEr
         Ok(())
     }
 }
-pub(super) unsafe fn alter_check_major(arg_index: &sift_abi::HostRel) -> Result<(), SiftError> {
+pub(super) fn alter_check_major(arg_index: &sift_abi::HostRel) -> Result<(), SiftError> {
     let major = host_out(0u64, |o, eb| unsafe { access::sift_cm_major(arg_index.as_ptr().cast(), o, eb) })?;
     if major as u16 != COL_FORMAT2_MAJOR {
         raise_err(
@@ -167,16 +167,13 @@ pub(super) unsafe fn alter_check_major(arg_index: &sift_abi::HostRel) -> Result<
     }
     Ok(())
 }
-pub(super) unsafe fn scope_text_columns(
-    arg_index: &sift_abi::HostRel,
-    arg_ordinal: i64,
-) -> Result<(bool, bool), SiftError> {
-    unsafe {
+pub(super) fn scope_text_columns(arg_index: &sift_abi::HostRel, arg_ordinal: i64) -> Result<(bool, bool), SiftError> {
+    {
         let spec = spec_at(arg_index, arg_ordinal as i32)?;
         Ok((col_is_text(arg_index, spec, true)?, col_is_text(arg_index, spec, false)?))
     }
 }
-pub(super) unsafe fn stamp_key_of(idx: &sift_abi::HostRel, arg_ordinal: i64) -> Result<bool, SiftError> {
+pub(super) fn stamp_key_of(idx: &sift_abi::HostRel, arg_ordinal: i64) -> Result<bool, SiftError> {
     unsafe {
         let spec = spec_at(idx, arg_ordinal as i32)?;
         let sv = read_spec(spec, 0);
@@ -194,7 +191,7 @@ pub(super) unsafe fn stamp_key_of(idx: &sift_abi::HostRel, arg_ordinal: i64) -> 
         Ok(sift_scope_word_type(ty) && !sift_conn_integer_type(ty))
     }
 }
-pub(super) unsafe fn init_scope_leaf(
+pub(super) fn init_scope_leaf(
     idx: &sift_abi::HostRel,
     arg_ordinal: i64,
     arg_column: i32,
@@ -233,10 +230,7 @@ pub(super) unsafe fn init_scope_leaf(
         Ok(def)
     }
 }
-pub(super) unsafe fn scope_kept_data(
-    idx: &sift_abi::HostRel,
-    arg_ordinal: i64,
-) -> Result<Option<HashSet<i16>>, SiftError> {
+pub(super) fn scope_kept_data(idx: &sift_abi::HostRel, arg_ordinal: i64) -> Result<Option<HashSet<i16>>, SiftError> {
     unsafe {
         let spec = spec_at(idx, arg_ordinal as i32)?;
         let sv = read_spec(spec, 0);
@@ -260,7 +254,7 @@ pub(super) unsafe fn scope_kept_data(
         Ok(Some(atts))
     }
 }
-pub(super) unsafe fn pairs_multiset_index(
+pub(super) fn pairs_multiset_index(
     arg_index: &sift_abi::HostRel,
     arg_spec: &SiftScopeSpec,
 ) -> Result<(sift_pg_base::pg::OpenRel, i16, i16), SiftError> {

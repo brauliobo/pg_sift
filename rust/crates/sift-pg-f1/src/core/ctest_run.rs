@@ -115,7 +115,7 @@ fn istr_candidates(c: &Chunk<'_>, op: c_int, p: &SiftColPredC) -> Result<Option<
     let mut cand = vec![0u64; nw];
     let k0 = if p.nvals > 0 && !p.vals.is_null() {
         let c0 = unsafe { &*p.vals };
-        str_prefix(unsafe { c0.str_bytes() })
+        str_prefix(c0.str_bytes())
     } else {
         0
     };
@@ -124,7 +124,7 @@ fn istr_candidates(c: &Chunk<'_>, op: c_int, p: &SiftColPredC) -> Result<Option<
         SIFT_COL_CMP_IN => {
             let mut one = vec![0u64; nw];
             for ci in unsafe { sift_pg_base::guard::opt_slice(p.vals, p.nvals.max(0) as usize) } {
-                let ki = str_prefix(unsafe { ci.str_bytes() });
+                let ki = str_prefix(ci.str_bytes());
                 one.fill(0);
                 cc.filter(ki, ki, &mut one)?;
                 for w in 0..nw {
@@ -139,7 +139,7 @@ fn istr_candidates(c: &Chunk<'_>, op: c_int, p: &SiftColPredC) -> Result<Option<
             let mut pad = [0xFFu8; 8];
             let copy = (c0.len as usize).min(8);
             if copy > 0 {
-                pad[..copy].copy_from_slice(unsafe { &c0.str_bytes()[..copy] });
+                pad[..copy].copy_from_slice(&c0.str_bytes()[..copy]);
             }
             let hi = if c0.len >= 8 { k0 } else { str_prefix(&pad) };
             cc.filter(k0, hi, &mut cand)?;

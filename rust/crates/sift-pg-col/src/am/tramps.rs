@@ -188,8 +188,8 @@ pub unsafe extern "C" fn sift_col_options_key_cut_auto(index: *mut sift_abi::Hos
         key_cut_is_auto(kc_off as i32, kk_off as i32, kc_p.map(|p| p.to_str().unwrap_or("")))
     }
 }
-pub unsafe fn sift_col_paths_unresolved(index: &sift_abi::HostRel) -> bool {
-    unsafe { paths_is_unresolved(option_text(index, 0).0.and_then(|p| p.to_str().ok()).unwrap_or("")) }
+pub fn sift_col_paths_unresolved(index: &sift_abi::HostRel) -> bool {
+    paths_is_unresolved(option_text(index, 0).0.and_then(|p| p.to_str().ok()).unwrap_or(""))
 }
 pub unsafe extern "C" fn sift_col_paths_redecide(index: *mut sift_abi::HostRel) -> bool {
     unsafe {
@@ -225,7 +225,7 @@ pub unsafe extern "C" fn sift_ix_att_pos(ix: *mut sift_abi::HostRel, att: i16) -
         })
     }
 }
-pub unsafe fn sift_ixscan_init(
+pub fn sift_ixscan_init(
     rel: &sift_abi::HostRel,
     ix: &sift_abi::HostRel,
     snap: &sift_abi::HostSnap,

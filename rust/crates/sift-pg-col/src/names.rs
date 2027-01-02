@@ -59,7 +59,7 @@ pub fn sift_flip7_quote_identifier(ident: &CStr) -> std::ffi::CString {
     sift_r3_proj_quote_ident(ident).unwrap_or_else(|_| ident.to_owned())
 }
 
-pub unsafe fn rewrite_option(mode: NamesMode, text: &CStr, host: u32, chg: &SiftNameChange) -> Option<String> {
+pub fn rewrite_option(mode: NamesMode, text: &CStr, host: u32, chg: &SiftNameChange) -> Option<String> {
     // The DDL command owns the change strings throughout this rewrite.
     unsafe {
         let change = NameChange {
@@ -246,7 +246,7 @@ pub unsafe extern "C" fn sift_names_rewrite_expr(
     }
 }
 
-pub unsafe fn suggest_spec_try(
+pub fn suggest_spec_try(
     rel: &HostRel,
     attno: i16,
     col: &CStr,

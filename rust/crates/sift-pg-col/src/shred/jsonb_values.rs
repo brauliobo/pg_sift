@@ -32,7 +32,7 @@ pub(crate) fn sift_r3_recheck_numeric_int8(num: JbNumeric<'_>) -> (i64, bool) {
     (out, err_flag)
 }
 
-pub unsafe fn sift_flip7_jsonb_desc_attr_info(desc: &sift_abi::PgTupleDesc, attno: c_int) -> Option<(&CStr, bool)> {
+pub fn sift_flip7_jsonb_desc_attr_info(desc: &sift_abi::PgTupleDesc, attno: c_int) -> Option<(&CStr, bool)> {
     unsafe {
         let aq = attribute_info(ptr::from_ref(desc).cast_mut().cast(), attno as i16);
         let array = values::sift_cm_jsonb_desc_attr_info(u64::from(aq.type_oid));
@@ -48,14 +48,14 @@ pub fn sift_flip7_jsonb_spec_parse<'a>(cx: McxtRef<'a>, cleaned: &CStr) -> Resul
     }
 }
 
-pub unsafe fn sift_flip7_jsonb_index_desc(index: &sift_abi::HostRel) -> (&sift_abi::PgTupleDesc, c_int) {
+pub fn sift_flip7_jsonb_index_desc(index: &sift_abi::HostRel) -> (&sift_abi::PgTupleDesc, c_int) {
     unsafe {
         let info = cm_rel_info(index.as_ptr().cast());
         (&*info.desc.cast(), info.natts as c_int)
     }
 }
 
-pub unsafe fn sift_flip7_jsonb_present_mask(index: &sift_abi::HostRel, which: c_int, no_present: bool) -> u32 {
+pub fn sift_flip7_jsonb_present_mask(index: &sift_abi::HostRel, which: c_int, no_present: bool) -> u32 {
     if which == SIFT_COL_PRESENT_NONE || (which == SIFT_COL_PRESENT_NULLABLE && no_present) {
         return 0;
     }
@@ -79,7 +79,7 @@ pub unsafe fn sift_flip7_jsonb_present_mask(index: &sift_abi::HostRel, which: c_
     }
 }
 
-pub unsafe fn sift_flip7_jsonb_shred_ensure<'a>(
+pub fn sift_flip7_jsonb_shred_ensure<'a>(
     cx: McxtRef<'a>,
     spec: &'a CSiftShredSpec,
     keep_payloads: bool,
@@ -98,7 +98,7 @@ pub unsafe fn sift_flip7_jsonb_shred_ensure<'a>(
     }
 }
 
-pub unsafe fn sift_flip7_jsonb_shred_row_fill<'cx>(
+pub fn sift_flip7_jsonb_shred_row_fill<'cx>(
     sh: &mut CSiftShred,
     cx: McxtRef<'cx>,
     attrs: &[ShredAttr],
@@ -230,7 +230,7 @@ pub unsafe extern "C" fn sift_shred_finish(sh: *mut CSiftShred) {
     unsafe { pg_global::result(|| sh.as_ref().map_or(Ok(()), CSiftShred::finish)) };
 }
 
-unsafe fn col_shred_create_for_try<'a>(
+fn col_shred_create_for_try<'a>(
     mcxt: McxtRef<'a>,
     desc: &sift_abi::PgTupleDesc,
     natts: c_int,
@@ -259,7 +259,7 @@ unsafe fn col_shred_create_for_try<'a>(
     }
 }
 
-pub unsafe fn col_shred_create_try<'a>(
+pub fn col_shred_create_try<'a>(
     mcxt: McxtRef<'a>,
     index: &sift_abi::HostRel,
     present: u32,

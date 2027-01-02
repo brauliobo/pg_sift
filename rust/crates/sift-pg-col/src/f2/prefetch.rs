@@ -204,7 +204,7 @@ impl Prefetch<'_> {
     }
 }
 /// The relation must own the open part and all of its backing storage throughout prefetch.
-pub unsafe fn sift_f2_prefetch_cols(
+pub fn sift_f2_prefetch_cols(
     rel: &HostRel,
     part: &CSiftPart,
     directory: &[CGranuleDesc],

@@ -124,7 +124,7 @@ pub unsafe extern "C" fn sift_promo_literal(zf: u32, s: *const c_char, l: u32, v
         true
     }
 }
-pub unsafe fn sift_part_dicts<'a>(r: &sift_abi::HostRel, p: &'a CSiftPart) -> Option<&'a CPartDicts> {
+pub fn sift_part_dicts<'a>(r: &sift_abi::HostRel, p: &'a CSiftPart) -> Option<&'a CPartDicts> {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(r.as_ptr(), ptr::null(), |o| {
             *o = sift_r3_part_dicts(r, crate::host::types::OpenPart::borrow(p)?)?;
@@ -250,7 +250,7 @@ pub unsafe extern "C" fn sift_part_read_tids(
         })
     }
 }
-pub unsafe fn sift_part_dicts_verify(r: &sift_abi::HostRel, p: &CSiftPart) {
+pub fn sift_part_dicts_verify(r: &sift_abi::HostRel, p: &CSiftPart) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(r.as_ptr(), || {
             sift_r3_part_dicts_verify(r, crate::host::types::OpenPart::borrow(p)?)
@@ -295,7 +295,7 @@ pub unsafe extern "C" fn sift_part_write_rows(
     }
 }
 use crate::gran::tramps::gran_tramps;
-pub unsafe fn sift_granule_exc_payload_in<'a>(
+pub fn sift_granule_exc_payload_in<'a>(
     v: &'a CGranuleView,
     col: c_int,
     row: c_int,

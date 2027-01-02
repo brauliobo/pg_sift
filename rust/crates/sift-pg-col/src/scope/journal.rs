@@ -164,7 +164,7 @@ fn journal_step() -> Result<(), SiftError> {
         None
     });
     if let Some(steps) = hit {
-        unsafe { super::host_b2::step_err(i64::from(steps)) }?;
+        super::host_b2::step_err(i64::from(steps))?;
     }
     Ok(())
 }
@@ -177,7 +177,7 @@ pub(super) fn journals_open(j_out: &mut ScopeJournals<'_>) -> Result<bool, SiftE
     let index = j_out.index;
     let scope = j_out.scope;
     let lock = i64::from(ACCESS_SHARE_LOCK);
-    let (c_count, c_paths, _, c_fact) = unsafe { super::host_b2::specs_info(index, i64::from(scope)) }?;
+    let (c_count, c_paths, _, c_fact) = super::host_b2::specs_info(index, i64::from(scope))?;
     let nscopes = c_count as c_int;
     let njournals = c_paths as usize;
     let fact_oid = c_fact as u32;
@@ -525,7 +525,7 @@ pub(super) fn sift_rs_scope_has_journal(index: &HostRel, scope: c_int) -> Result
     journals_open(&mut j)
 }
 pub fn sift_rs_scope_two_paths(index: &HostRel) -> Result<bool, SiftError> {
-    let (_, _, c_joined, _) = unsafe { super::host_b2::specs_info(index, -1) }?;
+    let (_, _, c_joined, _) = super::host_b2::specs_info(index, -1)?;
     Ok(c_joined)
 }
 pub unsafe extern "C" fn sift_rs_scope_probe_arm(fail_at: c_int) {
@@ -622,7 +622,7 @@ pub fn sift_rs_scope_changed(
     Ok((out, why))
 }
 pub use super::journal_helpers::resolve_tagatt_rs as sift_rs_scope_journal_tagatt;
-pub unsafe fn sift_rs_scope_start(index: &HostRel, read_after: bool) -> Result<(), SiftError> {
+pub fn sift_rs_scope_start(index: &HostRel, read_after: bool) -> Result<(), SiftError> {
     let bc_upgrade = unsafe { crate::ks::sift_ks_binary_upgrade() };
     if bc_upgrade {
         return Ok(());

@@ -45,7 +45,7 @@ impl SiftColUnitC {
     }
     /// # Safety
     /// `src` and `priv_ptr` must be valid for the open unit's lifetime.
-    pub unsafe fn set_handles<S, P>(&mut self, src: &mut S, priv_ptr: &mut P) {
+    pub fn set_handles<S, P>(&mut self, src: &mut S, priv_ptr: &mut P) {
         (self.src, self.priv_ptr) = (ptr::from_mut(src).cast(), ptr::from_mut(priv_ptr).cast());
     }
 }

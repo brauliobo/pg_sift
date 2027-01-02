@@ -76,7 +76,7 @@ struct SourceFoldInput<'a> {
 impl<'a> SourceFoldInput<'a> {
     /// The fold owns the batch until emission. State, selection, scratch and all vector slots
     /// remain valid and exclusively available to the driver throughout that time.
-    unsafe fn new(fold: &'a SiftSrcFold, input: &'a SiftAggBatch, batch: granules::CmFoldBatch) -> Self {
+    fn new(fold: &'a SiftSrcFold, input: &'a SiftAggBatch, batch: granules::CmFoldBatch) -> Self {
         unsafe {
             let columns = granules::sift_cm_fold_columns(fold.as_ptr(), input);
             let source = opt_slice(columns.columns, batch.ncols.max(0) as usize);
@@ -181,7 +181,7 @@ unsafe fn srcfold_new_driver(args: &SiftSrcFoldArgs, cx: McxtRef<'_>) -> Result<
         Ok(fold)
     }
 }
-unsafe fn srcfold_batch_driver(fold: &SiftSrcFold, batch: &SiftAggBatch) -> Result<(), SiftError> {
+fn srcfold_batch_driver(fold: &SiftSrcFold, batch: &SiftAggBatch) -> Result<(), SiftError> {
     unsafe {
         let f = fold.as_ptr();
         let info = granules::sift_cm_fold_batch(f, batch);
@@ -252,7 +252,7 @@ unsafe fn srcfold_open_driver(
         Ok(o_res)
     }
 }
-unsafe fn srcfold_drain_driver(f: &SiftSrcFold, src: &SiftAggSource) -> Result<(), sift_host::SiftError> {
+fn srcfold_drain_driver(f: &SiftSrcFold, src: &SiftAggSource) -> Result<(), sift_host::SiftError> {
     unsafe {
         let fold_drain_info = granules::sift_cm_fold_drain_info(f.as_ptr());
         if fold_drain_info.no_joins {

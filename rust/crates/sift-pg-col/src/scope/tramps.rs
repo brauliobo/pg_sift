@@ -92,7 +92,7 @@ pub unsafe extern "C" fn sift_scope_stamp_key_of(index: *mut HostRel, ord: c_int
         })
     }
 }
-pub unsafe fn sift_scope_stamp_key(index: &HostRel) -> bool {
+pub fn sift_scope_stamp_key(index: &HostRel) -> bool {
     unsafe {
         pg_result_out(index.as_ptr(), false, |out| {
             *out = sift_rs_scope_stamp_key(index)?;
@@ -100,7 +100,7 @@ pub unsafe fn sift_scope_stamp_key(index: &HostRel) -> bool {
         })
     }
 }
-pub unsafe fn sift_scope_legs_find(index: &HostRel, scope: c_int) -> ([SiftScopeLegC; 2], c_int) {
+pub fn sift_scope_legs_find(index: &HostRel, scope: c_int) -> ([SiftScopeLegC; 2], c_int) {
     unsafe {
         pg_result_out(index.as_ptr(), Default::default(), |out| {
             *out = sift_rs_scope_legs_find(index, scope)?;
@@ -176,10 +176,7 @@ pub unsafe extern "C" fn sift_scope_start(_heap: *mut HostRel, index: *mut HostR
     unsafe { pg_result(index, || sift_rs_scope_start(&*index, read_after)) };
 }
 use sift_pg_base::pg::{McxtRef, PgBox};
-pub unsafe fn sift_scope_stale_begin<'a>(
-    index: &'a HostRel,
-    mcxt: McxtRef<'a>,
-) -> Option<PgBox<'a, ScopeStaleState<'a>>> {
+pub fn sift_scope_stale_begin<'a>(index: &'a HostRel, mcxt: McxtRef<'a>) -> Option<PgBox<'a, ScopeStaleState<'a>>> {
     unsafe {
         pg_result_out(index.as_ptr(), None, |out| {
             *out = sift_rs_scope_stale_begin(index, mcxt)?;
@@ -187,7 +184,7 @@ pub unsafe fn sift_scope_stale_begin<'a>(
         })
     }
 }
-pub unsafe fn sift_scope_floor_stale(st: &mut ScopeStaleState<'_>) -> bool {
+pub fn sift_scope_floor_stale(st: &mut ScopeStaleState<'_>) -> bool {
     unsafe {
         pg_result_out(ptr::null_mut(), false, |out| {
             *out = sift_rs_scope_floor_stale(st)?;
@@ -195,13 +192,10 @@ pub unsafe fn sift_scope_floor_stale(st: &mut ScopeStaleState<'_>) -> bool {
         })
     }
 }
-pub unsafe fn sift_scope_stale(
-    st: Option<&mut ScopeStaleState<'_>>,
-    seg: &crate::host::types::SiftColSegmentC,
-) -> bool {
-    (seg.entry.flags & SIFT_SEG_SCOPE) != 0 && st.is_some_and(|st| unsafe { sift_scope_floor_stale(st) })
+pub fn sift_scope_stale(st: Option<&mut ScopeStaleState<'_>>, seg: &crate::host::types::SiftColSegmentC) -> bool {
+    (seg.entry.flags & SIFT_SEG_SCOPE) != 0 && st.is_some_and(|st| sift_scope_floor_stale(st))
 }
-pub unsafe fn sift_scope_stale_end(st: Option<PgBox<'_, ScopeStaleState<'_>>>) {
+pub fn sift_scope_stale_end(st: Option<PgBox<'_, ScopeStaleState<'_>>>) {
     unsafe {
         pg_global::result(|| {
             drop(st);
@@ -223,7 +217,7 @@ pub unsafe extern "C" fn sift_scope_time_leaf(d: *const sift_abi::ffi::CSiftColD
         })
     }
 }
-pub unsafe fn sift_scope_pairs_multiset(i: &HostRel, s: &SiftScopeSpec) -> bool {
+pub fn sift_scope_pairs_multiset(i: &HostRel, s: &SiftScopeSpec) -> bool {
     unsafe {
         pg_result_out(i.as_ptr(), false, |o| {
             *o = crate::scope::decl::sift_rs_scope_pairs_multiset(i, s)?;
@@ -239,7 +233,7 @@ pub unsafe extern "C" fn sift_scope_journal_managed(i: u32) -> bool {
         })
     }
 }
-pub unsafe fn scope_users_vec(index: u32) -> Result<std::vec::Vec<u32>, SiftError> {
+pub fn scope_users_vec(index: u32) -> Result<std::vec::Vec<u32>, SiftError> {
     let arr = crate::ks::ks_dep_scan(index, true, b'n', true, false)?;
     let scope_am = host_out(0u32, |o, eb| unsafe { super::ffi::sift_sc_am(o, eb) })?;
     let idx_rel = super::ffi::sift_sc_index_heap(index, true)?;

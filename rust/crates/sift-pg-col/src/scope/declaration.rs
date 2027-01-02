@@ -107,7 +107,7 @@ pub(super) fn read_spec(spec: &SiftScopeSpec, hop: i64) -> Declaration<'_> {
         }
     }
 }
-pub(super) unsafe fn relation_column(
+pub(super) fn relation_column(
     rel: &HostRel,
     sv: &Declaration<'_>,
     col_name: &CStr,
@@ -167,7 +167,7 @@ pub(super) unsafe fn relation_column(
         Ok(att)
     }
 }
-pub(super) unsafe fn open_table_and_cols(
+pub(super) fn open_table_and_cols(
     heap: &HostRel,
     spec: &SiftScopeSpec,
     hop: i64,
@@ -222,7 +222,7 @@ pub(super) unsafe fn open_table_and_cols(
         Ok((rel, a, b))
     }
 }
-pub(super) unsafe fn check_select(spec: &SiftScopeSpec, rel: &HostRel, att: i16) -> Result<(), SiftError> {
+pub(super) fn check_select(spec: &SiftScopeSpec, rel: &HostRel, att: i16) -> Result<(), SiftError> {
     unsafe {
         let mut rc = ffi::ScopeColumn::default();
         host_result!(ffi::sift_sc_column(rel.as_ptr(), att, &mut rc))?;
@@ -250,7 +250,7 @@ pub(super) unsafe fn check_select(spec: &SiftScopeSpec, rel: &HostRel, att: i16)
         )
     }
 }
-pub(super) unsafe fn check_same_type(
+pub(super) fn check_same_type(
     spec: &SiftScopeSpec,
     role: &str,
     x: &HostRel,
@@ -280,7 +280,7 @@ pub(super) unsafe fn check_same_type(
         )
     }
 }
-pub unsafe fn scope_relation_rs(
+pub fn scope_relation_rs(
     heap: &HostRel,
     index: &HostRel,
     spec: &SiftScopeSpec,
@@ -416,7 +416,7 @@ pub unsafe extern "C" fn sift_scope_relation(
         });
     }
 }
-pub(super) unsafe fn col_is_text(index: &HostRel, spec: &SiftScopeSpec, key: bool) -> Result<bool, SiftError> {
+pub(super) fn col_is_text(index: &HostRel, spec: &SiftScopeSpec, key: bool) -> Result<bool, SiftError> {
     let sv = read_spec(spec, 0);
     let hoid = unsafe { cm_rel_info(index.as_ptr()) }.heap_oid;
     let roid = crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, NO_LOCK, true)?;

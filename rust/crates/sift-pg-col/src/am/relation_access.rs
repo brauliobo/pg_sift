@@ -95,7 +95,7 @@ pub unsafe fn cm_opt_str_raw(index: &HostRel, field_id: i64) -> (*const c_char, 
     }
 }
 /// The field must name a string and the index options must stay unchanged while borrowed.
-pub(crate) unsafe fn option_text(index: &HostRel, field: i64) -> (Option<&core::ffi::CStr>, i64) {
+pub(crate) fn option_text(index: &HostRel, field: i64) -> (Option<&core::ffi::CStr>, i64) {
     let (p, off) = unsafe { cm_opt_str_raw(index, field) };
     ((!p.is_null()).then(|| unsafe { core::ffi::CStr::from_ptr(p) }), off)
 }
@@ -106,13 +106,13 @@ pub fn cm_pstrdup(s: &core::ffi::CStr) -> Result<*mut c_char, SiftError> {
     unsafe { sift_pg_base::guard::copy_opt(bytes.as_ptr(), dst, bytes.len()) };
     Ok(dst.cast())
 }
-pub unsafe fn sift_r3_cache_stats_init(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
+pub fn sift_r3_cache_stats_init(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
     unsafe {
         crate::pg_prim::init_srf(fcinfo)?;
         host_result!(access::sift_cm_cache_stats_init(fcinfo.as_ptr().cast()))
     }
 }
-pub unsafe fn put_backend_cache_stats(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
+pub fn put_backend_cache_stats(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
     unsafe {
         for i in 0.. {
             let mut evicted = 0;
@@ -138,7 +138,7 @@ pub unsafe fn put_backend_cache_stats(fcinfo: &HostCallInfo) -> Result<(), SiftE
         Ok(())
     }
 }
-pub unsafe fn sift_r3_shm_put_row(
+pub fn sift_r3_shm_put_row(
     fcinfo: &HostCallInfo,
     name: &[u8],
     size: Option<u64>,
@@ -218,7 +218,7 @@ pub fn sift_r3_ix_att_pos_pg(ix: &sift_abi::HostRel, att: i16) -> Result<c_int, 
     }
     Ok(0)
 }
-pub unsafe fn sift_r3_col_format1_only_try(index: &HostRel) -> Result<bool, SiftError> {
+pub fn sift_r3_col_format1_only_try(index: &HostRel) -> Result<bool, SiftError> {
     unsafe {
         let hoid = cm_rel_info(index.as_ptr()).heap_oid;
         let heap = guard(|| table_open(hoid, ACCESS_SHARE_LOCK))?;
@@ -227,10 +227,10 @@ pub unsafe fn sift_r3_col_format1_only_try(index: &HostRel) -> Result<bool, Sift
         res
     }
 }
-pub unsafe fn sift_r3_col_reset_test_workers() {
+pub fn sift_r3_col_reset_test_workers() {
     unsafe { crate::am::relation_access::sift_cm_reset_workers() };
 }
-pub unsafe fn sift_r3_col_quarantine_skips_try(index: &HostRel, skip_kind: c_int, out_skip: &mut bool) {
+pub fn sift_r3_col_quarantine_skips_try(index: &HostRel, skip_kind: c_int, out_skip: &mut bool) {
     unsafe { *out_skip = crate::host::agg::sift_quarantine_skips(index.as_ptr(), skip_kind as u32) };
 }
 unsafe extern "C" {

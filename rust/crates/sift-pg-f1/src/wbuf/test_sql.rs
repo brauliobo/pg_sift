@@ -231,7 +231,7 @@ fn same_value(
             return Err(differs("integer", id, def.id, j));
         }
     } else if def.store == SIFT_COLS_STR {
-        let same = got.len == want.len && unsafe { got.str_bytes() == want.str_bytes() };
+        let same = got.len == want.len && got.str_bytes() == want.str_bytes();
         if !same {
             return Err(differs("string", id, def.id, j));
         }

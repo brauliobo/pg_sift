@@ -128,7 +128,7 @@ impl F1IndexBuild {
         let rsp = unsafe { pg::scan_scope_specs(index.as_ptr()) }?;
         let scoped = !is_conc && !rsp.is_null();
         if scoped {
-            unsafe { sift_rs_scope_start(index, true) }?;
+            sift_rs_scope_start(index, true)?;
             pg::push_latest()?;
         }
         if pg_rel_nblocks(heap)? == 0 {
@@ -151,7 +151,7 @@ impl F1IndexBuild {
         let rsp = unsafe { pg::scan_scope_specs(index.as_ptr()) }?;
         let has_scopes = !rsp.is_null();
         if self.concurrent && has_scopes {
-            unsafe { sift_rs_scope_resolve(heap, index, true, SIFT_JOURNAL_EMPTY) }?;
+            sift_rs_scope_resolve(heap, index, true, SIFT_JOURNAL_EMPTY)?;
         }
         if unsafe { sift_col_track_on(index.as_ptr()) } {
             unsafe {
@@ -175,7 +175,7 @@ impl F1IndexBuild {
             }?;
         }
         sift_rs_conn_lifecycle(heap, index, true)?;
-        unsafe { sift_rs_scope_start(index, self.concurrent) }?;
+        sift_rs_scope_start(index, self.concurrent)?;
         if has_scopes {
             unsafe { sift_rs_scope_floor_after_build(&*index.as_ptr()) }?;
         }

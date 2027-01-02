@@ -194,7 +194,7 @@ fn walk_plain(sh: &mut CSiftShred, v: JbVal<'_>, rc: Option<&mut CSiftShredReche
 fn walk_value(sh: &mut CSiftShred, v: JbVal<'_>, rc: Option<&mut CSiftShredRecheck>) -> Result<(), SiftError> {
     let jbv = v.to_pg_jbv();
     // walk_plain drops its frame before the event and the borrowed JSONB value.
-    let event = unsafe { super::host::EventGuard::enter(sh, &jbv) };
+    let event = super::host::EventGuard::enter(sh, &jbv);
     let sh = &mut *event.shred;
     if let Some(rc) = rc {
         if !rc.value(sh, v)? {
@@ -233,7 +233,7 @@ impl Drop for ArrIterGuard {
     }
 }
 
-pub(super) unsafe fn sift_rs_shred_array(
+pub(super) fn sift_rs_shred_array(
     sh: &mut CSiftShred,
     arr: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::ArrayType>,
 ) -> Result<(), SiftError> {

@@ -35,7 +35,7 @@ pub(super) static RETIRE_RING_CUR: AtomicU32 = AtomicU32::new(0);
 pub(super) const USECS_PER_DAY_I128: i128 = USECS_PER_DAY_I64 as i128;
 pub(super) use crate::host::types::SiftCLensC;
 
-pub unsafe fn sift_flip7_types_desc_att_base_oid(desc: &sift_abi::PgTupleDesc, attno: c_int) -> Result<u32, SiftError> {
+pub fn sift_flip7_types_desc_att_base_oid(desc: &sift_abi::PgTupleDesc, attno: c_int) -> Result<u32, SiftError> {
     // SAFETY: caller guarantees `desc` is a valid `TupleDesc` and `attno` is in range.
     unsafe {
         let aq = attribute_info(desc.as_ptr(), attno as i16);
@@ -43,7 +43,7 @@ pub unsafe fn sift_flip7_types_desc_att_base_oid(desc: &sift_abi::PgTupleDesc, a
     }
 }
 
-pub unsafe fn sift_flip7_types_desc_att_name(desc: &sift_abi::PgTupleDesc, attno: c_int) -> Option<&CStr> {
+pub fn sift_flip7_types_desc_att_name(desc: &sift_abi::PgTupleDesc, attno: c_int) -> Option<&CStr> {
     // SAFETY: caller guarantees `desc` is a valid `TupleDesc` and `attno` is in range.
     let name = unsafe { attribute_info(desc.as_ptr(), attno as i16) }.name;
     (!name.is_null()).then(|| unsafe { CStr::from_ptr(name) })
@@ -55,7 +55,7 @@ pub fn sift_flip7_types_format_type(typid: u32) -> Result<*mut c_char, SiftError
         .map(|p| p.cast())
 }
 
-pub unsafe fn sift_flip7_types_att_info(att: &sift_pg_sys::pg::FormData_pg_attribute) -> (u32, i32, &CStr) {
+pub fn sift_flip7_types_att_info(att: &sift_pg_sys::pg::FormData_pg_attribute) -> (u32, i32, &CStr) {
     let (mut typmod, mut name, mut oid) = (0i64, ptr::null_mut(), 0u64);
     // SAFETY: NameStr points into the borrowed attribute.
     unsafe {
@@ -64,7 +64,7 @@ pub unsafe fn sift_flip7_types_att_info(att: &sift_pg_sys::pg::FormData_pg_attri
     }
 }
 
-pub unsafe fn sift_flip7_types_varlena_payload(d: &sift_abi::handles::Varlena) -> Option<&[u8]> {
+pub fn sift_flip7_types_varlena_payload(d: &sift_abi::handles::Varlena) -> Option<&[u8]> {
     // SAFETY: the caller supplies a complete varlena, possibly short or unaligned.
     unsafe {
         let p = ptr::from_ref(d).cast::<u8>();
@@ -176,9 +176,7 @@ pub fn sift_flip7_types_nan_numeric() -> Result<usize, SiftError> {
 }
 
 /// The input and the current detoast context must stay live for the borrow.
-pub unsafe fn sift_flip7_types_numeric_datum_detoast(
-    d: &sift_abi::handles::Varlena,
-) -> Result<(usize, &[u8]), SiftError> {
+pub fn sift_flip7_types_numeric_datum_detoast(d: &sift_abi::handles::Varlena) -> Result<(usize, &[u8]), SiftError> {
     let (mut data, mut len, mut datum) = (ptr::null_mut(), 0u64, 0u64);
     // SAFETY: the caller supplies a Numeric and keeps both possible owners live.
     unsafe {

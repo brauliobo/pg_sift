@@ -45,7 +45,7 @@ fn ranges_fit(ranges: &[CByteRange], capacity: usize) -> bool {
         u64::from(r.dst_off) + u64::from(r.len) <= capacity as u64 && r.off.checked_add(u64::from(r.len)).is_some()
     })
 }
-pub unsafe fn sift_r3_gp_visit_read_ranges_try(
+pub fn sift_r3_gp_visit_read_ranges_try(
     rel: &HostRel,
     part: &sift_abi::handles::SiftPart,
     ranges: &[CByteRange],
@@ -98,7 +98,7 @@ pub unsafe fn sift_r3_gp_visit_read_ranges_try(
     }
 }
 #[inline]
-pub unsafe fn sift_r3_gpw_xid_to_fxid(xid: u32) -> u64 {
+pub fn sift_r3_gpw_xid_to_fxid(xid: u32) -> u64 {
     let c_res = unsafe { granules::sift_cm_gran_xid_to_fxid(true, u64::from(xid)) };
     c_res
 }
@@ -107,7 +107,7 @@ pub fn sift_r3_gpw_fsst_nsym(fsst: &SiftFsst) -> u32 {
     fsst.nsym
 }
 #[inline]
-pub unsafe fn sift_r3_gpw_phase_visit(which: c_int) {
+pub fn sift_r3_gpw_phase_visit(which: c_int) {
     unsafe { granules::sift_cm_gpw_phase_visit(i64::from(which != 0)) };
 }
 #[inline]
@@ -125,7 +125,7 @@ pub use super::host::{
 pub fn sift_r3_gpw_buf_reset(b: &mut CPartBuf) {
     b.len = 0;
 }
-pub unsafe fn sift_r3_gpw_put_str_dict_chunk_try(
+pub fn sift_r3_gpw_put_str_dict_chunk_try(
     sec: &mut CPartBuf,
     de: &crate::host::types::CR3DictEnc,
     from: u32,
@@ -174,7 +174,7 @@ pub unsafe fn sift_r3_gpw_put_str_dict_chunk_try(
     }
 }
 #[inline]
-pub unsafe fn sift_r3_gpw_col_stats_finish_try<'cx>(
+pub fn sift_r3_gpw_col_stats_finish_try<'cx>(
     builder: Option<sift_pg_base::pg::PgBox<'cx, SiftColStatsBuilder>>,
     dicts: &[Option<&SiftDictEnc>],
     ng: c_int,

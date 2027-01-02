@@ -6,7 +6,7 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 /// The current writer context must outlive the returned statistics section.
-pub unsafe fn sift_r3_gpw_mstats_finish_try<'cx>(
+pub fn sift_r3_gpw_mstats_finish_try<'cx>(
     mut ms: Box<SiftMStatsBuilder>,
     dicts: &[Option<&CR3DictEnc>],
     ng: u32,
@@ -31,7 +31,7 @@ pub unsafe fn sift_r3_gpw_mstats_finish_try<'cx>(
     }
 }
 /// The input columns and dictionaries must match the builder's plan for this granule.
-pub unsafe fn sift_r3_gpw_preagg_add_try(
+pub fn sift_r3_gpw_preagg_add_try(
     pa: &sift_abi::handles::SiftPreaggBuild,
     g: c_int,
     input: &CGranuleIn,
@@ -51,7 +51,7 @@ pub unsafe fn sift_r3_gpw_preagg_add_try(
     })
 }
 #[inline]
-pub unsafe fn sift_r3_gpw_meta_minor_try(rel: &HostRel, out: &mut u16, err: &mut SiftErrBuf) -> SiftStatus {
+pub fn sift_r3_gpw_meta_minor_try(rel: &HostRel, out: &mut u16, err: &mut SiftErrBuf) -> SiftStatus {
     let c_b0: bool = false;
     let mut c_b1: bool = false;
     let mut c_u0 = 0u64;
@@ -63,11 +63,7 @@ pub unsafe fn sift_r3_gpw_meta_minor_try(rel: &HostRel, out: &mut u16, err: &mut
 }
 #[inline]
 /// Without a relation the answer is that of a new index.
-pub unsafe fn sift_r3_gpw_allow_compact_vers_try(
-    rel: Option<&HostRel>,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub fn sift_r3_gpw_allow_compact_vers_try(rel: Option<&HostRel>, out: &mut bool, err: &mut SiftErrBuf) -> SiftStatus {
     let mut c_b1: bool = false;
     let mut c_u0 = 0u64;
     let st = unsafe {

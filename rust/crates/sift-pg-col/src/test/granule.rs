@@ -166,7 +166,7 @@ fn framed_case_failures(
         Ok(failures)
     }
 }
-pub unsafe fn sift_rs_test_f2_framed_chunks(
+pub fn sift_rs_test_f2_framed_chunks(
     is_str: bool,
     n_in: c_int,
     seed: c_int,

@@ -28,23 +28,23 @@ pub fn sift_f2d_gran_part_buf_reset(b: Option<&mut CPartBuf>) {
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_gran_part_buf_zero(b: &mut CPartBuf, n: u64, err: &mut SiftErrBuf) -> SiftStatus {
+pub fn sift_f2d_gran_part_buf_zero(b: &mut CPartBuf, n: u64, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { granules::sift_cm_gran_part_buf_zero(ptr::from_mut(b).cast(), n, err) }
 }
 #[inline]
-pub unsafe fn sift_f2d_gran_part_buf_pad8(b: &mut CPartBuf, err: &mut SiftErrBuf) -> SiftStatus {
+pub fn sift_f2d_gran_part_buf_pad8(b: &mut CPartBuf, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { granules::sift_cm_gran_part_buf_pad8(ptr::from_mut(b).cast(), err) }
 }
 pub use sift_r3_cc_decode_strs_dict_try as sift_f2d_gran_cc_decode_strs_dict_try;
 #[inline]
-pub unsafe fn sift_f2d_gran_part_dict_load_fn() -> CLoadDictFn {
+pub fn sift_f2d_gran_part_dict_load_fn() -> CLoadDictFn {
     unsafe {
         let c_res = granules::sift_cm_gran_part_dict_load_fn();
         if c_res.is_null() { None } else { Some(*(&raw const c_res).cast()) }
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_gran_xid_to_fxid(xid: u32) -> u64 {
+pub fn sift_f2d_gran_xid_to_fxid(xid: u32) -> u64 {
     let c_b0: bool = false;
     let c_res = unsafe { granules::sift_cm_gran_xid_to_fxid(c_b0, u64::from(xid)) };
     c_res
@@ -85,16 +85,16 @@ pub unsafe fn sift_f2d_gran_range_zone_types(
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_gran_col_range_span(image: &[u64; 4]) -> Option<(i64, i64)> {
+pub fn sift_f2d_gran_col_range_span(image: &[u64; 4]) -> Option<(i64, i64)> {
     let (mut lo, mut hi) = (0, 0);
     unsafe { crate::host::sys::sift_col_range_span(image.as_ptr() as usize, &mut lo, &mut hi) }.then_some((lo, hi))
 }
 #[inline]
-pub unsafe fn part_buf_append<T>(buf: &mut CPartBuf, data: &[T]) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_base::host_result!(sift_r3_part_buf_append(buf, data)) }
+pub fn part_buf_append<T>(buf: &mut CPartBuf, data: &[T]) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::host_result!(sift_r3_part_buf_append(buf, data))
 }
 /// The buffer owns its storage. The input is a disjoint sequence of wire records.
-pub unsafe fn sift_r3_part_buf_append<T>(b: &mut CPartBuf, data: &[T], err: &mut SiftErrBuf) -> SiftStatus {
+pub fn sift_r3_part_buf_append<T>(b: &mut CPartBuf, data: &[T], err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         granules::sift_cm_part_buf_append(
             ptr::from_mut(b).cast(),
@@ -132,7 +132,7 @@ pub unsafe fn sift_r3_cc_decode_strs_dict_try(
     })
 }
 #[inline]
-pub unsafe fn sift_r3_f2_icontains_utf8_try(
+pub fn sift_r3_f2_icontains_utf8_try(
     collid: u32,
     nd: &SiftLikeNeedle<'_>,
     row: &[u8],
@@ -145,13 +145,13 @@ pub unsafe fn sift_r3_f2_icontains_utf8_try(
     SiftStatus::Ok
 }
 #[inline]
-pub unsafe fn sift_r3_f2_str_verdict_try(p: &CColPred, row: &[u8]) -> c_int {
+pub fn sift_r3_f2_str_verdict_try(p: &CColPred, row: &[u8]) -> c_int {
     unsafe {
         crate::host::f2::sift_f2_str_verdict(ptr::from_ref(p).cast(), row.as_ptr().cast(), row.len() as u32) as i32
     }
 }
 #[inline]
-pub unsafe fn sift_r3_f2_str_pred_try(p: &CColPred, row: &[u8]) -> bool {
+pub fn sift_r3_f2_str_pred_try(p: &CColPred, row: &[u8]) -> bool {
     unsafe { crate::host::f2::sift_f2_str_pred(ptr::from_ref(p).cast(), row.as_ptr().cast(), row.len() as u32) }
 }
 const _: fn(*const CColIn) = |_| {};

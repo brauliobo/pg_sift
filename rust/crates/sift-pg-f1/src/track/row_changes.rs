@@ -139,7 +139,7 @@ pub(super) fn trk_rechain_rel(relid: u32) -> Result<(), SiftError> {
 pub(super) fn trk_reconcile_remove(index: &HostRel) -> Result<(), SiftError> {
     let nblocks = guard(|| unsafe { RelationGetNumberOfBlocksInFork(index.as_ptr(), 0) })?;
     let log_opt = if nblocks != 0 { trk_log_get(index, false)? } else { None };
-    unsafe { sift_rs_col_hear_remove(index)? };
+    sift_rs_col_hear_remove(index)?;
     if let Some((log_p, chan)) = log_opt
         && chan.flags != 0
     {

@@ -78,7 +78,7 @@ impl<'a> IndexCall<'a> {
         host_out(0, |out, eb| unsafe { sift_cpg_tuple_form_datum(self.0, values.as_ptr(), nulls.as_ptr(), out, eb) })
     }
     pub(super) fn rows(self) -> Result<Rows<'a>, SiftError> {
-        unsafe { init_srf(self.0) }
+        init_srf(self.0)
     }
 }
 /// An index that an SQL function has open. Dropping it closes it, and ends the maintenance lock of a repair.

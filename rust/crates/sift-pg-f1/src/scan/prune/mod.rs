@@ -372,7 +372,7 @@ impl PredicateKey {
     pub(super) unsafe fn capture(p: &SiftColPredC, store: u8) -> Self {
         let values = unsafe { crate::guard::opt_slice(p.vals, p.nvals.max(0) as usize) };
         let text = (!matches!(store, SIFT_COLS_INT | SIFT_COLS_F4 | SIFT_COLS_F8))
-            .then(|| values.iter().map(|v| Box::from(unsafe { v.str_bytes() })).collect());
+            .then(|| values.iter().map(|v| Box::from(v.str_bytes())).collect());
         Self { col: p.col, op: p.op, collid: p.collid, exc_pass: p.exc_pass, values: values.to_vec(), text, test: None }
     }
     pub(super) unsafe fn matches(&self, p: &SiftColPredC) -> bool {
@@ -392,7 +392,7 @@ impl PredicateKey {
                 && x.overflow == y.overflow
                 && x.tag == y.tag
                 && match &self.text {
-                    Some(text) if y.len > 0 => text[i].as_ref() == unsafe { y.str_bytes() },
+                    Some(text) if y.len > 0 => text[i].as_ref() == y.str_bytes(),
                     _ => x.v == y.v,
                 }
         })

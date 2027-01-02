@@ -25,7 +25,7 @@ use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
 use std::format;
-pub(super) unsafe fn specs_info(idx: &sift_abi::HostRel, sc_i: i64) -> Result<(i64, i64, bool, u64), SiftError> {
+pub(super) fn specs_info(idx: &sift_abi::HostRel, sc_i: i64) -> Result<(i64, i64, bool, u64), SiftError> {
     unsafe {
         let n = i64::from(specs_count(idx)?);
         let (mut out_paths, mut out_joined, mut out_fact) = (0i64, false, 0u64);
@@ -56,12 +56,12 @@ pub(super) fn resolve_hop(
     hop: i32,
 ) -> Result<Option<ResolvedHop>, SiftError> {
     // SAFETY: path resolution uses this declaration before looking up any other scope.
-    let (rel, member, key, btree) = unsafe { sift_rs_scope_path_index(heap, idx, spec_at(idx, scope)?, hop) }?;
+    let (rel, member, key, btree) = sift_rs_scope_path_index(heap, idx, spec_at(idx, scope)?, hop)?;
     let Some(relation) = rel.filter(|_| btree != 0) else { return Ok(None) };
     let journal = sift_rs_scope_hop_journal(&relation, hop, member, key, btree)?;
     Ok((journal != 0).then_some(ResolvedHop { relation, btree, journal, member, key }))
 }
-pub(super) unsafe fn stale_scopes(idx: &sift_abi::HostRel) -> Result<Option<(usize, u32)>, SiftError> {
+pub(super) fn stale_scopes(idx: &sift_abi::HostRel) -> Result<Option<(usize, u32)>, SiftError> {
     unsafe {
         if !sift_col_is_index(idx.as_ptr()) {
             return Ok(None);
@@ -84,7 +84,7 @@ pub(super) struct DirSummary {
     pub(super) columns: f64,
     pub(super) stored: bool,
 }
-pub(super) unsafe fn dir_summary(idx: &sift_abi::HostRel, arg_count: i64, mask: u64) -> Result<DirSummary, SiftError> {
+pub(super) fn dir_summary(idx: &sift_abi::HostRel, arg_count: i64, mask: u64) -> Result<DirSummary, SiftError> {
     unsafe {
         let nsc = arg_count as i32;
         let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
@@ -134,7 +134,7 @@ pub(super) fn scope_floor_get(
 pub(super) fn memo_hit() {
     crate::settings::SIFT_CATALOG_MEMO_HITS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
 }
-pub(super) unsafe fn step_err(arg_steps: i64) -> Result<(), SiftError> {
+pub(super) fn step_err(arg_steps: i64) -> Result<(), SiftError> {
     let msg = sift_pg_base::cstr::cstring_lossy(format!("injected error before open {arg_steps} of the journals"));
     let hint = c"Raised by sift._test_scope_journals_open, which asks for it.";
     unsafe { host_result!(sift_r3_raise_err_try(11, msg.as_ptr(), ptr::null(), hint.as_ptr())) }
@@ -149,12 +149,12 @@ pub(super) fn scope_refresh_pct() -> f64 {
     }
     f64::from(unsafe { sift_col_scope_refresh_pct })
 }
-pub(super) unsafe fn journal_managed_precheck(arg_index: u64) -> Result<bool, SiftError> {
+pub(super) fn journal_managed_precheck(arg_index: u64) -> Result<bool, SiftError> {
     let mut flags = access::CmIndexFlags::default();
     unsafe { host_result!(access::sift_cm_index_flags(arg_index as u32, 0, &mut flags))? };
     Ok(flags.pair)
 }
-pub(super) unsafe fn journal_make_lock_check(
+pub(super) fn journal_make_lock_check(
     kn: &str,
     rel: &sift_abi::HostRel,
     arg_member: i64,
@@ -180,7 +180,7 @@ pub(super) unsafe fn journal_make_lock_check(
         Ok(())
     }
 }
-pub(super) unsafe fn journal_make_build_and_finish(
+pub(super) fn journal_make_build_and_finish(
     kn: &str,
     rel: &sift_abi::HostRel,
     arg_member: i64,
@@ -237,7 +237,7 @@ pub(super) unsafe fn journal_make_build_and_finish(
         })
     }
 }
-pub(super) unsafe fn journal_drop_one(arg_index: u64) -> Result<(), SiftError> {
+pub(super) fn journal_drop_one(arg_index: u64) -> Result<(), SiftError> {
     unsafe {
         let idx = arg_index as u32;
         let heap = ffi::sift_sc_index_heap(idx, true)?;
@@ -289,7 +289,7 @@ pub(super) fn journal_candidate(
             && flags & u64::from(SIFT_META_QUARANTINED) == 0)
     }
 }
-pub(super) unsafe fn journal_alter_check(arg_index: &sift_abi::HostRel) -> Result<(), SiftError> {
+pub(super) fn journal_alter_check(arg_index: &sift_abi::HostRel) -> Result<(), SiftError> {
     unsafe {
         if crate::am::tramps::sift_col_track_ctid(arg_index.as_ptr().cast()) {
             return Ok(());

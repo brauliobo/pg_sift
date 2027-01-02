@@ -242,7 +242,7 @@ pub unsafe fn sift_col_att_expr(idx: &HostRel, attno: c_int) -> *mut sift_abi::P
 pub unsafe extern "C" fn sift_col_plan_end(started: bool) {
     unsafe { pg_global::result(|| sift_rs_col_plan_end(started)) };
 }
-pub unsafe fn sift_col_plan_cache_memo() -> u64 {
+pub fn sift_col_plan_cache_memo() -> u64 {
     unsafe { pg_global::call_out(0, |epoch, eb| sift_rs_col_plan_cache_memo(epoch, &mut ptr::null_mut(), eb)) }
 }
 pub unsafe extern "C" fn sift_col_plan_rel(idx: *mut HostRel) -> *const c_void {
@@ -278,7 +278,7 @@ pub unsafe extern "C" fn sift_col_handed_sel(
 ) -> f64 {
     unsafe { pg_global::call_out(1.0, |out, eb| sift_rs_col_handed_sel(root.cast(), path.cast(), infix, out, eb)) }
 }
-pub unsafe fn sift_col_eq_pred(
+pub fn sift_col_eq_pred(
     leaf: c_int,
     eq: &sift_pg_base::sys::pg::OpExpr,
     p: &mut core::mem::MaybeUninit<SiftColPred>,
@@ -308,7 +308,7 @@ pub unsafe extern "C" fn scan_preds(
         sift_col_key_preds(scan_keys.keys.cast(), scan_keys.count as c_int, k, preds)
     }
 }
-pub unsafe fn sift_jrnl_on(idx: &HostRel) -> bool {
+pub fn sift_jrnl_on(idx: &HostRel) -> bool {
     unsafe { sift_pg_base::pg::frame::pg_result_out(idx.as_ptr(), false, |out| sift_rs_jrnl_on(idx, out)) }
 }
 pub unsafe extern "C" fn sift_jrnl_covers_rows(h: *mut sift_abi::HostRel, idx: *mut HostRel) -> bool {
@@ -328,12 +328,7 @@ pub unsafe extern "C" fn sift_jrnl_take(
         })
     }
 }
-pub unsafe fn sift_jrnl_vouches(
-    h: &HostRel,
-    idx: &HostRel,
-    st: Option<&CSiftConnStamp>,
-    s: Option<&HostSnap>,
-) -> c_int {
+pub fn sift_jrnl_vouches(h: &HostRel, idx: &HostRel, st: Option<&CSiftConnStamp>, s: Option<&HostSnap>) -> c_int {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(idx.as_ptr(), 0, |out| {
             sift_rs_jrnl_vouches(h, idx, st.map_or(ptr::null(), ptr::from_ref), s, out)
@@ -351,19 +346,14 @@ pub unsafe extern "C" fn sift_scope_journal_read_stamp(
         })
     }
 }
-pub unsafe fn sift_jrnl_inserted_rows(
-    h: &HostRel,
-    idx: &HostRel,
-    st: Option<&CSiftConnStamp>,
-    s: Option<&HostSnap>,
-) -> u64 {
+pub fn sift_jrnl_inserted_rows(h: &HostRel, idx: &HostRel, st: Option<&CSiftConnStamp>, s: Option<&HostSnap>) -> u64 {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(idx.as_ptr(), 0, |out| {
             sift_rs_jrnl_inserted_rows(h, idx, st.map_or(ptr::null(), ptr::from_ref), s, out)
         })
     }
 }
-pub unsafe fn sift_jrnl_changed(
+pub fn sift_jrnl_changed(
     h: &HostRel,
     idx: &HostRel,
     st: Option<&CSiftConnStamp>,

@@ -112,7 +112,7 @@ pub struct CSiftColRel {
 unsafe extern "C" {
     pub(super) static sift_col_building: u32;
 }
-pub unsafe fn sift_r3_opt_register_one_try(kind: u32, d: &CReloptDesc) -> Result<(), SiftError> {
+pub fn sift_r3_opt_register_one_try(kind: u32, d: &CReloptDesc) -> Result<(), SiftError> {
     unsafe {
         host_result!(access::sift_cm_register_option(
             d.lockmode == 1,
@@ -226,7 +226,7 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
         Ok(e)
     }
 }
-pub unsafe fn sift_r3_opt_return_col_check_try(
+pub fn sift_r3_opt_return_col_check_try(
     rel: &mut CSiftColRel,
     desc: &sift_abi::PgTupleDesc,
     name: &CStr,
@@ -276,14 +276,14 @@ pub unsafe fn sift_r3_opt_untransform_try(datum: usize) -> Result<(*mut CDefPair
     }
     Ok((c_p0.cast(), c_i1 as c_int))
 }
-pub unsafe fn sift_r3_opt_rel_stored_relopts_try(index: &HostRel) -> Result<(usize, bool), SiftError> {
+pub fn sift_r3_opt_rel_stored_relopts_try(index: &HostRel) -> Result<(usize, bool), SiftError> {
     let (mut isnull, mut datum) = (false, 0u64);
     unsafe {
         host_result!(access::sift_cm_relation_options(index.as_ptr().cast(), &mut isnull, &mut datum))?;
     }
     Ok((datum as usize, isnull))
 }
-pub unsafe fn sift_r3_opt_is_build_fresh_try(heap: &HostRel, index: &HostRel) -> Result<bool, SiftError> {
+pub fn sift_r3_opt_is_build_fresh_try(heap: &HostRel, index: &HostRel) -> Result<bool, SiftError> {
     unsafe {
         if access::sift_cm_reindexing(index.as_ptr().cast()) {
             return Ok(false);

@@ -211,7 +211,7 @@ pub unsafe extern "C" fn sift_shred_free(sh: *mut CSiftShred) {
 impl OwnedShred<'_> {
     /// # Safety
     /// Do not move or swap the record. Its own context holds its storage.
-    pub(crate) unsafe fn in_place(&mut self) -> &mut CSiftShred {
+    pub(crate) fn in_place(&mut self) -> &mut CSiftShred {
         unsafe { self.0.as_mut() }
     }
 
@@ -444,7 +444,7 @@ impl CSiftShredDoc {
 impl CSiftShred {
     /// # Safety
     /// `spec` must be non-null and remain valid and immutable for the lifetime of the shredder.
-    pub unsafe fn create<'a>(
+    pub fn create<'a>(
         spec: Option<&'a CSiftShredSpec>,
         limits: Option<&CSiftShredLimits>,
         cached: bool,
@@ -458,7 +458,7 @@ impl CSiftShred {
             NonNull::new(raw).ok_or_else(|| SiftError::invariant("null shredder allocation"))?,
             core::marker::PhantomData,
         );
-        let sh = unsafe { owner.in_place() };
+        let sh = owner.in_place();
         sh.spec = sp;
         sh.limits.max_elems = limits
             .and_then(|l| (l.max_elems != 0).then_some(l.max_elems))

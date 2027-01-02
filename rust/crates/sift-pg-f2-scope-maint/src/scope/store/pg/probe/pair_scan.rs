@@ -208,7 +208,7 @@ impl<'a, const K: usize> PairScan<'a, K> {
         }
         let attributes = [a.attnum(), b.attnum()];
         // SAFETY: both relations and the snapshot are live for `'a`, and the function fills the scan.
-        let scan = unsafe { sift_rs_ixscan_init(rel, index, snap, K as i32, Some(&attributes)) }?;
+        let scan = sift_rs_ixscan_init(rel, index, snap, K as i32, Some(&attributes))?;
         let arguments = [const { None }; K];
         Ok(Self { scan, a, b, searched, keys, arguments, visits: 0, relations: PhantomData })
     }
@@ -229,7 +229,7 @@ impl<'a, const K: usize> PairScan<'a, K> {
             key.sk_argument = argument.datum();
         }
         // SAFETY: the keys and their arguments are live. The scan reads the arguments until the next search.
-        let restarted = unsafe { sift_rs_ixscan_rescan(&mut self.scan, &mut self.keys) };
+        let restarted = sift_rs_ixscan_rescan(&mut self.scan, &mut self.keys);
         self.arguments = arguments;
         restarted?;
         Ok(PairRows(self))
@@ -258,7 +258,7 @@ impl<'a> PairScan<'a, 1> {
 impl<const K: usize> Drop for PairScan<'_, K> {
     fn drop(&mut self) {
         // SAFETY: `open` has filled the scan. An error here comes after the one that ends the read.
-        let _ = unsafe { sift_rs_ixscan_end(&mut self.scan) };
+        let _ = sift_rs_ixscan_end(&mut self.scan);
     }
 }
 
@@ -270,7 +270,7 @@ impl<'a, const K: usize> PairRows<'_, 'a, K> {
         let scan = &mut *self.0;
         loop {
             // SAFETY: the search has started the scan.
-            let Some([(a, a_null), (b, b_null)]) = (unsafe { sift_rs_ixscan_next(&mut scan.scan) })? else {
+            let Some([(a, a_null), (b, b_null)]) = (sift_rs_ixscan_next(&mut scan.scan))? else {
                 return Ok(None);
             };
             sift_pg_base::pg::error::check_interrupts()?;

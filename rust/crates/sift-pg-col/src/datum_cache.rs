@@ -26,7 +26,7 @@ use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::root::col::abi::{SiftColSel, SiftColValue};
 use sift_pg_sys::pg::FmgrInfo;
 
-pub unsafe fn sift_flip7_types_values_to_datum(
+pub fn sift_flip7_types_values_to_datum(
     def: &SiftColDef,
     typid: u32,
     typlen: i16,
@@ -222,7 +222,7 @@ pub fn sift_flip7_dc_alloc_lens<'a>(parent: McxtRef<'a>, counts: &[u32], nelems:
     Some(chunk)
 }
 
-pub unsafe fn sift_flip7_col_emit_cluster_row(
+pub fn sift_flip7_col_emit_cluster_row(
     rsi: &mut sift_pg_sys::pg::ReturnSetInfo,
     index: &HostRel,
     col_idx: c_int,
@@ -285,7 +285,7 @@ pub struct SiftFlip7ShapeRangeDeserArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
     pub hi_val: &'a6 mut i64,
 }
 
-pub unsafe fn sift_flip7_shape_range_deser(
+pub fn sift_flip7_shape_range_deser(
     SiftFlip7ShapeRangeDeserArgs { d, empty, lo_inf, lo_inc, lo_val, hi_inf, hi_inc, hi_val }: SiftFlip7ShapeRangeDeserArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     let (mut c_b0, mut c_b1, mut c_b2, mut c_b3) = (false, false, false, false);
@@ -321,7 +321,7 @@ pub unsafe fn sift_flip7_shape_elem_key(typid: u32, operand: usize) -> Result<i6
     host_out(0i64, |o, eb| unsafe { values::sift_cm_shape_elem_key(u64::from(typid), operand as u64, o, eb) })
 }
 
-pub unsafe fn sift_flip7_shape_fmgr_init(op: c_int, mcxt: McxtRef<'_>) -> Result<PgRef<'_, FmgrInfo>, SiftError> {
+pub fn sift_flip7_shape_fmgr_init(op: c_int, mcxt: McxtRef<'_>) -> Result<PgRef<'_, FmgrInfo>, SiftError> {
     // SAFETY: fmgr_info_cxt initializes the function in the supplied context.
     unsafe {
         let info = host_out(ptr::null_mut(), |o, eb| {

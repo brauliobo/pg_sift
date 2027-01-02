@@ -308,7 +308,7 @@ pub unsafe extern "C" fn sift_keystore_is_store(relid: u32) -> bool {
 #[must_use]
 pub struct OpenKeyStore(ptr::NonNull<SiftKeyStore>);
 impl OpenKeyStore {
-    pub unsafe fn from_registered<T>(store: &mut T) -> Self {
+    pub fn from_registered<T>(store: &mut T) -> Self {
         Self(ptr::NonNull::from(store).cast())
     }
     pub fn read<T>(mut self, read: impl FnOnce(&mut SiftKeyStore) -> Result<T, SiftError>) -> Result<T, SiftError> {
@@ -380,7 +380,7 @@ pub unsafe extern "C" fn sift_keystore_word_codes(
     }
 }
 
-pub unsafe fn sift_keystore_intern(
+pub fn sift_keystore_intern(
     ks: sift_pg_base::pg::borrow::PgRef<'_, SiftKeyStore>,
     batch: &SiftCDict,
     pol: &SiftCcPolicy,
@@ -458,12 +458,12 @@ pub unsafe extern "C" fn sift_keystore_finish_drops() -> bool {
     }
 }
 
-pub unsafe fn sift_keystore_follow_owner(heapoid: u32) {
+pub fn sift_keystore_follow_owner(heapoid: u32) {
     // SAFETY: caller guarantees no Rust `Drop` frames on the stack (called under `guard`).
     unsafe { pg_global::result(|| sift_rs_ks_follow_owner(heapoid)) };
 }
 
-pub unsafe fn sift_keystore_follow_names(heapoid: u32) {
+pub fn sift_keystore_follow_names(heapoid: u32) {
     // SAFETY: caller guarantees no Rust `Drop` frames on the stack.
     unsafe { pg_global::result(|| sift_rs_ks_follow_names(heapoid)) };
 }

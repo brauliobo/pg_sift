@@ -68,12 +68,12 @@ pub unsafe fn gran_ret<T, F: FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus>(rel:
     out
 }
 #[inline]
-pub unsafe fn gran_result_out<T>(
+pub fn gran_result_out<T>(
     rel: Option<&HostRel>,
     mut out: T,
     f: impl FnOnce(&mut T) -> Result<(), sift_host::SiftError>,
 ) -> T {
-    unsafe { gran_result(rel, || f(&mut out)) };
+    gran_result(rel, || f(&mut out));
     out
 }
 pub unsafe extern "C" fn sift_granule_filter_compressed(
@@ -225,7 +225,7 @@ macro_rules! gran_tramps {
 }
 pub(super) use gran_tramps;
 #[inline]
-pub unsafe fn gran_result(rel: Option<&HostRel>, f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
+pub fn gran_result(rel: Option<&HostRel>, f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
     unsafe { gran_call(rel, |eb| crate::guard::run_ffi(eb, f)) }
 }
 gran_tramps! {
@@ -265,7 +265,7 @@ gran_tramps! {
     pub unsafe extern "C" fn sift_cfstr_bits_live(cp: *const SiftCfiltPred, c: *const SiftChunk, dl: *const u64, ln: u32, d: *mut u64) -> bool => ret(None, false, |go, eb| { sift_r3_cfstr_bits_live(cp.cast(), c.cast(), dl, ln, d, go, eb) });
     pub unsafe extern "C" fn sift_granule_filter_compressed_live(v: *const SiftGranuleView, cp: *const SiftCfiltPred, l: *const u64, om: *mut u64) -> c_int => ret(None, 0, |go, eb| { sift_r3_granule_filter_compressed_live(v.cast(), cp.cast(), l, om, go, eb) });
 }
-pub unsafe fn sift_granule_str_codes_runs(
+pub fn sift_granule_str_codes_runs(
     v: &CGranuleView,
     col: c_int,
     runs: &[[u32; 2]],

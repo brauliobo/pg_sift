@@ -14,7 +14,7 @@ use sift_pg_base::host_result;
 use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, RelFields};
 use sift_pg_sys::pg::get_attnum;
 use std::format;
-pub(super) unsafe fn check_readable_notice(
+pub(super) fn check_readable_notice(
     arg_spec: &SiftScopeSpec,
     arg_rel: &sift_abi::HostRel,
     arg_hop: i64,
@@ -118,7 +118,7 @@ pub(super) fn pair_btree_err(arg_spec: &SiftScopeSpec, arg_hop: i64, arg_reason:
         _ => Ok(()),
     }
 }
-pub(super) unsafe fn find_recorded_btree(
+pub(super) fn find_recorded_btree(
     arg_rel: &sift_abi::HostRel,
     arg_owner: u64,
     arg_member: i64,
@@ -145,7 +145,7 @@ pub(super) unsafe fn find_recorded_btree(
         Ok(0)
     }
 }
-pub(super) unsafe fn table_pairs_btree(
+pub(super) fn table_pairs_btree(
     arg_fact: &sift_abi::HostRel,
     arg_spec: &SiftScopeSpec,
 ) -> Result<(Option<OpenRel>, i16, i16, u32), SiftError> {
@@ -178,7 +178,7 @@ pub(super) unsafe fn table_pairs_btree(
         Ok((None, a, b, 0))
     }
 }
-pub(super) unsafe fn no_recorded_err(
+pub(super) fn no_recorded_err(
     arg_index: &sift_abi::HostRel,
     arg_spec: &SiftScopeSpec,
     arg_hop: i64,
@@ -197,7 +197,7 @@ pub(super) unsafe fn no_recorded_err(
         )
     }
 }
-pub(super) unsafe fn choose_err_or_notice(
+pub(super) fn choose_err_or_notice(
     arg_spec: &SiftScopeSpec,
     arg_hop: i64,
     arg_rel: &HostRel,
@@ -279,19 +279,15 @@ pub(super) unsafe fn choose_err_or_notice(
         }
     }
 }
-pub(super) unsafe fn check_join_types(
-    spec: &SiftScopeSpec,
-    rels: &[OpenRel],
-    atts: &[[i16; 2]; 3],
-) -> Result<(), SiftError> {
+pub(super) fn check_join_types(spec: &SiftScopeSpec, rels: &[OpenRel], atts: &[[i16; 2]; 3]) -> Result<(), SiftError> {
     for (label, left, latt, right, ratt) in [("via", 1, 0, 2, 0), ("member", 0, 0, 2, 1), ("scope key", 0, 1, 1, 1)] {
-        unsafe {
+        {
             check_same_type(spec, label, &rels[left], atts[left][latt], &rels[right], atts[right][ratt])?;
         }
     }
     Ok(())
 }
-pub(super) unsafe fn check_predicate(
+pub(super) fn check_predicate(
     arg_spec: &SiftScopeSpec,
     arg_direct: &sift_abi::HostRel,
     arg_btree: u32,
@@ -299,7 +295,7 @@ pub(super) unsafe fn check_predicate(
     let mut attrs = [0i16; 32];
     let n = host_out(0, |out, eb| unsafe { ffi::sift_sc_predicate_attrs(arg_btree, attrs.as_mut_ptr(), out, eb) })?;
     for &att in &attrs[..n as usize] {
-        unsafe { check_select(arg_spec, arg_direct, att)? };
+        check_select(arg_spec, arg_direct, att)?;
     }
     Ok(())
 }

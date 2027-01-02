@@ -43,7 +43,7 @@ pub unsafe fn cm_col_ops(idx: &HostRel) -> Result<*const c_void, SiftError> {
     }
 }
 
-pub unsafe fn sift_r3_conn_jrnl_covers_info_try(heap: &HostRel, index: &HostRel) -> Result<CJrnlCoversInfo, SiftError> {
+pub fn sift_r3_conn_jrnl_covers_info_try(heap: &HostRel, index: &HostRel) -> Result<CJrnlCoversInfo, SiftError> {
     unsafe {
         let mut out = CJrnlCoversInfo::default();
         let info = cm_rel_info(index.as_ptr());
@@ -81,11 +81,11 @@ pub unsafe fn sift_r3_conn_jrnl_covers_info_try(heap: &HostRel, index: &HostRel)
 }
 
 /// `None` stands for the active snapshot.
-pub unsafe fn sift_r3_conn_snap_xmin(snap: Option<&HostSnap>) -> u32 {
+pub fn sift_r3_conn_snap_xmin(snap: Option<&HostSnap>) -> u32 {
     unsafe { access::sift_cm_snapshot(snap.map_or(ptr::null_mut(), HostSnap::as_ptr).cast()).xmin as u32 }
 }
 
-pub unsafe fn sift_r3_conn_rel_is_f1_index_try(rel: &HostRel) -> Result<bool, SiftError> {
+pub fn sift_r3_conn_rel_is_f1_index_try(rel: &HostRel) -> Result<bool, SiftError> {
     unsafe {
         if rel.kind() != b'i' {
             return Ok(false);
@@ -95,7 +95,7 @@ pub unsafe fn sift_r3_conn_rel_is_f1_index_try(rel: &HostRel) -> Result<bool, Si
     }
 }
 
-pub unsafe fn sift_r3_conn_jrnl_changed_try(
+pub fn sift_r3_conn_jrnl_changed_try(
     heap: &HostRel,
     index: &HostRel,
     stamp: Option<&sift_abi::ffi::CSiftConnStamp>,
@@ -122,7 +122,7 @@ pub unsafe fn sift_r3_conn_jrnl_changed_try(
     Ok(c_res as c_int)
 }
 
-pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
+pub fn sift_r3_conn_jrnl_unchanged_try(
     heap: &HostRel,
     index: &HostRel,
     stamp: &sift_abi::ffi::CSiftConnStamp,
@@ -241,7 +241,7 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
     }
 }
 
-pub unsafe fn sift_r3_conn_resolve_parent_rel_try(
+pub fn sift_r3_conn_resolve_parent_rel_try(
     heap: &HostRel,
     index: &HostRel,
     spec: &CSiftConnSpec,
@@ -293,14 +293,14 @@ pub fn sift_r3_conn_rel_name_try(oid: u32) -> Result<*mut c_char, SiftError> {
     sift_r3_lock_rel_name_try(oid)
 }
 
-pub unsafe fn sift_r3_conn_format_major_try(index: &HostRel) -> Result<u16, SiftError> {
+pub fn sift_r3_conn_format_major_try(index: &HostRel) -> Result<u16, SiftError> {
     unsafe {
         let ops = cm_col_ops(index)?;
         Ok(access::sift_cm_format_flags(ops.cast_mut()).major as u16)
     }
 }
 
-pub unsafe fn sift_r3_conn_route_format1_precheck_try(heap: &HostRel, index: &HostRel) -> Result<bool, SiftError> {
+pub fn sift_r3_conn_route_format1_precheck_try(heap: &HostRel, index: &HostRel) -> Result<bool, SiftError> {
     unsafe {
         let rk = option_text(index, 21).0.unwrap_or(c"auto");
         let cn = option_text(index, 8).0.unwrap_or(c"");

@@ -107,7 +107,7 @@ pub(super) struct OrConstants<'a> {
 }
 
 /// The expression and the current allocation context must remain live for the result.
-pub(super) unsafe fn or_constants(q: &sift_abi::PgNode) -> Result<Option<OrConstants<'_>>, SiftError> {
+pub(super) fn or_constants(q: &sift_abi::PgNode) -> Result<Option<OrConstants<'_>>, SiftError> {
     use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice};
     unsafe {
         let (mut is_op, mut var, mut op, mut value) = (false, ptr::null_mut(), 0u64, 0u64);
@@ -133,7 +133,7 @@ pub(super) unsafe fn or_constants(q: &sift_abi::PgNode) -> Result<Option<OrConst
         Ok(Some(OrConstants { var, opno: op as u32, values }))
     }
 }
-pub unsafe fn sift_r3_rel_desc_attname(desc: &sift_abi::PgTupleDesc, attno: c_int) -> &core::ffi::CStr {
+pub fn sift_r3_rel_desc_attname(desc: &sift_abi::PgTupleDesc, attno: c_int) -> &core::ffi::CStr {
     let aq = unsafe { attribute_info(desc.as_ptr(), attno as i16) };
     if aq.name.is_null() { c"" } else { unsafe { core::ffi::CStr::from_ptr(aq.name) } }
 }

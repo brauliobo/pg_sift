@@ -148,7 +148,7 @@ impl<'a> StrSrc<'a> {
     }
 }
 fn row_hit(o: &mut StrOp<'_>, row: &[u8]) -> Result<bool, SiftError> {
-    unsafe {
+    {
         if o.op == SIFT_COL_CMP_NE as i32 {
             return Ok(row != o.lit);
         }
@@ -176,7 +176,7 @@ fn src_bits(
     live: Option<&[u64]>,
     dense: &mut [u64],
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         dense.fill(0);
         if let Some(live) = live {
             for (w, (dst, &word)) in dense.iter_mut().zip(live).enumerate() {

@@ -45,9 +45,9 @@ pub fn sift_rs_col_hear_apply(heap: &HostRel, index: &HostRel, plan: &HearPlan) 
     Ok(true)
 }
 pub fn sift_rs_col_hear_may_make(heap: &HostRel, index: &HostRel, concurrent: bool) -> Result<bool, SiftError> {
-    Ok(lock_all_other(heap, index)? && unsafe { th_may_make_heap_check(heap, index, concurrent) }?)
+    Ok(lock_all_other(heap, index)? && th_may_make_heap_check(heap, index, concurrent)?)
 }
-pub unsafe fn sift_rs_col_hear_remove(index: &HostRel) -> Result<(), SiftError> {
+pub fn sift_rs_col_hear_remove(index: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let trigs = sift_rs_col_hear_find(index, false)?;
         for &tp in &trigs {
@@ -76,8 +76,8 @@ pub unsafe fn sift_rs_col_hear_remove(index: &HostRel) -> Result<(), SiftError> 
         crate::track::hear::drop_triggers_and_cci(index, &trigs)
     }
 }
-pub unsafe fn sift_rs_col_hear_defer_swap(origin: u32, copy: &HostRel) -> Result<(), SiftError> {
-    unsafe {
+pub fn sift_rs_col_hear_defer_swap(origin: u32, copy: &HostRel) -> Result<(), SiftError> {
+    {
         let oids: Vec<u32> = sift_rs_col_hear_find(copy, false)?.iter().map(|t| t.oid).collect();
         if oids.is_empty() {
             return Ok(());
@@ -173,7 +173,7 @@ pub fn sift_rs_col_ric_record(copy: u32, am: u32) -> Result<(), SiftError> {
         let v = cell.borrow();
         (v.iter().map(|p| p.origin).collect::<Vec<u32>>(), v.is_empty())
     });
-    let origin = unsafe { th_ric_find_origin(copy, am, &seen, need_cb) }?;
+    let origin = th_ric_find_origin(copy, am, &seen, need_cb)?;
     if origin != INVALID_OID {
         REINDEX_PAIRS.with(|cell| cell.borrow_mut().push(ReindexPair { copy, origin }));
     }

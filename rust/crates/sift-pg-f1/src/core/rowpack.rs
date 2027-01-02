@@ -41,7 +41,7 @@ unsafe fn put_value(out: &mut Vec<u8>, leaf: &SiftColDef, value: &SiftColValueC,
     } else if is_bytes(leaf) {
         put_varint(out, u64::from(value.len));
         // SAFETY: the value of such a leaf points to this many bytes.
-        out.extend_from_slice(unsafe { value.str_bytes() });
+        out.extend_from_slice(value.str_bytes());
     } else if leaf.store == SIFT_COLS_INT {
         put_zz(out, value.v as i64);
     } else {
