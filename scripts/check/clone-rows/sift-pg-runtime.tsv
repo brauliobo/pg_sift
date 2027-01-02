@@ -57,9 +57,6 @@
 4	fn	put
 5	fn	raise_sift_err
 2	fn	rel_locator
-8	fn	sift_cat_delete
-8	fn	sift_cat_insert
-8	fn	sift_cat_update
 1	fn	sift_cc_decode
 4	fn	sift_cc_decode_a
 7	fn	sift_cc_decode_bits
@@ -72,19 +69,13 @@
 5	fn	sift_cc_decode_u32_a
 6	fn	sift_cc_filter
 6	fn	sift_cc_filter_member_a
-8	fn	sift_change_owner
-6	fn	sift_create_index
-6	fn	sift_create_trigger
 3	fn	sift_cseg_dict_heavy
 2	fn	sift_cseg_dict_nokeep
 4	fn	sift_cseg_dict_spent
 9	fn	sift_cseg_sets_keep
-7	fn	sift_depend
-13	fn	sift_depend_expr
 1	fn	sift_dsm_why
 8	fn	sift_extend_zeroed_to
 4	fn	sift_f2_pace_advance_wal
-5	fn	sift_index_set_state
 6	fn	sift_maint_assign_naptime
 5	fn	sift_maint_clean_set
 2	fn	sift_maint_tail_cursor
@@ -105,7 +96,6 @@
 11	fn	sift_store_immutable_extents
 8	fn	sift_tbl_pop_new_format
 5	fn	sift_try_open_listed
-7	fn	sift_undepend
 4	fn	sift_verify
 11	fn	sift_worker_subject
 3	fn	table_const_type

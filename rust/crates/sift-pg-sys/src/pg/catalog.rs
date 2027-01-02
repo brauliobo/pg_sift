@@ -80,4 +80,5 @@ unsafe extern "C-unwind" {
         typaddress: *mut ObjectAddress,
     ) -> Oid;
     pub fn ATExecChangeOwner(relation_oid: Oid, new_owner_id: Oid, recursing: bool, lockmode: LOCKMODE);
+    pub fn MemoryContextAllocHuge(context: super::MemoryContext, size: usize) -> *mut core::ffi::c_void;
 }

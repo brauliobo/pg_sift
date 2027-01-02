@@ -5,8 +5,6 @@ leaf_try!(ExecClearTuple, |r| {
     sift_pg_sys::pg::ExecClearTuple(r.arg0.cast());
 });
 leaf_try!(ExecDropSingleTupleTableSlot, |r| sift_pg_base::pg::server::ExecDropSingleTupleTableSlot(r.arg0));
-leaf_try!(TuplesortPerformsort, |r| sift_pg_sys::pg::tuplesort_performsort(r.arg0));
-leaf_try!(EndSort, |r| sift_pg_sys::pg::tuplesort_end(r.sort));
 leaf_try!(ClauselistSelectivity, |r| r.cost0 = sift_pg_base::pg::server::clauselist_selectivity(
     r.arg0,
     r.arg1,

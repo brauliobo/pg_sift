@@ -76,6 +76,7 @@ extern const struct {
 #define sift_rs_core_test_am_buildempty (sift_fn_tbl_15_mod.sift_rs_core_test_am_buildempty)
 #define sift_rs_core_test_guc_check (sift_fn_tbl_15_mod.sift_rs_core_test_guc_check)
 #define sift_rs_core_test_guc_assign (sift_fn_tbl_15_mod.sift_rs_core_test_guc_assign)
+static void ct_burn_inval(Datum arg pg_attribute_unused(), Oid relid pg_attribute_unused()) {}
 int			sift_test_tail_wait_gate = 0;
 uint32_t	sift_ring_test_start;
 uint64_t	sift_backend_visits[SIFT_RESOURCE_COUNT];
@@ -229,7 +230,11 @@ SIFT_PG_LEAF(sift_test_pg_memory,
 			leak_sink = MemoryContextAlloc(TopMemoryContext, 100);
 			leak_sink = NULL;
 		} else if (arg_n1 == 11) {
-			sift_test_leak_allocations();
+			static void *volatile sink;
+			for (int i = 0; i < 256; i++)
+				sink = malloc(1000 + i);
+			(void) sink;
+			sink = NULL;
 		}
 	} else if (arg_n0 == 3) {
 #ifdef __GLIBC__
@@ -462,7 +467,7 @@ SIFT_PG_LEAF(sift_test_pg_root,
 		else if ((*arg_n1) == 8)
 			sift_extension_release((Relation) arg_p0);
 		else if ((*arg_n1) == 9)
-			sift_test_consume_relcache_slot();
+			CacheRegisterRelcacheCallback(ct_burn_inval, (Datum) 0);
 		else if ((*arg_n1) == 10) {
 			const char *m = (const char *) arg_p1;
 			if (arg_n2 == 0)
@@ -673,5 +678,28 @@ PG_FUNCTION_INFO_V1(sift_test_pg_bindings);
 Datum sift_test_pg_bindings(PG_FUNCTION_ARGS)
 {
 	return sift_rs_test_pg_bindings(fcinfo);
+}
+#include "postgres/guard.h"
+#include "postgres/reset.h"
+static void release_nothing(void *arg pg_attribute_unused()) {}
+static const char *clean_up(void)
+{
+	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift cleanup in a report", ALLOCSET_SMALL_SIZES);
+	sift_on_reset(cx, release_nothing, NULL);
+	MemoryContextDelete(cx);
+	return "after a cleanup";
+}
+static const char *report_and_clean_up(void)
+{
+	ereport(NOTICE, (errdetail("The inner detail."), errmsg("inner message %s", clean_up())));
+	return "after the inner one";
+}
+static void report_in_a_report(void *arg pg_attribute_unused())
+{
+	ereport(NOTICE, (errdetail("The outer detail."), errmsg("outer message %s", report_and_clean_up())));
+}
+SiftStatus sift_test_clean_up_in_a_report(SiftErrBuf *err)
+{
+	return sift_guard(report_in_a_report, NULL, err);
 }
 #endif /* SIFT_TESTING */

@@ -9,7 +9,6 @@ core/f2/ffi.h	loop*2	sift_col_delta_patch_next
 core/ffi.h	loop*4	spool_roundtrip
 core/pg.h	loop	sift_nodes_disabled
 core/pg.h	loop	sift_shm_wait sift_spin_backoff_no_cfi
-postgres/mem/memory.c	allocate*2	sift_pg_resize_huge
 core/scan_types.h	loop	sift_catmemo_gen
 core/sift.h	allocate	sift_vec_alloc
 core/sift.h	allocate*2	sift_regrow_to

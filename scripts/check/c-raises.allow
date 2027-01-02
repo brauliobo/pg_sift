@@ -431,8 +431,6 @@ sift_pg_plan_read_pg_atomic_fetch_add_u32
 sift_pg_plan_read_pg_atomic_fetch_add_u32_3_9
 sift_pg_plan_read_pg_atomic_read_u64
 sift_pg_plan_read_plan_disabled
-sift_pg_tranche_new
-sift_pg_tranche_register
 sift_plan_array
 sift_plan_copy
 sift_plan_distinct

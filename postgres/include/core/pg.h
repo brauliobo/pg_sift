@@ -470,7 +470,5 @@ extern MemoryContext sift_pg_backend_context(void);
 extern void *sift_pg_relation_cache(Relation rel);
 extern void sift_pg_set_relation_cache(Relation rel, void *cache);
 #ifdef SIFT_TESTING
-extern void sift_test_consume_relcache_slot(void);
-extern void sift_test_leak_allocations(void);
 #endif
 #endif /* SIFT_CORE_PG_H */
