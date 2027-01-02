@@ -196,7 +196,7 @@ fn spill_put(s: &CSiftParWinSpill, tag: u64, row: WinRow<'_>) -> Result<(), Sift
         let ord_col = opt_slice(s.ord_col, n_ord);
         for k in 0..n_ord {
             let c = ord_col[k] as usize;
-            state[c] = sift_rs_par_win_cell_of(s.vtype[c], ord[k], ord_null[k] != 0, &raw mut cell[c]);
+            state[c] = sift_rs_par_win_cell_of(s.vtype[c], ord[k], ord_null[k] != 0, &mut cell[c]);
         }
         let n_funcs = s.win.n_funcs.max(0) as usize;
         let arg_col = opt_slice(s.arg_col, n_funcs);
@@ -204,7 +204,7 @@ fn spill_put(s: &CSiftParWinSpill, tag: u64, row: WinRow<'_>) -> Result<(), Sift
             let c = arg_col[f];
             if c >= 0 {
                 let cu = c as usize;
-                state[cu] = sift_rs_par_win_cell_of(s.vtype[cu], arg[f], arg_null[f] != 0, &raw mut cell[cu]);
+                state[cu] = sift_rs_par_win_cell_of(s.vtype[cu], arg[f], arg_null[f] != 0, &mut cell[cu]);
             }
         }
         let nc = s.ncols as usize;
@@ -427,7 +427,7 @@ fn read_part_key(w: &CSiftAggParWinRun, r: u32) -> (&[i64], &[u8]) {
         let tmp_null = opt_slice_mut(w.tmp_part_null, np);
         for k in 0..np {
             let sl = part_slots[k] as usize;
-            tmp_part[k] = sift_rs_par_win_vec_cell(w.cur.col.add(sl), r, &raw mut tmp_null[k]);
+            tmp_part[k] = sift_rs_par_win_vec_cell(&*w.cur.col.add(sl), r, &mut tmp_null[k]);
         }
         (tmp_part, tmp_null)
     }
@@ -441,7 +441,7 @@ fn read_row_vals(w: &CSiftAggParWinRun, r: u32) -> WinRow<'_> {
         let tmp_ord_null = opt_slice_mut(w.tmp_ord_null, no);
         for k in 0..no {
             let sl = ord_slots[k] as usize;
-            tmp_ord[k] = sift_rs_par_win_vec_cell(w.cur.col.add(sl), r, &raw mut tmp_ord_null[k]);
+            tmp_ord[k] = sift_rs_par_win_vec_cell(&*w.cur.col.add(sl), r, &mut tmp_ord_null[k]);
         }
         let nf = w.ws.nfuncs.max(0) as usize;
         let arg_slots = opt_slice(w.arg_slot, nf);
@@ -450,7 +450,7 @@ fn read_row_vals(w: &CSiftAggParWinRun, r: u32) -> WinRow<'_> {
         for f in 0..nf {
             let sl = arg_slots[f];
             if sl >= 0 {
-                tmp_arg[f] = sift_rs_par_win_vec_cell(w.cur.col.add(sl as usize), r, &raw mut tmp_arg_null[f]);
+                tmp_arg[f] = sift_rs_par_win_vec_cell(&*w.cur.col.add(sl as usize), r, &mut tmp_arg_null[f]);
             }
         }
         WinRow { ord: tmp_ord, ord_null: tmp_ord_null, arg: tmp_arg, arg_null: tmp_arg_null }
@@ -665,7 +665,7 @@ pub fn sift_agg_par_win_open<T>(
             for c in 0..(inp.ncols as usize) {
                 scol += (sift_rs_par_win_elem_size(inp.col[c].r#type) as u64) + 1;
             }
-            sift_rs_par_win_budget(
+            (w.serial_row_bytes, w.max_part_bytes, w.row_bytes, w.budget, w.target) = sift_rs_par_win_budget(
                 work_mem as u64,
                 PG_MAX_ALLOC_SIZE as u64,
                 w.nslots,
@@ -674,11 +674,6 @@ pub fn sift_agg_par_win_open<T>(
                 nargs,
                 size_of::<CSiftWinVal>(),
                 scol,
-                &raw mut w.serial_row_bytes,
-                &raw mut w.max_part_bytes,
-                &raw mut w.row_bytes,
-                &raw mut w.budget,
-                &raw mut w.target,
             );
             Ok(ptr::from_mut(w))
         })

@@ -12,30 +12,9 @@ pub const PLAN_QUAL: PlanQualHooks = PlanQualHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_doc_chain: crate::agg::plan::qual::exports::sift_agg_doc_chain,
     #[cfg(feature = "host-pg")]
-    sift_agg_qual_eval_null_test: |guard, params, result| unsafe {
-        s1_pg_call(false, || {
-            let Some(value) = batch::eval_null_test(PgRef::from_raw(guard.cast()), PgRef::from_raw(params.cast()))?
-            else {
-                return Ok(false);
-            };
-            if let Some(out) = result.as_mut() {
-                *out = value;
-            }
-            Ok(true)
-        })
-    },
+    sift_agg_qual_eval_null_test: batch::eval_null_test,
     #[cfg(feature = "host-pg")]
-    sift_agg_qual_optional_param: |clause, guard_out| unsafe {
-        s1_pg_call(core::ptr::null_mut(), || {
-            let (expr, guard) = batch::qual_optional_param(PgRef::from_raw(clause.cast()))?;
-            if expr.is_some()
-                && let Some(out) = guard_out.as_mut()
-            {
-                *out = guard.as_ptr().cast();
-            }
-            Ok(expr.as_ptr().cast())
-        })
-    },
+    sift_agg_qual_optional_param: batch::qual_optional_param,
     #[cfg(feature = "host-pg")]
     sift_agg_qual_scankeys: crate::agg::plan::qual::exports::sift_agg_qual_scankeys,
     #[cfg(feature = "host-pg")]
@@ -63,9 +42,7 @@ pub const PLAN_QUAL: PlanQualHooks = PlanQualHooks {
         })
     },
     #[cfg(feature = "host-pg")]
-    sift_agg_split_quals_columns: |inp, sq| unsafe {
-        s1_pg_call((), || batch::split_quals_columns(PgRef::from_raw(inp.cast()), PgRef::from_raw(sq.cast())))
-    },
+    sift_agg_split_quals_columns: batch::split_quals_columns,
     #[cfg(feature = "host-pg")]
     sift_agg_bind_params: crate::agg::plan::qual::granule_bounds::sift_agg_bind_params,
 };

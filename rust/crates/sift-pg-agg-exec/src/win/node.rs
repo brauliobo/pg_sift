@@ -146,7 +146,13 @@ fn emit_res(
                 c_try(|| sift_agg_numeric_nan())? as u64
             } else {
                 let mut vf = vals_s[f];
-                c_try(|| sift_agg_window_datum(st.spec.cast(), f as i32, (&raw mut vf).cast()))?
+                c_try(|| {
+                    sift_agg_window_datum(
+                        PgRef::from_raw(st.spec.cast()),
+                        f as i32,
+                        PgRef::from_raw((&raw mut vf).cast()),
+                    )
+                })?
             };
         }
         window_put(st, tag)
@@ -268,7 +274,10 @@ fn window_start(st: &mut WindowState, estate: PgRef<'_, PgExecutorState>) -> Res
                 c_try(|| sift_win_carry_open(&mut *cx, &mut inp, av, bgt))?
             };
             let mut open_in = inp;
-            c_try(|| sift_agg_split_quals_columns((&raw mut open_in).cast(), (&raw const quals).cast()))?;
+            sift_agg_split_quals_columns(
+                PgRef::from_raw((&raw mut open_in).cast()),
+                PgRef::from_raw((&raw const quals).cast()),
+            )?;
             let sorted = !(*st.spec).partsort || (!(*st.spec).regroup && (*st.spec).win.n_part > 0);
             let qm = if quals.has_machine { quals.machine.as_ptr().cast::<c_void>() } else { ptr::null() };
             let raw_src = c_try(|| sift_agg_rel_open(estate.as_ptr(), (&raw const open_in).cast(), qm.cast(), sorted))?;
@@ -438,7 +447,7 @@ pub extern "C" fn sift_rs_pwt_win_next(
             } else {
                 let run = st.run.as_ref().ok_or_else(|| SiftError::invariant("missing window executor"))?;
                 let handle = run.0.as_ptr();
-                c_try(|| sift_agg_window_step(handle.cast()))?
+                c_try(|| sift_agg_window_step(PgRef::from_raw(handle.cast())))?
             };
             st.done = !more;
             *slot_out = if st.done { ptr::null_mut() } else { slot.cast() };

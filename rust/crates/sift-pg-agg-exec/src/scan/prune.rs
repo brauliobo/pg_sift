@@ -40,14 +40,14 @@ pub fn sift_agg_part_prune_plan(
             let rf = crate::abi::pg_leaves::node_fields::restrict(live(ri.as_ptr())?);
             let pseudo = rf[0] != 0;
             let cl = u64_p::<c_void>(rf[1]);
-            let mut guard = ptr::null_mut();
             if !pseudo && c_try(|| agg_planned_qual_may_raise(root.as_ptr().cast(), cl.cast()))? {
                 break;
             }
-            let other = c_try(|| sift_agg_qual_optional_param(cl.cast(), &raw mut guard))?;
-            if other.is_null() {
+            let (Some(other_ref), guard_ref) = sift_agg_qual_optional_param(PgRef::from_raw(cl.cast()))? else {
                 continue;
-            }
+            };
+            let other = other_ref.as_ptr();
+            let guard = guard_ref.map_or(ptr::null_mut(), PgRef::as_ptr);
             let condition = c_try(|| crate::abi::pg_sys::copyObjectImpl(guard.cast()))?;
             let tag = native_ast::tag(other.cast());
             let either = other.cast::<sift_pg_sys::pg::BoolExpr>();
@@ -100,10 +100,10 @@ fn part_prune_keep_all_rs<'a>(
         unsafe {
             let css_i = fast_scan(&*ps.as_ptr().cast());
             let params = u64_p::<c_void>(css_i[7]);
-            let mut guard = false;
             let opt_list: PgListRef<'a, c_void> = PgListRef::from_raw(opt.as_ptr().cast());
             let nt = opt_list.get(0).map_or(ptr::null_mut(), PgRef::as_ptr);
-            let enabled = c_try(|| sift_agg_qual_eval_null_test(nt.cast(), params.cast(), &raw mut guard))? && !guard;
+            let enabled = sift_agg_qual_eval_null_test(PgRef::from_raw(nt.cast()), PgRef::from_raw(params.cast()))?
+                .is_some_and(|v| !v);
             if !enabled {
                 continue;
             }

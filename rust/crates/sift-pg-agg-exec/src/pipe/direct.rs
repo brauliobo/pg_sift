@@ -102,7 +102,10 @@ impl CSiftAggKeyExpr {
     pub(super) fn derive_row_begin(&mut self) -> Result<(), SiftError> {
         unsafe {
             c_try(|| {
-                crate::host::sift_agg_pgexpr_derive_begin(self.x.cast(), (&raw mut self.out).cast());
+                crate::host::sift_agg_pgexpr_derive_begin(
+                    sift_pg_base::pg::borrow::PgRef::from_raw(self.x.cast()),
+                    sift_pg_base::pg::borrow::PgRef::from_raw((&raw mut self.out).cast()),
+                );
             })
         }
     }
@@ -113,18 +116,18 @@ impl CSiftAggKeyExpr {
         valid: &mut bool,
         row: u16,
     ) -> Result<(), SiftError> {
-        let mut inp = [ptr::null::<CSiftVec>(); SIFT_AGG_MAX_COLS];
+        let mut inp = [ptr::null::<c_void>(); SIFT_AGG_MAX_COLS];
         for (dst, &c) in inp.iter_mut().zip(self.col.iter().take(self.nin as usize)) {
-            *dst = &raw const vecs[rslot[c as usize] as usize];
+            *dst = (&raw const vecs[rslot[c as usize] as usize]).cast();
         }
         unsafe {
             c_try(|| {
                 crate::host::sift_agg_pgexpr_derive_row(
-                    self.x.cast(),
-                    inp.as_ptr().cast(),
+                    &mut *self.x.cast(),
+                    &inp,
                     row,
-                    (&raw mut self.out).cast(),
-                    ptr::from_mut(valid),
+                    &mut *(&raw mut self.out).cast(),
+                    valid,
                 );
             })
         }
@@ -137,10 +140,10 @@ impl CSiftAggKeyExpr {
         unsafe {
             c_try(|| {
                 crate::host::sift_agg_pgexpr_derive_end(
-                    self.x.cast(),
-                    ptr::from_mut(selection).cast(),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(self.x.cast()),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(ptr::from_mut(selection).cast()),
                     valid_flag,
-                    (&raw mut self.out).cast(),
+                    sift_pg_base::pg::borrow::PgRef::from_raw((&raw mut self.out).cast()),
                 );
             })?;
         }

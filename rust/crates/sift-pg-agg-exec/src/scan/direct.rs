@@ -538,10 +538,10 @@ impl<'a> AggScanRun<'a> {
                 if kind == 1 {
                     sift_agg_par_node_initialize(&mut *st.par.cast(), arg1_p.cast(), coord_p.cast());
                 } else if kind == 2 {
-                    exec_agg_bind_params(self.0.as_ptr().cast());
+                    exec_agg_bind_params(PgRef::from_raw(self.0.as_ptr().cast()));
                     sift_agg_par_node_reinitialize(&mut *st.par.cast(), arg1_p.cast(), coord_p.cast());
                 } else {
-                    exec_agg_bind_params(self.0.as_ptr().cast());
+                    exec_agg_bind_params(PgRef::from_raw(self.0.as_ptr().cast()));
                     sift_agg_par_node_worker(&mut *st.par.cast(), coord_p.cast());
                 }
                 if !st.par.is_null() && sift_agg_par_node_attached(&*st.par.cast()) {

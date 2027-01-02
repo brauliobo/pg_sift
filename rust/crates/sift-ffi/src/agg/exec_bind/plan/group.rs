@@ -70,12 +70,14 @@ pub const PLAN_GROUP: PlanGroupHooks = unsafe {
             }
         },
         #[cfg(feature = "host-pg")]
-        sift_genkey_bytes: |a0| crate::agg::plan::group::generic_keys::sift_genkey_bytes(PgRef::from_raw(a0.cast())),
+        sift_genkey_bytes: crate::agg::plan::group::generic_keys::sift_genkey_bytes,
         #[cfg(feature = "host-pg")]
-        sift_agg_genkeys_bytes: |a0| crate::agg::plan::group::genkeys::sift_agg_genkeys_bytes(&*a0.cast()),
+        sift_agg_genkeys_bytes: |a0| {
+            crate::agg::plan::group::genkeys::sift_agg_genkeys_bytes(&*core::ptr::from_ref(a0).cast())
+        },
         #[cfg(feature = "host-pg")]
         sift_agg_genkeys_equal: |a0, a1, a2, a3| {
-            crate::agg::plan::group::genkeys::sift_agg_genkeys_equal(&*a0.cast(), a1, || {
+            crate::agg::plan::group::genkeys::sift_agg_genkeys_equal(&*core::ptr::from_ref(a0).cast(), a1, || {
                 let (left, a) = crate::agg::plan::node::ca::deserialize_datum(sift_pg_base::pg::planner::live(*a2)?)?;
                 *a2 = (*a2).add(left);
                 let (right, b) = crate::agg::plan::node::ca::deserialize_datum(sift_pg_base::pg::planner::live(*a3)?)?;
@@ -85,7 +87,7 @@ pub const PLAN_GROUP: PlanGroupHooks = unsafe {
         },
         #[cfg(feature = "host-pg")]
         sift_agg_genkeys_get: |a0, a1, a2| {
-            crate::agg::plan::group::genkeys::sift_agg_genkeys_get(&mut *a0.cast(), a1, || {
+            crate::agg::plan::group::genkeys::sift_agg_genkeys_get(&mut *core::ptr::from_mut(a0).cast(), a1, || {
                 let (next, value) =
                     crate::agg::plan::node::ca::deserialize_datum(sift_pg_base::pg::planner::live(*a2)?)?;
                 Ok((value as usize, move || *a2 = (*a2).add(next)))
@@ -93,26 +95,31 @@ pub const PLAN_GROUP: PlanGroupHooks = unsafe {
         },
         #[cfg(feature = "host-pg")]
         sift_agg_genkeys_hash: |a0, a1, a2| {
-            crate::agg::plan::group::genkeys::sift_agg_genkeys_hash(&*a0.cast(), a1, a2)
+            crate::agg::plan::group::genkeys::sift_agg_genkeys_hash(&*core::ptr::from_ref(a0).cast(), a1, a2)
         },
         #[cfg(feature = "host-pg")]
-        genkeys_sift_agg_genkeys_is: |a0, a1| crate::agg::plan::group::genkeys::sift_agg_genkeys_is(a0.cast(), a1),
+        genkeys_sift_agg_genkeys_is: |a0, a1| {
+            crate::agg::plan::group::genkeys::sift_agg_genkeys_is(core::ptr::from_ref(a0).cast(), a1)
+        },
         #[cfg(feature = "host-pg")]
         sift_agg_genkeys_put: |a0, a1, a2, a3| {
-            crate::agg::plan::group::genkeys::sift_agg_genkeys_put(&*a0.cast(), a1, a2, &mut *a3)
+            crate::agg::plan::group::genkeys::sift_agg_genkeys_put(&*core::ptr::from_ref(a0).cast(), a1, a2, a3)
         },
         #[cfg(feature = "host-pg")]
-        sift_agg_genkeys_reset: |a0| crate::agg::plan::group::genkeys::sift_agg_genkeys_reset(&mut *a0.cast()),
+        sift_agg_genkeys_reset: |a0| {
+            crate::agg::plan::group::genkeys::sift_agg_genkeys_reset(&mut *core::ptr::from_mut(a0).cast())
+        },
         #[cfg(feature = "host-pg")]
         sift_agg_genkeys_resolve: |a0, a1, a2, a3| {
             use crate::agg::plan::group::genkeys::{RsAggGenKeys, sift_agg_genkeys_resolve};
-            use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-            let g = &*a0.cast::<RsAggGenKeys>();
-            sift_agg_genkeys_resolve(g, opt_slice_mut(a1, g.key_count()), opt_slice(a2, g.key_count()), a3)
+            let g = &*core::ptr::from_ref(a0).cast::<RsAggGenKeys>();
+            let nv = a1.len().min(g.key_count());
+            let ni = a2.len().min(g.key_count());
+            sift_agg_genkeys_resolve(g, sift_pg_base::guard::opt_slice_mut(a1.as_mut_ptr().cast(), nv), &a2[..ni], a3)
         },
         #[cfg(feature = "host-pg")]
         sift_agg_genkeys_vec_hash: |a0, a1, a2, a3| {
-            crate::agg::plan::group::genkeys::sift_agg_genkeys_vec_hash(&*a0.cast(), a1, &*a2, a3)
+            crate::agg::plan::group::genkeys::sift_agg_genkeys_vec_hash(&*core::ptr::from_ref(a0).cast(), a1, a2, a3)
         },
         #[cfg(feature = "host-pg")]
         group_grouped_slots: |g, set, n, keys| {

@@ -306,7 +306,12 @@ pub(crate) unsafe fn agg_gen_fold_entry(
             let (mut act, mut sid0, mut sort_p) = (0u8, 0u32, 0u64);
             if !ga.sorted {
                 act = 1;
-            } else if !ga.ordered || crate::host::s1_osa_takes(ga_u64.cast(), nulls.as_mut_ptr().cast())? != 0 {
+            } else if !ga.ordered
+                || crate::host::s1_osa_takes(
+                    sift_pg_base::pg::borrow::PgRef::from_raw(ga_u64.cast()),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(nulls.as_mut_ptr().cast()),
+                )? != 0
+            {
                 let ac = &mut *acc;
                 if ac.v1 == 0 {
                     let cur_nsid = crate::host::s1_aggregate_transition_state(ga_u64)?.1 as u32 + 1;

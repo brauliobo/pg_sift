@@ -42,7 +42,7 @@ pub fn group_group_bytes(g: &CSiftAggGroup) -> u64 {
         let chunk = batch_chunk_cap_impl(g) as u32;
         let mut bytes = g.tx.cap
             + (g.code_cap as u64) * (SIZEOF_CODE_SLOT + SIZEOF_CODE_EPOCH)
-            + if !g.gkeys.is_null() { sift_agg_genkeys_bytes(g.gkeys) } else { 0 }
+            + if !g.gkeys.is_null() { sift_agg_genkeys_bytes(&*g.gkeys) } else { 0 }
             + g.wb.cap as u64;
         bytes += g.r#gen.as_ref().map_or(0, |ag| agg_gen_bytes(ag));
         for set in g.sets() {
@@ -231,10 +231,10 @@ pub(crate) fn group_keys_put(
             if nulls & (1 << i) != 0 {
                 continue;
             }
-            let kh = if !gkeys.is_null() && sift_agg_genkeys_is(gkeys.cast(), k) {
+            let kh = if !gkeys.is_null() && sift_agg_genkeys_is(&*gkeys, k) {
                 let code = key[k as usize];
-                let kh = u64::from(sift_agg_genkeys_hash(gkeys, k, code));
-                crate::abi::pg_leaves::c_try(|| crate::host::sift_agg_genkeys_put(gkeys, k, code, out))?;
+                let kh = u64::from(sift_agg_genkeys_hash(&*gkeys, k, code));
+                crate::abi::pg_leaves::c_try(|| crate::host::sift_agg_genkeys_put(&*gkeys, k, code, &mut *out))?;
                 kh
             } else {
                 let s = &str_in[k as usize];
@@ -271,7 +271,7 @@ pub(crate) fn group_keys_take(
             }
             let idx = k as usize;
             if is_generic(g, k) {
-                key[idx] = c_try(|| crate::host::sift_agg_genkeys_get(g.gkeys, k, &mut at))?;
+                key[idx] = c_try(|| crate::host::sift_agg_genkeys_get(&mut *g.gkeys, k, &mut at))?;
             } else if sift_r3_sp_agg_class((&*g.spec).keys[idx].typid) == SAGG_C_TEXT as i32 {
                 let len = at.cast::<u32>().read_unaligned();
                 strings[idx] = SiftAggStrIn { p: at.add(4), len };

@@ -374,7 +374,12 @@ fn collect_funcs<'a>(p: &mut WinPlan<'a>, wcs: PgListRef<'a, c_void>) -> Result<
                 };
                 if nwcs > 1 {
                     let mut fr = CSiftWinFrameSpec::default();
-                    if !c_try(|| sift_agg_win_rolling_frame(wc.as_ptr().cast(), (&raw mut fr).cast()))? {
+                    if !c_try(|| {
+                        sift_agg_win_rolling_frame(
+                            PgRef::from_raw(wc.as_ptr().cast()),
+                            PgRef::from_raw((&raw mut fr).cast()),
+                        )
+                    })? {
                         return Ok(false);
                     }
                     p.frames.extend([i32::from(fr.range), i32::from(fr.rows_frame), fr.frame_start, fr.frame_end]);
@@ -666,7 +671,11 @@ pub extern "C" fn sift_agg_window_upper_paths(
             {
                 return Ok(());
             }
-            c_try(|| sift_agg_stage_target(root_ref.as_ptr(), stage as u32, out_ref.as_ptr()))?;
+            if let (Some(r), Some(o)) =
+                (PgRef::from_raw(root_ref.as_ptr().cast()), PgRef::from_raw(out_ref.as_ptr().cast()))
+            {
+                c_try(|| sift_agg_stage_target(r, stage as u32, o))?;
+            }
             if stage == PG_UPPERREL_WINDOW {
                 window_path(root_ref, in_ref, out_ref)
             } else {

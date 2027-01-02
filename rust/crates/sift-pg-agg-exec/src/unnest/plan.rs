@@ -85,7 +85,12 @@ pub fn sift_un_fn_late(xe: &CSiftAggExt) -> bool {
 pub fn sift_un_emit_row_numbers(e: &CSiftUnEmit, m: u32) {
     let rs = e.row_slot as usize;
     unsafe {
-        sift_rs_un_emit_row_numbers(e.pidx, *e.out_data.add(rs), *e.out_valid.add(rs), e.outv.add(rs), m);
+        sift_rs_un_emit_row_numbers(
+            opt_slice(e.pidx, m as usize),
+            sift_pg_base::pg::borrow::PgRef::from_raw((*e.out_data.add(rs)).cast()),
+            &mut *(*e.out_valid.add(rs)).cast::<[u64; sift_abi::agg::SIFT_VEC_WORDS]>(),
+            &mut *e.outv.add(rs),
+        );
     }
 }
 fn gather_fact(e: &CSiftUnEmit, facts: &[CSiftVec], m: u32) -> Result<(), sift_host::SiftError> {

@@ -1,6 +1,4 @@
 use sift_pg_agg_exec::host::PlanPbHooks;
-#[cfg(feature = "host-pg")]
-use sift_pg_base::pg::borrow::PgRef;
 pub const PLAN_PB: PlanPbHooks = PlanPbHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_topk_offset_cost: crate::agg::plan::pb::cost_scan::sift_agg_topk_offset_cost,
@@ -45,31 +43,17 @@ pub const PLAN_PB: PlanPbHooks = PlanPbHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_win_frame: crate::agg::plan::pb::range_win::win_frame_rs,
     #[cfg(feature = "host-pg")]
-    sift_agg_win_rolling_frame: |a0, a1| unsafe {
-        crate::agg::plan::pb::exports::join::sift_agg_win_rolling_frame(PgRef::from_raw(a0), PgRef::from_raw(a1.cast()))
-    },
+    sift_agg_win_rolling_frame: crate::agg::plan::pb::exports::join::sift_agg_win_rolling_frame,
     #[cfg(feature = "host-pg")]
-    sift_agg_window_alloc: |a0, a1, a2, a3| unsafe {
-        crate::agg::plan::pb::exports::join::sift_agg_window_alloc(PgRef::from_raw(a0.cast()), a1, a2, a3)
-    },
+    sift_agg_window_alloc: crate::agg::plan::pb::exports::join::sift_agg_window_alloc,
     #[cfg(feature = "host-pg")]
-    sift_agg_window_datum: |a0, a1, a2| unsafe {
-        crate::agg::plan::pb::exports::join::sift_agg_window_datum(
-            PgRef::from_raw(a0.cast()),
-            a1,
-            PgRef::from_raw(a2.cast()),
-        )
-    },
+    sift_agg_window_datum: crate::agg::plan::pb::exports::join::sift_agg_window_datum,
     #[cfg(feature = "host-pg")]
-    sift_agg_window_step: |a0| unsafe {
-        crate::agg::plan::pb::exports::join::sift_agg_window_step(PgRef::from_raw(a0.cast()))
-    },
+    sift_agg_window_step: crate::agg::plan::pb::exports::join::sift_agg_window_step,
     #[cfg(feature = "host-pg")]
     sift_datebin_raise: crate::agg::plan::pb::exports::join::sift_datebin_raise,
     #[cfg(feature = "host-pg")]
-    sift_numavg_datum: |a0| unsafe {
-        crate::agg::plan::pb::exports::join::sift_numavg_datum(PgRef::from_raw(a0.cast()))
-    },
+    sift_numavg_datum: crate::agg::plan::pb::exports::join::sift_numavg_datum,
     #[cfg(feature = "host-pg")]
     sift_text_qual_holds: crate::agg::plan::pb::misc::sift_text_qual_holds,
     #[cfg(feature = "host-pg")]

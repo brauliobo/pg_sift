@@ -13,7 +13,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [] safe fn arm_tree(plan: PgRef<'_, Plan>) -> Result<(bool, bool), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn arm_details(plan: PgRef<'_, Plan>) -> Result<(u32,u32,bool), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn scan_plan_qual(state: &sift_abi::handles::SiftAggState) -> Result<bool, sift_host::SiftError>;
-    #[cfg(feature = "host-pg")] [unsafe] unsafe fn exec_agg_bind_params(st: *mut core::ffi::c_void);
+    #[cfg(feature = "host-pg")] [] safe fn exec_agg_bind_params(st: Option<PgRef<'_, sift_abi::PgNode>>);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_col_scan_opfamily_clause(root: *mut sift_abi::HostPlannerInfo, ix: *const sift_abi::HostIndexOptInfo, clause: *const core::ffi::c_void, relid: u32) -> Result<bool, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn sift_agg_key_generic(spec: &crate::abi::spec::CSiftAggSpec, col: &crate::shared::exec_vexpr_expr_str::CSiftAggCol) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_native_datum(v: *const crate::shared::exec_abi_vec::CSiftVec, r: u16, typid: u32, scale: core::ffi::c_int) -> usize;

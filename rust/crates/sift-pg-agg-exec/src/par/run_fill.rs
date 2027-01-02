@@ -154,7 +154,7 @@ pub fn sift_rs_par_grp_fill(
                 )
                 .is_none()
                 {
-                    return par_serial(err, c"a key with no value".as_ptr());
+                    return par_serial(sift_pg_base::pg::borrow::PgRef::from_raw(err), c"a key with no value");
                 }
                 o.key[j] = k;
             }
@@ -170,7 +170,10 @@ pub fn sift_rs_par_grp_fill(
                 (!kn.is_null()).then(|| crate::guard::opt_slice(kn, nact as usize)),
             )
         {
-            return par_serial(err, c"a first key out of the range of the keys elided".as_ptr());
+            return par_serial(
+                sift_pg_base::pg::borrow::PgRef::from_raw(err),
+                c"a first key out of the range of the keys elided",
+            );
         }
         let aggs = &*spec.calls;
         let nw = (ld.n as usize).div_ceil(64);
@@ -293,10 +296,16 @@ pub fn sift_rs_par_dist_fill(
                     i as u32,
                     None,
                 ) else {
-                    return par_serial(err, c"a timestamp with no field to extract".as_ptr());
+                    return par_serial(
+                        sift_pg_base::pg::borrow::PgRef::from_raw(err),
+                        c"a timestamp with no field to extract",
+                    );
                 };
                 if sn && kn.is_null() {
-                    return par_serial(err, c"a NULL integer key when max key slots are full".as_ptr());
+                    return par_serial(
+                        sift_pg_base::pg::borrow::PgRef::from_raw(err),
+                        c"a NULL integer key when max key slots are full",
+                    );
                 }
                 out.key[wd] = buf.cast();
                 wd += 1;

@@ -212,7 +212,7 @@ pub fn sift_rs_group_rows_stats(g: &CSiftAggGroup, puts: &mut u64, bytes: &mut u
 fn rows_key_hash(g: &CSiftAggGroup, set: &CAggSet, keys: &[Option<&CSiftVec>], row: usize) -> u64 {
     unsafe {
         let kidx = &set.kidx[..set.nk.max(0) as usize];
-        let is_generated = |k: i32| !g.gkeys.is_null() && sift_agg_genkeys_is(g.gkeys, k);
+        let is_generated = |k: i32| !g.gkeys.is_null() && sift_agg_genkeys_is(&*g.gkeys, k);
         let view = |k: i32| keys[k as usize].map(|v| VecView::with_len(v, row + 1));
         let is_null = |k: i32| view(k).is_none_or(|v| !v.is_valid(row) && !(is_generated(k) && v.is_nan(row)));
         let nulls = kidx.iter().enumerate().fold(0u64, |nulls, (i, &k)| nulls | u64::from(is_null(k)) << i);
@@ -220,7 +220,7 @@ fn rows_key_hash(g: &CSiftAggGroup, set: &CAggSet, keys: &[Option<&CSiftVec>], r
         for (_, &k) in kidx.iter().enumerate().filter(|(i, _)| nulls >> i & 1 == 0) {
             let Some(v) = view(k) else { continue };
             let of_key = if is_generated(k) {
-                u64::from(crate::host::sift_agg_genkeys_vec_hash(g.gkeys, k, v.raw(), row as u16))
+                u64::from(crate::host::sift_agg_genkeys_vec_hash(&*g.gkeys, k, v.raw(), row as u16))
             } else if matches!(v.ty(), SVEC_STRVIEW | SVEC_DICT32) {
                 let text = v.str_at(row);
                 crate::vexpr::agg_kern::sift_aggk_hash_bytes(text.as_ptr().cast(), text.len() as u32)

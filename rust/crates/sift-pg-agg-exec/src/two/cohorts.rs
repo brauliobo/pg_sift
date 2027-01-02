@@ -472,8 +472,8 @@ fn run_one_cohort(
                 if i > 0 {
                     let equal = c_try(|| {
                         crate::host::sift_agg_scope_routers_equal(
-                            agg_state_tail(ist0).sources.cast(),
-                            agg_state_tail(ist_a).sources.cast(),
+                            sift_pg_base::pg::borrow::PgRef::from_raw(agg_state_tail(ist0).sources.cast()),
+                            sift_pg_base::pg::borrow::PgRef::from_raw(agg_state_tail(ist_a).sources.cast()),
                         )
                     })?;
                     if !equal {

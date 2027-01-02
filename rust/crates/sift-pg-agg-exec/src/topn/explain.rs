@@ -34,7 +34,9 @@ pub(super) fn explain_node(
         }
         let resources = run.map_or(ptr::null(), |run| run.resources.cast_const());
         if !resources.is_null() || (!analyze && !spec.is_table) {
-            guard(|| sift_progress_explain(es, fast_phase(18) as i32, resources.cast()))?;
+            guard(|| {
+                sift_progress_explain(&*es, fast_phase(18) as i32, resources.cast::<core::ffi::c_void>().as_ref())
+            })?;
         }
     }
     if let Some(won) = run.and_then(TopNRun::won) {

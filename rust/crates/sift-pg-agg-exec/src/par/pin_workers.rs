@@ -171,16 +171,9 @@ pub(super) fn slot_pairs(
                 )
             })
         {
-            let m = sift_unnest_expand(
-                &input,
-                &mut cur,
-                pidx.as_mut_ptr(),
-                eidx.as_mut_ptr(),
-                SIFT_UN_BATCH_UINT,
-                none.as_mut_ptr(),
-            );
+            let m = sift_unnest_expand(&input, &mut cur, &mut pidx, &mut eidx, Some(&mut none));
             if m > 0 {
-                crate::host::un_pairs_emit(p.cast(), &s.col, &s.elem, &pidx[..m as usize], &eidx[..m as usize])?;
+                crate::host::un_pairs_emit(&mut *p.cast(), &s.col, &s.elem, &pidx[..m as usize], &eidx[..m as usize])?;
             }
         }
     }
@@ -333,7 +326,7 @@ pub fn sift_agg_pin_slot_cols(
         let n = sift_pin_slot_nrows(&*sl.cast());
         let act = arena_alloc(a, SIFT_PIN_ACTIVE_WORDS * 8, SIFT_ARENA_ALIGN).cast::<u64>();
         if memo.is_null() || act.is_null() {
-            par_arena_full(a, err);
+            par_arena_full(&*a, sift_pg_base::pg::borrow::PgRef::from_raw(err));
             return None;
         }
         let mut nact = 0u32;
@@ -353,7 +346,7 @@ pub fn sift_agg_pin_slot_cols(
         let mut rows = None;
         if nact.saturating_mul(4) < n && nact <= SIFT_PIN_POINT_ROWS_MAX {
             let Some(rows_s) = a.slice::<u16>(nact as usize) else {
-                par_arena_full(a, err);
+                par_arena_full(&*a, sift_pg_base::pg::borrow::PgRef::from_raw(err));
                 return None;
             };
             let act_s = crate::guard::opt_slice(act, (n as usize).div_ceil(64));

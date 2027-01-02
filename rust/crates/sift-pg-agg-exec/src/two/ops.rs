@@ -274,7 +274,10 @@ pub(super) fn cheapest_cost(
     unsafe {
         use crate::abi::pg_leaves::{node_fields, u64_p};
         c_try(|| {
-            crate::host::sift_agg_price_distinct_sorts(root, output_rel.cast());
+            crate::host::sift_agg_price_distinct_sorts(
+                sift_pg_base::pg::borrow::PgRef::from_raw(ptr::from_mut(root).cast()),
+                sift_pg_base::pg::borrow::PgRef::from_raw(output_rel.cast()),
+            );
         })?;
         let pl = u64_p::<c_void>(node_fields::rel_target(live(output_rel)?)[2]);
         let mut c = -1.0f64;

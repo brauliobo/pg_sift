@@ -202,7 +202,7 @@ pub(crate) fn gen_agg_new(ag: &mut CAggGen, aref: u64, j: usize) -> Result<*mut 
                 }
             }
         }
-        let _ = crate::host::s1_approx_vec_ok(ga_u64.cast())?;
+        let _ = crate::host::s1_approx_vec_ok(sift_pg_base::pg::borrow::PgRef::from_raw(ga_u64.cast()))?;
         Ok(ga_u64.cast())
     }
 }

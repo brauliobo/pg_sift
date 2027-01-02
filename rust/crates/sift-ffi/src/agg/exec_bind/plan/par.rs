@@ -3,15 +3,13 @@ use sift_pg_agg_exec::host::PlanParHooks;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 pub const PLAN_PAR: PlanParHooks = PlanParHooks {
     #[cfg(feature = "host-pg")]
-    par_arena_full: |a, e| unsafe { crate::agg::plan::par::compute::par_arena_full(&*a, PgRef::from_raw(e)) },
+    par_arena_full: crate::agg::plan::par::compute::par_arena_full,
     #[cfg(feature = "host-pg")]
     par_rows_array: |a0, a1, a2, a3| unsafe {
         crate::agg::plan::par::compute::par_rows_array(&mut *a0, a1, a2, PgRef::from_raw(a3)).as_ptr().cast()
     },
     #[cfg(feature = "host-pg")]
-    par_serial: |e, why| unsafe {
-        crate::agg::plan::par::compute::par_serial(PgRef::from_raw(e), core::ffi::CStr::from_ptr(why))
-    },
+    par_serial: crate::agg::plan::par::compute::par_serial,
     #[cfg(feature = "host-pg")]
     sift_rs_par_affine_holds: crate::agg::plan::par::compute::sift_rs_par_affine_holds,
     #[cfg(feature = "host-pg")]
@@ -235,12 +233,7 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
                              nfuncs,
                              nargs,
                              win_val_size,
-                             serial_col_bytes,
-                             serial_row_out,
-                             max_part_out,
-                             row_bytes_out,
-                             budget_out,
-                             target_out| unsafe {
+                             serial_col_bytes| {
         let b = crate::agg::plan::par::window::sift_rs_par_win_budget(
             crate::agg::plan::par::window::SiftRsParWinBudgetArgs {
                 work_mem_kb,
@@ -253,16 +246,10 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
                 serial_col_bytes,
             },
         );
-        *serial_row_out = b.serial_row;
-        *max_part_out = b.max_part;
-        *row_bytes_out = b.row_bytes;
-        *budget_out = b.budget;
-        *target_out = b.target;
+        (b.serial_row, b.max_part, b.row_bytes, b.budget, b.target)
     },
     #[cfg(feature = "host-pg")]
-    sift_rs_par_win_cell_of: |t, v, n, out| unsafe {
-        crate::agg::plan::par::window::sift_rs_par_win_cell_of(t, v, n, &mut *out)
-    },
+    sift_rs_par_win_cell_of: crate::agg::plan::par::window::sift_rs_par_win_cell_of,
     #[cfg(feature = "host-pg")]
     sift_rs_par_win_col_type: crate::agg::plan::par::window::sift_rs_par_win_col_type,
     #[cfg(feature = "host-pg")]
@@ -270,7 +257,5 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
     #[cfg(feature = "host-pg")]
     sift_rs_par_win_seal_col: crate::agg::plan::par::window::sift_rs_par_win_seal_col,
     #[cfg(feature = "host-pg")]
-    sift_rs_par_win_vec_cell: |v, r, out| unsafe {
-        crate::agg::plan::par::window::sift_rs_par_win_vec_cell(&*v, r, &mut *out)
-    },
+    sift_rs_par_win_vec_cell: crate::agg::plan::par::window::sift_rs_par_win_vec_cell,
 };

@@ -311,7 +311,7 @@ pub fn sift_agg_winx_spec(
             s.func = shape_vec.as_ptr();
             out.spec.funcs = CountedArray::copy_in(McxtRef::from_raw(ptr::null_mut()), &wfuncs)?;
             out.spec.max_pending = sift_winx_max_pending(&out.spec, (work_mem as u64) * 1024 / 4);
-            Ok(sift_shape_winx((&raw const s).cast()) == (SSV_OK as i32) && sift_winx_lead_fits(&out.spec))
+            Ok(sift_shape_winx(&*(&raw const s).cast()) == (SSV_OK as i32) && sift_winx_lead_fits(&out.spec))
         })
     }
 }
@@ -388,7 +388,7 @@ pub(super) fn sift_agg_winx_datum(w: &CSiftAggWinx, fu: usize, val: &CSiftWinxVa
                 }
                 if val.avg.ok {
                     let mut avg = val.avg;
-                    return c_try(|| sift_numavg_datum((&raw mut avg).cast()));
+                    return c_try(|| sift_numavg_datum(PgRef::from_raw((&raw mut avg).cast())));
                 }
                 let w128 = CWinI128 { lo: val.w.lo, hi: val.w.hi };
                 let sn = c_try(|| sift_agg_scaled_numeric(w128, fs.scale))?;

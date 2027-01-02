@@ -22,7 +22,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe ] safe_raw fn sift_parallel_check_build();
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_par_arenas_create(cx: *mut sift_abi::HostMemCtx, nthreads: u32, scratch_bytes: usize, state_bytes: usize, work_bytes: usize) -> *mut CParArenas;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_par_run(cfg: *const CParCfg, ops: *const CParOps, ctx: *mut core::ffi::c_void, arenas: *mut CParArenas, rel: *mut sift_abi::HostRel) -> bool;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_progress_explain(es: *mut sift_abi::PgExplainState, phase: core::ffi::c_int, row: *const core::ffi::c_void);
+    #[cfg(feature = "host-pg")] [] safe fn sift_progress_explain(es: &sift_abi::PgExplainState, phase: core::ffi::c_int, row: Option<&core::ffi::c_void>);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_mem_allocset_create(parent: *mut sift_abi::HostMemCtx, name: *const core::ffi::c_char) -> *mut sift_abi::HostMemCtx;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_mem_allocset_exact_create(parent: *mut sift_abi::HostMemCtx, name: *const core::ffi::c_char) -> *mut sift_abi::HostMemCtx;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_mem_commit(grant: *mut core::ffi::c_void, cx: *mut sift_abi::HostMemCtx, bytes: usize);
@@ -41,6 +41,6 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_par_pool_threads() -> core::ffi::c_int;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_col_nan_numeric() -> usize;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn zone_cover(z: *mut crate::shared::sys::root_zoneoff::ZoneOff, lo: i64, hi: i64);
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn zone_local_offset(z: *const crate::shared::sys::root_zoneoff::ZoneOff, local: i64) -> i64;
+    #[cfg(feature = "host-pg")] [] safe fn zone_local_offset(z: &crate::shared::sys::root_zoneoff::ZoneOff, local: i64) -> i64;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn zone_offset_at(z: *const crate::shared::sys::root_zoneoff::ZoneOff, t: i64) -> i64;
 }

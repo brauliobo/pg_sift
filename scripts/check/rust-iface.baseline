@@ -64,8 +64,8 @@ sift-pg-agg-abi out_param 2
 sift-pg-agg-abi raw_ptr 8
 sift-pg-agg-exec extern_c 438
 sift-pg-agg-exec many_args 110
-sift-pg-agg-exec out_param 173
-sift-pg-agg-exec raw_ptr 1447
+sift-pg-agg-exec out_param 167
+sift-pg-agg-exec raw_ptr 1402
 sift-pg-agg-exec rust_raw 488
 sift-pg-agg-plan extern_c 627
 sift-pg-agg-plan many_args 199

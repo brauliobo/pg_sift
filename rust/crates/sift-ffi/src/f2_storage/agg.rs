@@ -57,7 +57,16 @@ pub(super) const AGG_HOST: AggHost = AggHost {
         *hi = h;
         count
     },
-    sift_unnest_expand: PLAN_UNNEST.sift_unnest_expand,
+    sift_unnest_expand: |input, cur, parents, elems, cap, fb| unsafe {
+        let words = (*(*input).lay).n_parents.div_ceil(64) as usize;
+        cursor::sift_unnest_expand(
+            &*input,
+            &mut *cur,
+            c_slice_mut(parents, cap as usize),
+            c_slice_mut(elems, cap as usize),
+            (!fb.is_null()).then(|| c_slice_mut(fb, words)),
+        )
+    },
     sift_unnest_semi: |input, out, fb| unsafe {
         let words = (*(*input).lay).n_parents.div_ceil(64) as usize;
         cursor::sift_unnest_semi(&*input, c_slice_mut(out, words), (!fb.is_null()).then(|| c_slice_mut(fb, words)))

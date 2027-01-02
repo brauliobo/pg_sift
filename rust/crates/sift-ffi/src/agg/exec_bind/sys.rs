@@ -43,8 +43,8 @@ pub const SYS: SysHooks = SysHooks {
     sift_par_run: crate::sys::crt::host::par::sift_par_run,
     #[cfg(feature = "host-pg")]
     sift_progress_explain: |a0, a1, a2| unsafe {
-        let row = a2.cast::<crate::sys::crt::progress::CProgressRow>().as_ref();
-        crate::sys::crt::host::prog_sql_emit::sift_progress_explain(&*a0, a1, row)
+        let row = a2.map(|p| &*core::ptr::from_ref(p).cast::<crate::sys::crt::progress::CProgressRow>());
+        crate::sys::crt::host::prog_sql_emit::sift_progress_explain(a0, a1, row)
     },
     #[cfg(feature = "host-pg")]
     sift_mem_allocset_create: crate::sys::crt::host::runtime_ext::sift_mem_allocset_create,
@@ -90,7 +90,7 @@ pub const SYS: SysHooks = SysHooks {
     #[cfg(feature = "host-pg")]
     zone_cover: crate::sys::root::zoneoff::zone_cover,
     #[cfg(feature = "host-pg")]
-    zone_local_offset: crate::sys::root::zoneoff::zone_local_offset,
+    zone_local_offset: |z, local| unsafe { crate::sys::root::zoneoff::zone_local_offset(z, local) },
     #[cfg(feature = "host-pg")]
     zone_offset_at: crate::sys::root::zoneoff::zone_offset_at,
 };

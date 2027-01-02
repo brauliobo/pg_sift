@@ -30,9 +30,5 @@ pub fn resolve_genkeys_if_any(
     if g.gkeys.is_null() {
         return Ok(());
     }
-    unsafe {
-        crate::abi::pg_leaves::c_try(|| {
-            crate::host::sift_agg_genkeys_resolve(g.gkeys, values.as_mut_ptr().cast(), isnull.as_mut_ptr(), want)
-        })
-    }
+    unsafe { crate::abi::pg_leaves::c_try(|| crate::host::sift_agg_genkeys_resolve(&*g.gkeys, values, isnull, want)) }
 }

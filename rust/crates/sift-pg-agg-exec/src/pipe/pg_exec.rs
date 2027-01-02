@@ -135,7 +135,7 @@ pub(crate) fn vcal_date_to_ts_impl(
                 if !cal_bit(chk, i) || cal_is_special_ts(*slot) || !(CAL_DATE_TS_FIRST..CAL_DATE_TS_END).contains(&av) {
                     continue;
                 }
-                let cur = *slot - unsafe { zone_local_offset(z, *slot) };
+                let cur = *slot - zone_local_offset(z, *slot);
                 *slot = cur;
                 if !cal_is_special_ts(cur) && !is_valid_timestamp(cur) && (first < 0 || (i as i32) < first) {
                     first = i as i32;
