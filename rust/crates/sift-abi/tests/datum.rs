@@ -24,6 +24,22 @@ fn a_float4_is_the_word_of_the_int4_with_its_bits() {
 
 #[test]
 fn other_types_keep_their_word() {
-    assert_eq!([from_int(BOOLOID, 7), from_int(BOOLOID, 0)], [1, 0]);
-    assert_eq!([from_int(INT8OID, i64::MIN), from_len(8, i64::MIN)], [i64::MIN as usize; 2]);
+    for v in [
+        i64::MIN,
+        i64::from(i32::MIN),
+        i64::from(i16::MIN),
+        -1,
+        0,
+        1,
+        i64::from(i16::MAX),
+        i64::from(i32::MAX),
+        i64::MAX,
+    ] {
+        assert_eq!(from_int(BOOLOID, v), usize::from(v != 0));
+        assert_eq!(from_int(INT8OID, v), v as usize);
+        assert_eq!(from_int(INT2OID, v), v as i16 as usize);
+        assert_eq!(from_int(INT4OID, v), v as i32 as usize);
+        assert_eq!(from_int(DATEOID, v), v as i32 as usize);
+    }
+    assert_eq!(from_len(8, i64::MIN), i64::MIN as usize);
 }

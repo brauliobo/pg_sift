@@ -1,5 +1,5 @@
 use sift_abi::acc::{Acc, AccOp, FoldErr};
-use sift_abi::float::{NanRule, f8_takes};
+use sift_abi::float::{NanRule, f8_is_signaling, f8_quiet, f8_takes};
 
 const FIRST: NanRule = NanRule(0);
 
@@ -181,4 +181,123 @@ fn the_first_of_equal_rows_stays_in_arg_max() {
     }
     assert_eq!((acc.n, acc.v1, acc.aux), (3, 200, 1));
     assert_eq!(merged(AccOp::ArgMax, &[Acc::default(), acc]), acc);
+}
+
+#[derive(Clone, Copy)]
+struct Server {
+    arm: bool,
+    next_first: bool,
+    name: &'static str,
+}
+
+impl Server {
+    fn pl(self, prev: f64, next: f64) -> f64 {
+        let (a, b) = if self.next_first { (next, prev) } else { (prev, next) };
+        if !a.is_nan() && !b.is_nan() {
+            return a + b;
+        }
+        let picked = if !a.is_nan() {
+            b
+        } else if !b.is_nan() || !(self.arm && !f8_is_signaling(a) && f8_is_signaling(b)) {
+            a
+        } else {
+            b
+        };
+        f8_quiet(picked)
+    }
+
+    fn rule(self) -> NanRule {
+        let mut bits = 0u8;
+        for k in 0..4u8 {
+            let prev = f64::from_bits(if k & 2 != 0 { 0x7ff0_0000_0000_0001 } else { 0x7ff8_0000_0000_0001 });
+            let next = f64::from_bits(if k & 1 != 0 { 0x7ff0_0000_0000_0002 } else { 0x7ff8_0000_0000_0002 });
+            if self.pl(prev, next).to_bits() == f8_quiet(next).to_bits() {
+                bits |= 1 << k;
+            }
+        }
+        NanRule(bits)
+    }
+
+    fn accum_rule(self) -> NanRule {
+        let r = self.rule().0 & 3;
+        NanRule(r | (r << 2))
+    }
+
+    fn sum(self, xs: &[f64]) -> f64 {
+        xs[1..].iter().fold(xs[0], |acc, &x| self.pl(acc, x))
+    }
+
+    fn avg_sum(self, xs: &[f64]) -> f64 {
+        xs.iter().fold(0.0, |acc, &x| self.pl(acc, x))
+    }
+}
+
+fn check_bins_by(xs: &[f64], rule: NanRule, quiet_avg: bool, want: f64, label: &str) {
+    let fold = |slice: &[f64]| {
+        let mut a = Acc::default();
+        for &x in slice {
+            a.add_f64(x, rule);
+            a.n += 1;
+        }
+        a
+    };
+    let val = |a: &Acc| {
+        let v = a.fsum_value().unwrap();
+        if quiet_avg { f8_quiet(v) } else { v }
+    };
+    let all = fold(xs);
+    assert_eq!(val(&all).to_bits(), want.to_bits(), "{label}");
+    let (mut left, right) = (fold(&xs[..xs.len() / 2]), fold(&xs[xs.len() / 2..]));
+    left.fsum_merge(&right, rule);
+    left.fsum_merge(&Acc::default(), rule);
+    left.fsum_merge(&Acc::of_f64_sum(0.0, 0), rule);
+    assert_eq!(val(&left).to_bits(), want.to_bits(), "{label} (combined)");
+}
+
+#[test]
+fn fsum_zero_signs_infs_and_server_nan_rules() {
+    let snan = f64::from_bits(0x7ff0_0000_0000_0001);
+    let nsnan = f64::from_bits(0xfff0_0000_0000_0007);
+    let payload = f64::from_bits(0xfff8_0000_0000_0456);
+    check_bins_by(&[-0.0, -0.0, -0.0], FIRST, false, -0.0, "all -0.0");
+    check_bins_by(&[-0.0, 0.0, -0.0], FIRST, false, 0.0, "-0.0 and +0.0");
+    check_bins_by(&[-0.0, 1.5, -1.5, -0.0], FIRST, false, 0.0, "-0.0 and cancel");
+    check_bins_by(&[f64::INFINITY, 1.0, f64::NEG_INFINITY], FIRST, false, f64::INFINITY - f64::INFINITY, "both infs");
+
+    let servers = [
+        Server { arm: false, next_first: true, name: "x86-64, next first" },
+        Server { arm: false, next_first: false, name: "x86-64, prev first" },
+        Server { arm: true, next_first: false, name: "arm64, prev first" },
+        Server { arm: true, next_first: true, name: "arm64, next first" },
+    ];
+    let seqs: &[(&str, &[f64])] = &[
+        ("a NaN", &[1.0, f64::NAN, 2.0]),
+        ("a negative NaN", &[1.0, -f64::NAN, 2.0]),
+        ("NaNs of both signs", &[f64::NAN, 1.0, f64::NAN, -f64::NAN, 2.0]),
+        ("a NaN with a payload", &[f64::NAN, 1.0, payload, 2.0]),
+        ("a signaling NaN", &[1.0, snan]),
+        ("a lone signaling NaN", &[snan]),
+        ("a quiet NaN, then a signaling one", &[f64::NAN, nsnan]),
+        ("a signaling NaN, then a quiet one", &[snan, -f64::NAN]),
+        ("two signaling NaNs", &[snan, nsnan]),
+    ];
+    for sv in servers {
+        for &(name, xs) in seqs {
+            check_bins_by(xs, sv.rule(), false, sv.sum(xs), &format!("{name} ({})", sv.name));
+            check_bins_by(xs, sv.accum_rule(), true, sv.avg_sum(xs), &format!("{name}, avg ({})", sv.name));
+        }
+    }
+
+    for (a, b, want) in [(-0.0_f64, -0.0_f64, -0.0_f64), (-0.0, 0.0, 0.0), (1.5, -1.5, 0.0)] {
+        let row = |x: f64| {
+            let mut r = Acc { n: 1, ..Acc::default() };
+            r.set_f64(x);
+            r
+        };
+        let mut d = Acc::default();
+        d.merge(AccOp::SumF64Row, FIRST, &row(a)).unwrap();
+        d.merge(AccOp::SumF64Row, FIRST, &Acc::default()).unwrap();
+        d.merge(AccOp::SumF64Row, FIRST, &row(b)).unwrap();
+        assert_eq!(d.f64().to_bits(), want.to_bits(), "row sum {a} + {b}");
+    }
 }

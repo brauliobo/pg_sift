@@ -6,10 +6,10 @@ DISTINCT_LIB = agg/par/distinct.c agg/par/distinct_p2.c agg/par/keytab.c agg/dis
 SINK_LIB     = $(POOL_LIB) agg/par/wordsink.c $(GROUP_LIB) agg/pipe_payload.c agg/join/series.c agg/star/exec.c agg/star/probe.c agg/star/dense.c agg/star/push.c agg/star/row.c agg/gather.c
 WINDOW_LIB   = agg/win/datebin.c
 
-TESTS += core/par/arena core/par/pool core/par/ring agg/inset agg/gather agg/pct agg/jsonb_order agg/par/rows agg/par/radix agg/par/distinct \
+TESTS += core/par/arena core/par/pool core/par/ring agg/gather agg/jsonb_order agg/par/rows agg/par/radix agg/par/distinct \
  agg/par/derive agg/par/tseries agg/par/star agg/par/unnest agg/par/win
 BENCHES += core/par/arena_bench agg/par/radix_bench
-AUTOSTUB += core/par/pool core/par/ring agg/inset agg/pct agg/jsonb_order agg/par/rows agg/par/radix agg/par/radix_bench agg/par/distinct agg/par/tseries agg/par/star agg/par/unnest agg/par/win core/par/group
+AUTOSTUB += core/par/pool core/par/ring agg/jsonb_order agg/par/rows agg/par/radix agg/par/radix_bench agg/par/distinct agg/par/tseries agg/par/star agg/par/unnest agg/par/win core/par/group
 XFLAGS_agg/jsonb_order = -Wno-unused-function
 
 LIB_core/par/arena =
@@ -19,10 +19,8 @@ FX_core/par/pool          = $(HOST)
 XFLAGS_core/par/pool     += -DSIFT_TESTING
 LIB_core/par/ring         = $(POOL_LIB)
 FX_core/par/ring          = $(HOST)
-LIB_agg/inset          = host_pg/agg_exec_inset_host.c
 LIB_agg/jsonb_order    = postgres/exec/sort/bsort.c
 LIB_agg/gather         = agg/gather.c
-LIB_agg/pct            = agg/pct.c
 LIB_agg/par/rows       = $(POOL_LIB) agg/par/rows.c $(GROUP_LIB)
 FX_agg/par/rows        = $(HOST)
 LIB_agg/par/radix      = $(POOL_LIB) agg/par/group.c agg/par/group_key.c core/nan_fold.c $(DISTINCT_LIB) agg/group/cmp.c
@@ -47,21 +45,17 @@ LIB_agg/group/topk = agg/group/topk.c postgres/exec/agg/state.c postgres/exec/ag
 
 
 
-TESTS += agg/group/ext agg/fsum
-AUTOSTUB += agg/fsum
-
 TESTS += agg/star/exec
 AUTOSTUB += agg/star/exec
 LIB_agg/star/exec = postgres/plan/path/rel.c agg/star/exec.c agg/star/probe.c agg/star/dense.c agg/star/push.c agg/distinct/pg.c
 
-TESTS += agg/ht/core agg/ht/spill agg/ht/twolevel agg/order/bsort agg/osa/tdigest
-AUTOSTUB += agg/ht/core agg/ht/spill agg/ht/twolevel agg/order/bsort agg/osa/tdigest
+TESTS += agg/ht/core agg/ht/spill agg/ht/twolevel agg/order/bsort
+AUTOSTUB += agg/ht/core agg/ht/spill agg/ht/twolevel agg/order/bsort
 LIB_agg/ht/core  = postgres/exec/agg/state.c postgres/exec/agg/pipe.c
 LIB_agg/ht/spill = postgres/exec/agg/state.c postgres/exec/agg/pipe.c host_pg/agg_exec_inset_keys.c postgres/exec/sort/bsort.c
 LIB_agg/ht/twolevel = postgres/exec/agg/state.c postgres/exec/agg/pipe.c host_pg/agg_exec_inset_keys.c postgres/exec/sort/bsort.c
 LIB_agg/order/bsort = $(POOL_LIB) host_pg/agg_exec_inset_keys.c postgres/exec/sort/bsort.c
 FX_agg/order/bsort = $(HOST)
-LIB_agg/osa/tdigest = agg/osa/tdigest.c
 
 TESTS += core/par/group
 LIB_core/par/group = $(POOL_LIB) $(GROUP_LIB)

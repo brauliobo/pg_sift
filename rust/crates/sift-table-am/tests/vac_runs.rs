@@ -154,3 +154,92 @@ fn the_merge_gives_the_order_computed_in_memory() {
         check(&parts, &arrival);
     }
 }
+
+fn bound_u32(v: u32) -> [u8; SIFT_VAC_BOUND_BYTES] {
+    let mut b = [0u8; SIFT_VAC_BOUND_BYTES];
+    b[..4].copy_from_slice(&v.to_be_bytes());
+    b
+}
+
+fn oracle_order_chunks(parts: &[VacPartMeta]) -> (Vec<usize>, Vec<bool>) {
+    let n = parts.len();
+    let mut first = vec![usize::MAX; n];
+    let mut next = vec![usize::MAX; n];
+    let mut child = vec![false; n];
+    for s in (0..n).rev() {
+        if parts[s].nbytes >= SIFT_COMPACT_STRAY_BYTES {
+            continue;
+        }
+        for i in 0..n {
+            if parts[i].nbytes >= SIFT_COMPACT_STRAY_BYTES
+                && parts[s].key_lo <= parts[i].key_hi
+                && parts[i].key_lo <= parts[s].key_hi
+            {
+                next[s] = first[i];
+                first[i] = s;
+                child[s] = true;
+                break;
+            }
+        }
+    }
+    let mut order = Vec::with_capacity(n);
+    let mut attached = Vec::with_capacity(n);
+    for i in 0..n {
+        if child[i] {
+            continue;
+        }
+        order.push(i);
+        attached.push(false);
+        let mut s = first[i];
+        while s != usize::MAX {
+            order.push(s);
+            attached.push(true);
+            s = next[s];
+        }
+    }
+    (order, attached)
+}
+
+#[test]
+fn order_vac_chunks_matches_quadratic_oracle_and_scales_on_disjoint_parts() {
+    let mut seed = 0x51F7_B20A_u32;
+    let mut rng = || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        seed
+    };
+    let parts: Vec<VacPartMeta> = (0..200)
+        .map(|age| {
+            let lo = rng() % 500;
+            let hi = lo + (rng() % 40);
+            let nbytes = if rng().is_multiple_of(3) { SIFT_COMPACT_STRAY_BYTES } else { SIFT_COMPACT_STRAY_BYTES / 4 };
+            VacPartMeta { age, nbytes, key_lo: bound_u32(lo), key_hi: bound_u32(hi) }
+        })
+        .collect();
+    let got = order_vac_chunks(&parts);
+    let want = oracle_order_chunks(&parts);
+    assert_eq!((got.order, got.attached), want);
+
+    let (hosts, strays) = (2_000usize, 2_000usize);
+    let mut disjoint = Vec::with_capacity(hosts + strays);
+    for i in 0..hosts {
+        let base = (i as u32) * 4;
+        disjoint.push(VacPartMeta {
+            age: i,
+            nbytes: SIFT_COMPACT_STRAY_BYTES,
+            key_lo: bound_u32(base),
+            key_hi: bound_u32(base + 1),
+        });
+    }
+    for i in 0..strays {
+        let base = (i as u32) * 4 + 2;
+        disjoint.push(VacPartMeta {
+            age: hosts + i,
+            nbytes: SIFT_COMPACT_STRAY_BYTES / 4,
+            key_lo: bound_u32(base),
+            key_hi: bound_u32(base + 1),
+        });
+    }
+    let out = order_vac_chunks(&disjoint);
+    assert_eq!(out.order, (0..hosts + strays).collect::<Vec<_>>());
+    assert!(out.attached.iter().all(|&a| !a));
+}

@@ -45,3 +45,104 @@ fn adaptive_pipeline_tracks_survival_density_and_explores() {
     assert_eq!(p.granules_seen, SIFT_APIPE_EXPLORE_GRAN);
     assert_eq!(p.next_explore_at, SIFT_APIPE_EXPLORE_GRAN * 2);
 }
+
+#[derive(Clone, Copy)]
+struct SimOp {
+    pass: f64,
+    ns: f64,
+}
+
+fn build_pipe() -> CAdaptivePipeline {
+    let mut p = CAdaptivePipeline::default();
+    p.init();
+    p.add(0, 0, SPSTAGE_SKIP_INDEX, 0);
+    p.add(1, 1, 2, 0);
+    p.add(2, 2, 4, 0);
+    p.add(3, 3, 1, 0);
+    p.add(4, 4, 3, 1);
+    p.start();
+    p
+}
+
+fn run_granule(p: &mut CAdaptivePipeline, sim: &[SimOp; 5]) -> (usize, bool) {
+    let order: Vec<u16> = p.active_order().to_vec();
+    let mut rows = 2048.0f64;
+    let mut seen_group = 0u8;
+    let mut bad = 0usize;
+    for slot in order {
+        let op = p.ops[slot as usize];
+        let (r_in, r_out) = (rows as u32, (rows * sim[slot as usize].pass) as u32);
+        if op.stage != SPSTAGE_SKIP_INDEX {
+            if op.barrier_group < seen_group {
+                bad += 1;
+            }
+            seen_group = op.barrier_group;
+        }
+        p.record(slot, r_in, r_out, sim[slot as usize].ns * f64::from(r_in), 0.0);
+        rows = f64::from(r_out);
+    }
+    (bad, rows >= 1.0)
+}
+
+fn run_granules(p: &mut CAdaptivePipeline, sim: &[SimOp; 5], count: usize) -> usize {
+    let mut bad = 0;
+    for _ in 0..count {
+        let (b, survived) = run_granule(p, sim);
+        bad += b;
+        p.granule_done(survived);
+    }
+    bad
+}
+
+#[test]
+fn adaptive_pipeline_respects_barriers_hysteresis_drift_and_exploration() {
+    let sim = [
+        SimOp { pass: 0.9, ns: 2.0 },
+        SimOp { pass: 0.9, ns: 40.0 },
+        SimOp { pass: 0.02, ns: 8.0 },
+        SimOp { pass: 0.95, ns: 12.0 },
+        SimOp { pass: 0.01, ns: 1.0 },
+    ];
+    let near = [
+        SimOp { pass: 0.9, ns: 2.0 },
+        SimOp { pass: 0.5, ns: 10.0 },
+        SimOp { pass: 0.5, ns: 10.5 },
+        SimOp { pass: 0.5, ns: 11.0 },
+        SimOp { pass: 0.5, ns: 1.0 },
+    ];
+    let drift = [
+        SimOp { pass: 0.9, ns: 2.0 },
+        SimOp { pass: 0.02, ns: 8.0 },
+        SimOp { pass: 0.9, ns: 40.0 },
+        SimOp { pass: 0.95, ns: 12.0 },
+        SimOp { pass: 0.5, ns: 1.0 },
+    ];
+
+    let mut p = build_pipe();
+    assert_eq!(run_granules(&mut p, &sim, 200), 0);
+    assert_eq!((p.order[0], p.order[1], p.order[4], p.reorders), (0, 2, 4, 1));
+
+    let mut p = build_pipe();
+    assert_eq!(run_granules(&mut p, &near, 400), 0);
+    assert_eq!(p.reorders, 0);
+
+    let mut p = build_pipe();
+    assert_eq!(run_granules(&mut p, &drift, 100) + run_granules(&mut p, &sim, 300), 0);
+    assert_eq!(p.order[1], 2);
+
+    let mut p = build_pipe();
+    let mut explored = false;
+    for _ in 0..(2 * SIFT_APIPE_EXPLORE_GRAN + 1) {
+        let (bad, survived) = run_granule(&mut p, &sim);
+        assert_eq!(bad, 0);
+        p.granule_done(survived);
+        explored |= p.active_order()[1] != p.order[1];
+    }
+    assert!(explored);
+
+    let mut p = build_pipe();
+    for _ in 0..30 {
+        p.granule_done(false);
+    }
+    assert!(!p.is_dense());
+}
