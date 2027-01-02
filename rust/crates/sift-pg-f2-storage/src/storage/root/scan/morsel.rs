@@ -32,7 +32,7 @@ struct MorselCxRs {
     cdview: Option<ptr::NonNull<sift_abi::handles::SiftSpool>>,
 }
 impl MorselCxRs {
-    unsafe fn release_pin(&mut self) {
+    fn release_pin(&mut self) {
         let pin = self.pin;
         if !pin.is_null() {
             unsafe {
@@ -57,7 +57,7 @@ impl Drop for MorselCxRs {
 unsafe extern "C" fn morsel_drop_cb(arg: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(arg.cast::<MorselCxRs>()) };
 }
-pub(super) unsafe fn par_morsel_begin_rs(
+pub(super) fn par_morsel_begin_rs(
     scan: &sift_abi::HostIndexScan,
     sink: HostCallback,
     leaves: &[c_int],
@@ -116,36 +116,32 @@ pub(super) unsafe fn par_morsel_begin_rs(
         Ok(())
     }
 }
-unsafe fn get_morsel<'a>(scan: &'a sift_abi::HostIndexScan) -> Option<&'a mut MorselCxRs> {
+fn get_morsel<'a>(scan: &'a sift_abi::HostIndexScan) -> Option<&'a mut MorselCxRs> {
     let mut morsel = ptr::null_mut();
     unsafe {
         f2e_morsel_get(scan.as_ptr().cast(), &mut morsel);
         morsel.cast::<MorselCxRs>().as_mut()
     }
 }
-pub unsafe fn sift_f2_scan_morsel_set_view(scan: &sift_abi::HostIndexScan, view: &[u64]) {
-    unsafe {
-        if let Some(m) = get_morsel(scan) {
-            m.view = view.as_ptr().cast();
-        }
+pub fn sift_f2_scan_morsel_set_view(scan: &sift_abi::HostIndexScan, view: &[u64]) {
+    if let Some(m) = get_morsel(scan) {
+        m.view = view.as_ptr().cast();
     }
 }
-pub unsafe fn sift_f2_scan_morsel_set_cdview(
+pub fn sift_f2_scan_morsel_set_cdview(
     scan: &sift_abi::HostIndexScan,
     spool: ptr::NonNull<sift_abi::handles::SiftSpool>,
 ) -> Result<(), sift_host::SiftError> {
-    let m = unsafe { get_morsel(scan) }.ok_or_else(|| sift_host::SiftError::invariant("missing index morsel"))?;
+    let m = get_morsel(scan).ok_or_else(|| sift_host::SiftError::invariant("missing index morsel"))?;
     m.cdview = Some(spool);
     Ok(())
 }
-pub(super) unsafe fn par_morsel_set_tids_unneeded_rs(scan: &sift_abi::HostIndexScan, tids_unneeded: bool) {
-    unsafe {
-        if let Some(m) = get_morsel(scan) {
-            m.tids_unneeded = tids_unneeded;
-        }
+pub(super) fn par_morsel_set_tids_unneeded_rs(scan: &sift_abi::HostIndexScan, tids_unneeded: bool) {
+    if let Some(m) = get_morsel(scan) {
+        m.tids_unneeded = tids_unneeded;
     }
 }
-pub(super) unsafe fn par_morsel_run_rs(
+pub(super) fn par_morsel_run_rs(
     scan: &sift_abi::HostIndexScan,
     r: &CSiftParPartRef,
     first: u32,

@@ -8,7 +8,7 @@ use core::ptr;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::handles::{SiftArena, SiftErr, SiftPinSlot, SiftStrMemo};
 use sift_abi::{HostRel, SiftErrBuf};
-pub unsafe fn sift_pin_win_tid(wr: &mut sift_abi::handles::SiftPinWin, jobno: u32, row: u32) -> u64 {
+pub fn sift_pin_win_tid(wr: &mut sift_abi::handles::SiftPinWin, jobno: u32, row: u32) -> u64 {
     unsafe {
         let wr = &mut *core::ptr::from_mut(wr).cast::<PinWin<'_>>();
         if wr.tid_job != jobno {
@@ -33,7 +33,7 @@ pub unsafe fn sift_pin_win_tid(wr: &mut sift_abi::handles::SiftPinWin, jobno: u3
         wr.tids[row as usize]
     }
 }
-pub unsafe fn sift_pin_win_replay(wr: &sift_abi::handles::SiftPinWin, jobno: u32) {
+pub fn sift_pin_win_replay(wr: &sift_abi::handles::SiftPinWin, jobno: u32) {
     unsafe {
         let wr = &*wr.as_ptr().cast::<PinWin<'_>>();
         let job = &wr.jobs[jobno as usize];
@@ -54,7 +54,7 @@ pub unsafe fn sift_pin_win_replay(wr: &sift_abi::handles::SiftPinWin, jobno: u32
     }
 }
 pub unsafe extern "C" fn sift_pin_win_json(
-    rel: *mut HostRel,
+    rel: Option<&HostRel>,
     snap: *mut sift_abi::HostSnap,
     leaves: *const c_int,
     nleaves: c_int,
@@ -62,14 +62,15 @@ pub unsafe extern "C" fn sift_pin_win_json(
     part_ok: *const c_void,
     part_arg: *mut c_void,
 ) -> *mut sift_abi::handles::SiftPinWin {
+    let Some(rel) = rel else { return ptr::null_mut() };
     unsafe {
         if sift_f2s3_pin_win_json_has_kinds(defs, leaves, nleaves) {
-            return sift_pin_win_new(&*rel, snap, leaves, nleaves, 1, part_ok, part_arg).cast();
+            return sift_pin_win_new(rel, snap, leaves, nleaves, 1, part_ok, part_arg).cast();
         }
         ptr::null_mut()
     }
 }
-pub unsafe fn sift_pin_win_drain(wr: &PinWin<'_>, granules: &mut u64, parts: &mut u64, batches: &mut u64) {
+pub fn sift_pin_win_drain(wr: &PinWin<'_>, granules: &mut u64, parts: &mut u64, batches: &mut u64) {
     unsafe {
         let (njobs, nparts, cx) = (wr.jobs.len() as u64, wr.parts.len() as u64, wr.cx);
         pg_rs_call(wr.rel.as_ptr(), |eb| {
@@ -142,7 +143,7 @@ pub unsafe fn sift_pin_win_drain(wr: &PinWin<'_>, granules: &mut u64, parts: &mu
         *parts += nparts;
     }
 }
-pub unsafe fn sift_pin_win_end(w: &mut PinWin<'_>) {
+pub fn sift_pin_win_end(w: &mut PinWin<'_>) {
     unsafe {
         let cx = w.cx;
         pg_mcxt_delete(cx);
@@ -229,7 +230,7 @@ pub unsafe extern "C" fn sift_pin_slot_filter_a(
         true
     }
 }
-pub unsafe fn sift_pin_slot_view_a(
+pub fn sift_pin_slot_view_a(
     slot: &CPinSlot,
     arena: &SiftArena,
     err: &SiftErr,

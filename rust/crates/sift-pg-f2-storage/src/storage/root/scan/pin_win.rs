@@ -162,7 +162,7 @@ pub unsafe extern "C" fn sift_pin_win_items(w: *const c_void) -> u32 {
 pub unsafe extern "C" fn sift_pin_win_refused(w: *const c_void) -> u32 {
     unsafe { (*w.cast::<PinWin<'_>>()).refused }
 }
-pub unsafe fn sift_pin_win_rows(w: &sift_abi::handles::SiftPinWin) -> u64 {
+pub fn sift_pin_win_rows(w: &sift_abi::handles::SiftPinWin) -> u64 {
     let w = unsafe { &*w.as_ptr().cast::<PinWin<'_>>() };
     w.rows
 }
@@ -170,31 +170,31 @@ pub unsafe extern "C" fn sift_pin_win_slot(w: *const c_void, item: u32) -> *cons
     let wr = unsafe { &*w.cast::<PinWin<'_>>() };
     (&raw const wr.slots[(item % wr.nslots) as usize]).cast()
 }
-pub unsafe fn sift_pin_slot_nrows(sl: &sift_abi::handles::SiftPinSlot) -> u32 {
+pub fn sift_pin_slot_nrows(sl: &sift_abi::handles::SiftPinSlot) -> u32 {
     let sl = unsafe { &*sl.as_ptr().cast::<CPinSlot>() };
     u32::from(sl.nrows)
 }
-pub unsafe fn sift_pin_slot_job(sl: &sift_abi::handles::SiftPinSlot) -> u32 {
+pub fn sift_pin_slot_job(sl: &sift_abi::handles::SiftPinSlot) -> u32 {
     let sl = unsafe { &*sl.as_ptr().cast::<CPinSlot>() };
     sl.job
 }
 pub unsafe extern "C" fn sift_pin_memo_new(a: *mut c_void) -> *mut c_void {
     unsafe { crate::storage::root::scan::pin_prims::sift_f2s3_pin_win_memo_new(a.cast()).cast() }
 }
-pub unsafe fn sift_pin_win_serial_head(w: &mut sift_abi::handles::SiftPinWin, n: u32) {
+pub fn sift_pin_win_serial_head(w: &mut sift_abi::handles::SiftPinWin, n: u32) {
     let w = unsafe { &mut *core::ptr::from_mut(w).cast::<PinWin<'_>>() };
     w.head = n;
 }
-pub unsafe fn sift_pin_win_track_zone(w: &mut sift_abi::handles::SiftPinWin, leaf: c_int) {
+pub fn sift_pin_win_track_zone(w: &mut sift_abi::handles::SiftPinWin, leaf: c_int) {
     let w = unsafe { &mut *core::ptr::from_mut(w).cast::<PinWin<'_>>() };
     w.zone_leaf = leaf;
 }
-pub unsafe fn sift_pin_win_job_zone(w: &sift_abi::handles::SiftPinWin, job: u32) -> Option<(i64, i64, bool)> {
+pub fn sift_pin_win_job_zone(w: &sift_abi::handles::SiftPinWin, job: u32) -> Option<(i64, i64, bool)> {
     let w = unsafe { &*w.as_ptr().cast::<PinWin<'_>>() };
     let j = &w.jobs[job as usize];
     j.zone.map(|z| (z.min, z.max, z.nnull > 0))
 }
-pub unsafe fn sift_pin_win_zone_range(w: &sift_abi::handles::SiftPinWin) -> Option<(i64, i64)> {
+pub fn sift_pin_win_zone_range(w: &sift_abi::handles::SiftPinWin) -> Option<(i64, i64)> {
     let w = unsafe { &*w.as_ptr().cast::<PinWin<'_>>() };
     w.zones.range(w.jobs.len() as u32)
 }
@@ -205,7 +205,7 @@ struct GranulePredicates<'a> {
     tids_unneeded: bool,
     host: *const c_void,
 }
-unsafe fn list_granule(
+fn list_granule(
     w: &mut PinWin<'_>,
     rel: &HostRel,
     schema: &sift_abi::handles::SiftColSchema,
@@ -276,8 +276,8 @@ unsafe fn list_granule(
     }
 }
 pub unsafe extern "C" fn sift_pin_win_take(
-    w: *mut PinWin<'_>,
-    rel: *mut HostRel,
+    w: Option<&mut PinWin<'_>>,
+    rel: Option<&HostRel>,
     s: *mut sift_abi::handles::F2Scan,
     schema: *const sift_abi::handles::SiftColSchema,
     pin: *mut CSiftF2PartPin,
@@ -287,8 +287,9 @@ pub unsafe extern "C" fn sift_pin_win_take(
     px: *const sift_abi::handles::SiftPendDelIndex,
     _snap: *mut sift_abi::HostSnap,
 ) -> bool {
+    let (Some(wr), Some(rel_ref)) = (w, rel) else { return false };
+    let rel = rel_ref.as_ptr();
     unsafe {
-        let wr = &mut *w;
         if wr.head > 0 {
             wr.head -= 1;
             return false;

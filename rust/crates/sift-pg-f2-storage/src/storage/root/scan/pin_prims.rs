@@ -12,13 +12,13 @@ use sift_abi::handles::{
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::McxtRef;
 
-pub(super) unsafe fn pin_eligible(schema: &SiftColSchema, pp: &PartPreds, g: u32, want: &[bool]) -> bool {
+pub(super) fn pin_eligible(schema: &SiftColSchema, pp: &PartPreds, g: u32, want: &[bool]) -> bool {
     let mut eligible = false;
     unsafe { f2e_pin_eligible(schema, pp, g, want.as_ptr(), want.len() as c_int, &mut eligible) };
     eligible
 }
 
-pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
+pub(super) fn sift_f2s3_pin_win_take_table_try(
     cx: McxtRef<'_>,
     rel: &HostRel,
     schema: &SiftColSchema,
@@ -57,7 +57,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
     }
 }
 
-pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
+pub(super) fn sift_f2s3_pin_win_feed_try(
     cx: McxtRef<'_>,
     rel: &HostRel,
     snap: Option<&HostSnap>,

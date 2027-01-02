@@ -65,7 +65,7 @@ fn slab_key(rel: &HostRel, part_id: u64, head: u32, nrows: u64) -> SlabKey {
     sift_f2s3_slab_rel_loc(rel, &mut loc);
     SlabKey { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number, head, part_id, nrows }
 }
-unsafe fn keep_rows(key: SlabKey, rows: Rows, mcxt: McxtRef<'_>) -> Result<(), SiftError> {
+fn keep_rows(key: SlabKey, rows: Rows, mcxt: McxtRef<'_>) -> Result<(), SiftError> {
     let rows = Rc::new(rows);
     // SAFETY: the caller gives a live memory context.
     unsafe {
@@ -78,17 +78,18 @@ unsafe fn keep_rows(key: SlabKey, rows: Rows, mcxt: McxtRef<'_>) -> Result<(), S
 fn kept_rows(key: &SlabKey) -> Option<Rc<Rows>> {
     SLAB_ROWS.with(|kept| kept.borrow().get(key).and_then(|rows| rows.last().cloned()))
 }
-pub unsafe extern "C" fn sift_f2_slab_part(
-    rel: *mut HostRel,
-    store: *const sift_pg_table::types::CSiftF2Store,
-    d: *const CSiftPartDesc,
+pub extern "C" fn sift_f2_slab_part(
+    rel: Option<&HostRel>,
+    store: Option<&sift_pg_table::types::CSiftF2Store>,
+    d: Option<&CSiftPartDesc>,
     part_id: u32,
 ) -> *mut CSiftPart {
+    let rel_ptr = rel.map_or(ptr::null_mut(), HostRel::as_ptr);
     unsafe {
-        pg_result_out(rel, ptr::null_mut(), |part| {
-            let rel_ref = sift_pg_base::view::require_ref(rel, "slab relation")?;
-            let store_ref = sift_pg_base::view::require_ref(store, "slab store")?;
-            let desc = sift_pg_base::view::require_ref(d, "slab descriptor")?;
+        pg_result_out(rel_ptr, ptr::null_mut(), |part| {
+            let rel_ref = rel.ok_or_else(|| SiftError::invariant("missing slab relation"))?;
+            let store_ref = store.ok_or_else(|| SiftError::invariant("missing slab store"))?;
+            let desc = d.ok_or_else(|| SiftError::invariant("missing slab descriptor"))?;
             let part_id = u64::from(part_id);
             let rows = match kept_rows(&slab_key(rel_ref, part_id, desc.header_blk, desc.nrows)) {
                 Some(rows) => rows,
@@ -105,7 +106,7 @@ pub unsafe extern "C" fn sift_f2_slab_part(
         })
     }
 }
-unsafe fn slab_desc_read_impl(
+fn slab_desc_read_impl(
     rel: &HostRel,
     store: &sift_pg_table::types::CSiftF2Store,
     e: &CSiftPartitionEntry,
@@ -126,7 +127,7 @@ unsafe fn slab_desc_read_impl(
         Ok(true)
     }
 }
-pub unsafe fn sift_f2_slab_desc_read(
+pub fn sift_f2_slab_desc_read(
     rel: &HostRel,
     store: &sift_pg_table::types::CSiftF2Store,
     e: &CSiftPartitionEntry,
@@ -143,7 +144,7 @@ pub unsafe fn sift_f2_slab_desc_read(
         })
     }
 }
-pub unsafe fn sift_f2_slab_locate_tid(
+pub fn sift_f2_slab_locate_tid(
     rel: &HostRel,
     store: &sift_pg_table::types::CSiftF2Store,
     e: &CSiftPartitionEntry,
@@ -161,7 +162,7 @@ pub unsafe fn sift_f2_slab_locate_tid(
         })
     }
 }
-unsafe fn slab_view_impl<'a>(
+fn slab_view_impl<'a>(
     rel: &HostRel,
     store: &sift_pg_table::types::CSiftF2Store,
     snap_in: &'a CSiftPlanSnapshot,
@@ -209,7 +210,7 @@ unsafe fn slab_view_impl<'a>(
         Ok(view.as_ref().unwrap_or(snap))
     }
 }
-pub unsafe fn sift_f2_slab_view<'a>(
+pub fn sift_f2_slab_view<'a>(
     rel: &HostRel,
     store: &sift_pg_table::types::CSiftF2Store,
     snap: &'a CSiftPlanSnapshot,
@@ -239,7 +240,7 @@ pub unsafe fn view_matching_res<'a>(
         vres
     }
 }
-pub unsafe fn sift_f2_view<'a>(
+pub fn sift_f2_view<'a>(
     rel: &HostRel,
     store: &sift_pg_table::types::CSiftF2Store,
     mcxt: McxtRef<'a>,

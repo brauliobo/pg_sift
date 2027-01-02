@@ -24,7 +24,7 @@ use sift_f2_part::tid_locate::{
 use sift_host::SiftError;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_table::types::CSiftF2Store;
-unsafe fn gran_index<'a>(pin: &'a mut CSiftF2PartPin) -> Result<&'a CGranIntervalIdx, SiftError> {
+fn gran_index<'a>(pin: &'a mut CSiftF2PartPin) -> Result<&'a CGranIntervalIdx, SiftError> {
     unsafe {
         let cur = pin.gidx;
         if !cur.is_null() {
@@ -49,7 +49,7 @@ unsafe fn gran_index<'a>(pin: &'a mut CSiftF2PartPin) -> Result<&'a CGranInterva
         Ok(&*ix)
     }
 }
-unsafe fn part_granules(
+fn part_granules(
     rel: &HostRel,
     pin: &mut CSiftF2PartPin,
     lo: u64,
@@ -81,7 +81,7 @@ unsafe fn part_granules(
     }
 }
 
-unsafe fn visit_desc(
+fn visit_desc(
     rel: &HostRel,
     store: &CSiftF2Store,
     entry: &CSiftPartitionEntry,
@@ -201,7 +201,7 @@ unsafe fn visit_desc(
     }
 }
 /* ---- Direct C-ABI entrypoints ---- */
-pub unsafe fn tid_scan_open_res(context: sift_pg_table::types::TidScanContext<'_>) -> Result<&TidScan<'_>, SiftError> {
+pub fn tid_scan_open_res(context: sift_pg_table::types::TidScanContext<'_>) -> Result<&TidScan<'_>, SiftError> {
     let sift_pg_table::types::TidScanContext { rel, cx, store } = context;
     unsafe {
         let view = super::slab_view::view_matching_res(rel, store, None, cx)?;
@@ -210,15 +210,15 @@ pub unsafe fn tid_scan_open_res(context: sift_pg_table::types::TidScanContext<'_
         Ok(&*raw)
     }
 }
-pub unsafe fn tid_scan_visit_res(
+pub fn tid_scan_visit_res(
     sc: &TidScan<'_>,
     lo: u64,
     hi: u64,
     visitor: &mut sift_pg_table::types::ScanVisitor<'_>,
 ) -> Result<(), SiftError> {
-    unsafe { visit_scan(sc, lo, hi, super::GranuleLoader::Cache, visitor) }
+    visit_scan(sc, lo, hi, super::GranuleLoader::Cache, visitor)
 }
-unsafe fn visit_scan(
+fn visit_scan(
     sc: &TidScan<'_>,
     lo: u64,
     hi: u64,
@@ -277,7 +277,7 @@ unsafe fn visit_scan(
         vres
     }
 }
-pub unsafe fn visit_granules_res(
+pub fn visit_granules_res(
     rel: &HostRel,
     store: &sift_pg_table::types::CSiftF2Store,
     lo: u64,
@@ -297,7 +297,7 @@ pub unsafe fn visit_granules_res(
         res
     }
 }
-pub unsafe fn sift_f2_locate_ordinal(
+pub fn sift_f2_locate_ordinal(
     rel: &HostRel,
     store: &CSiftF2Store,
     entry: &CSiftPartitionEntry,
@@ -313,7 +313,7 @@ pub unsafe fn sift_f2_locate_ordinal(
         })
     }
 }
-pub unsafe fn sift_f2_locate_order(rel: &HostRel, store: &CSiftF2Store, tid: u64) -> u64 {
+pub fn sift_f2_locate_order(rel: &HostRel, store: &CSiftF2Store, tid: u64) -> u64 {
     unsafe {
         pg_rs_call_out(rel.as_ptr(), u64::MAX, |out, eb| {
             run_ffi(eb, || {
@@ -379,7 +379,7 @@ pub unsafe fn sift_f2_locate_order(rel: &HostRel, store: &CSiftF2Store, tid: u64
     }
 }
 
-pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
+pub(super) fn sift_f2s3_loc_indexed_probe_rs(
     rel: &HostRel,
     store: &CSiftF2Store,
     view: &CSiftPlanSnapshot,
@@ -523,7 +523,7 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
         Ok(found)
     }
 }
-pub unsafe fn sift_f2_locate_published_if(rel: &HostRel, store: &CSiftF2Store, tid: u64, loc: &mut CSiftF2Loc) -> bool {
+pub fn sift_f2_locate_published_if(rel: &HostRel, store: &CSiftF2Store, tid: u64, loc: &mut CSiftF2Loc) -> bool {
     unsafe {
         pg_rs_call_out(rel.as_ptr(), false, |out, eb| {
             run_ffi(eb, || {
@@ -533,7 +533,7 @@ pub unsafe fn sift_f2_locate_published_if(rel: &HostRel, store: &CSiftF2Store, t
         })
     }
 }
-pub(crate) unsafe fn locate_published(
+pub(crate) fn locate_published(
     pins: Option<McxtRef<'_>>,
     rel: &HostRel,
     store: &CSiftF2Store,
@@ -562,7 +562,7 @@ pub(crate) unsafe fn locate_published(
         res
     }
 }
-pub(crate) unsafe fn locate_validation(
+pub(crate) fn locate_validation(
     pins: McxtRef<'_>,
     rel: &HostRel,
     store: &CSiftF2Store,
@@ -574,7 +574,7 @@ pub(crate) unsafe fn locate_validation(
         lookup: super::PointLookup::Validation(core::cell::RefCell::new(val)),
         ..Default::default()
     };
-    unsafe { super::loc::loc_point_rs(pins, rel, store, tid, true, false, None, callbacks, loc, None) }
+    super::loc::loc_point_rs(pins, rel, store, tid, true, false, None, callbacks, loc, None)
 }
 pub use super::locate::locate_checked_packed_res;
 

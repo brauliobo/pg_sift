@@ -31,7 +31,7 @@ impl LocateLocKey {
 }
 use crate::storage::root::cache::{CacheEntry, victim};
 pub(crate) use sift_pg_table::types::{SlabAddresses, SlabEnv, TidIndex};
-unsafe fn free_cached_index(ix: &mut TidIndex) {
+fn free_cached_index(ix: &mut TidIndex) {
     unsafe {
         let p = ptr::from_mut(ix);
         let cx = sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(p.cast());
@@ -83,9 +83,9 @@ impl TidCache {
         }
     }
 }
-unsafe fn evict_index(ix: &mut TidIndex) {
+fn evict_index(ix: &mut TidIndex) {
     TIDS.with_data(|s| s.remove_entry(ix));
-    unsafe { free_cached_index(ix) };
+    free_cached_index(ix);
 }
 sift_pg_base::pg_backend_local! {
     static TIDS: StateCell<TidCache> = StateCell::new(TidCache::new());
@@ -151,14 +151,14 @@ fn with_victim<R>(force: bool, f: impl FnOnce(&mut TidIndex) -> R) -> Option<R> 
     found.map(|p| f(unsafe { &mut *p }))
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2s3_loc_oldest_rs(_ctx: *mut c_void) -> u64 {
+pub extern "C" fn sift_f2s3_loc_oldest_rs(_ctx: usize) -> u64 {
     with_victim(false, |ix| ix.tick).unwrap_or(u64::MAX)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2s3_loc_evict_one_rs(_ctx: *mut c_void) -> bool {
-    with_victim(false, |ix| unsafe { evict_index(ix) }).is_some()
+pub extern "C" fn sift_f2s3_loc_evict_one_rs(_ctx: usize) -> bool {
+    with_victim(false, |ix| evict_index(ix)).is_some()
 }
-pub unsafe fn f2_locate_invalidate(relid: u32) {
+pub fn f2_locate_invalidate(relid: u32) {
     let mut to_free = Vec::new();
     let mut keep = Vec::new();
     TIDS.with_data(|st| {
@@ -183,7 +183,7 @@ pub unsafe fn f2_locate_invalidate(relid: u32) {
         unsafe { free_cached_index(&mut *p) };
     }
 }
-pub unsafe fn f2_locate_forget(locator: Option<&CRelFileLocator>) {
+pub fn f2_locate_forget(locator: Option<&CRelFileLocator>) {
     let Some(loc) = locator else {
         return;
     };
@@ -194,11 +194,11 @@ pub unsafe fn f2_locate_forget(locator: Option<&CRelFileLocator>) {
         if ix.visits > 0 {
             ix.manifest_version = u64::MAX;
         } else {
-            unsafe { evict_index(ix) };
+            evict_index(ix);
         }
     }
 }
-pub unsafe fn f2_locate_invalidate_hits(hashvalue: u32) {
+pub fn f2_locate_invalidate_hits(hashvalue: u32) {
     let relids: Vec<u32> = TIDS.with_data(|s| {
         s.lru
             .iter()
@@ -209,10 +209,10 @@ pub unsafe fn f2_locate_invalidate_hits(hashvalue: u32) {
             .collect()
     });
     for rid in relids {
-        unsafe { f2_locate_invalidate(rid) };
+        f2_locate_invalidate(rid);
     }
 }
-pub(super) unsafe fn build_tid_index(rel: &HostRel, v: &CSiftPlanSnapshot) -> Result<Box<TidIndex>, SiftError> {
+pub(super) fn build_tid_index(rel: &HostRel, v: &CSiftPlanSnapshot) -> Result<Box<TidIndex>, SiftError> {
     unsafe {
         sift_f2s3_loc_visit_build();
         let np = v.npartitions();
@@ -278,20 +278,20 @@ pub(super) enum TidVisit<'a> {
     Owned(Box<TidIndex>),
 }
 impl TidVisit<'_> {
-    pub(super) unsafe fn index(&self) -> &TidIndex {
+    pub(super) fn index(&self) -> &TidIndex {
         match self {
             Self::Cached(p) => unsafe { &*p.as_ptr() },
             Self::Owned(ix) => ix,
         }
     }
-    pub(super) unsafe fn index_mut(&mut self) -> &mut TidIndex {
+    pub(super) fn index_mut(&mut self) -> &mut TidIndex {
         match self {
             Self::Cached(p) => unsafe { &mut *p.as_ptr() },
             Self::Owned(ix) => ix,
         }
     }
 }
-pub(super) unsafe fn acquire_tid_index<'a>(
+pub(super) fn acquire_tid_index<'a>(
     rel: &HostRel,
     v: &CSiftPlanSnapshot,
     mcxt: McxtRef<'a>,
@@ -338,7 +338,7 @@ pub(super) unsafe fn acquire_tid_index<'a>(
         }
         let max_entries = { sift_f2s3_loc_tid_limit() }.max(1);
         while TIDS.with_data(|s| s.by_loc.len()) >= max_entries {
-            if !sift_f2s3_loc_evict_one_rs(ptr::null_mut()) {
+            if !sift_f2s3_loc_evict_one_rs(0) {
                 break;
             }
         }
@@ -370,7 +370,7 @@ pub(super) unsafe fn acquire_tid_index<'a>(
 pub use super::locate_ops::*;
 use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::root::tail::prims::sift_f2s3_chk_mcxt_create_try;
-pub unsafe fn locate_checked_packed_res(
+pub fn locate_checked_packed_res(
     rel: &HostRel,
     store: &sift_pg_table::types::CSiftF2Store,
     tid: u64,
@@ -438,22 +438,21 @@ pub unsafe extern "C" fn sift_test_tid_index_new(ends: *const u64, n: u32) -> *m
     };
     Box::into_raw(Box::new(ix)).cast()
 }
-/// # Safety
-/// `ix` came from `sift_test_tid_index_new`.
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_test_tid_index_visit(ix: *const TidIndex, lo: u64, hi: u64) -> u32 {
+pub extern "C" fn sift_test_tid_index_visit(ix: Option<&TidIndex>, lo: u64, hi: u64) -> u32 {
+    let Some(ix) = ix else { return 0 };
     let mut hits = 0;
-    unsafe { &*ix }.visit(lo, hi, |_| {
+    ix.visit(lo, hi, |_| {
         hits += 1;
         false
     });
     hits
 }
-/// # Safety
-/// `ix` came from `sift_test_tid_index_new` and is not used again.
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_test_tid_index_free(ix: *mut TidIndex) {
-    unsafe { sift_pg_base::guard::drop_raw_box(ix) };
+pub extern "C" fn sift_test_tid_index_free(ix: Option<&mut TidIndex>) {
+    if let Some(ix) = ix {
+        unsafe { sift_pg_base::guard::drop_raw_box(ix) };
+    }
 }

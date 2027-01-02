@@ -137,7 +137,7 @@ impl Drop for SourceCurGuard {
         unsafe { sift_source_close(&mut self.0) };
     }
 }
-unsafe fn stream_parts_inner<FM, FV>(
+fn stream_parts_inner<FM, FV>(
     rel: &HostRel,
     snap: Option<&HostSnap>,
     bytes: usize,
@@ -272,7 +272,7 @@ where
     }
 }
 
-pub(super) unsafe fn par_stream_parts_rs(
+pub(super) fn par_stream_parts_rs(
     rel: &HostRel,
     snap: Option<&HostSnap>,
     bytes: usize,
@@ -342,7 +342,7 @@ struct ParPlanAcc {
     router: *const c_void,
 }
 impl PreparedScan {
-    unsafe fn prepare(scan: &sift_abi::HostIndexScan) -> Result<Self, SiftError> {
+    fn prepare(scan: &sift_abi::HostIndexScan) -> Result<Self, SiftError> {
         sift_pg_base::guard::host_out(Self::default(), |out, eb| unsafe {
             f2e_parallel_prepare(scan.as_ptr().cast(), out, eb)
         })
@@ -364,7 +364,7 @@ impl PreparedScan {
     }
 }
 impl ParPlanAcc {
-    unsafe fn add(&mut self, r: &CSiftParPartRef) -> Result<(), SiftError> {
+    fn add(&mut self, r: &CSiftParPartRef) -> Result<(), SiftError> {
         if !self.stream.is_null() {
             let page = CSiftParPlan {
                 refs: ptr::from_ref(r).cast_mut().cast(),
@@ -382,7 +382,7 @@ impl ParPlanAcc {
         self.refs.push(*r);
         Ok(())
     }
-    unsafe fn add_span(&mut self, r: &mut CSiftParPartRef, mut first: u32, end: u32) -> Result<(), SiftError> {
+    fn add_span(&mut self, r: &mut CSiftParPartRef, mut first: u32, end: u32) -> Result<(), SiftError> {
         unsafe {
             while end > first {
                 if !self.router.is_null()
@@ -421,7 +421,7 @@ impl ParPlanAcc {
             Ok(())
         }
     }
-    unsafe fn plan_unit(
+    fn plan_unit(
         &mut self,
         rel: &HostRel,
         e: &SiftPartitionEntry,
@@ -510,10 +510,7 @@ unsafe extern "C" fn collect_unit_cb(_s: *mut c_void, _rel: *mut c_void, u: *con
         });
     }
 }
-pub(super) unsafe fn par_plan_build_rs(
-    scan: &sift_abi::HostIndexScan,
-    out: &mut CSiftParPlan,
-) -> Result<(), SiftError> {
+pub(super) fn par_plan_build_rs(scan: &sift_abi::HostIndexScan, out: &mut CSiftParPlan) -> Result<(), SiftError> {
     unsafe {
         *out = CSiftParPlan {
             refs: pg_alloc_cur(16 * size_of::<CSiftParPartRef>(), false)?.cast(),
@@ -575,7 +572,7 @@ pub(super) unsafe fn par_plan_build_rs(
         Ok(())
     }
 }
-pub(super) unsafe fn par_plan_stream_rs(
+pub(super) fn par_plan_stream_rs(
     scan: &sift_abi::HostIndexScan,
     bytes: usize,
     emit: HostCallback,
@@ -640,7 +637,7 @@ pub(super) unsafe fn par_plan_stream_rs(
 }
 use crate::storage::root::scan::parallel::*;
 
-pub(crate) unsafe fn read_cdview(
+pub(crate) fn read_cdview(
     spool: core::ptr::NonNull<sift_abi::handles::SiftSpool>,
     off: u32,
     cx: &sift_abi::HostMemCtx,

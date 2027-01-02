@@ -25,11 +25,11 @@ pub extern "C" fn sift_f2_plan_window() -> usize {
         sift_f2_agg::f2_root::par_pin_state::plan_window_bytes(SIFT_PARTDIR_MAX_LEVEL as usize, BLCKSZ, fixed)
     }
 }
-pub unsafe fn sift_f2_stream_ref(stream: &mut CPlanStream, r: &CSiftParPartRef) {
+pub fn sift_f2_stream_ref(stream: &mut CPlanStream, r: &CSiftParPartRef) {
     unsafe { sift_pg_base::pg::frame::global::result(|| sift_f2s3_par_stream_ref_try(stream, r)) };
 }
 
-pub unsafe fn sift_f2_stream_parts(
+pub fn sift_f2_stream_parts(
     rel: &HostRel,
     snap: Option<&HostSnap>,
     bytes: usize,
@@ -72,10 +72,10 @@ pub unsafe fn sift_f2_scan_morsel_begin(
     unsafe { pg_global::result(|| sift_f2s3_par_morsel_begin_try(scan, sink, leaves, staged)) }
 }
 pub use super::morsel::{sift_f2_scan_morsel_set_cdview, sift_f2_scan_morsel_set_view};
-pub unsafe fn sift_f2_scan_morsel_set_tids_unneeded(scan: &sift_abi::HostIndexScan, tids_unneeded: bool) {
-    unsafe { sift_f2s3_par_morsel_set_tids_unneeded(scan, tids_unneeded) };
+pub fn sift_f2_scan_morsel_set_tids_unneeded(scan: &sift_abi::HostIndexScan, tids_unneeded: bool) {
+    sift_f2s3_par_morsel_set_tids_unneeded(scan, tids_unneeded);
 }
-pub unsafe fn sift_f2_scan_morsel(scan: &sift_abi::HostIndexScan, r: &CSiftParPartRef, first: u32, n: u32) {
+pub fn sift_f2_scan_morsel(scan: &sift_abi::HostIndexScan, r: &CSiftParPartRef, first: u32, n: u32) {
     unsafe {
         pg_global::result(|| sift_f2s3_par_morsel_run_try(scan, r, first, n));
     }

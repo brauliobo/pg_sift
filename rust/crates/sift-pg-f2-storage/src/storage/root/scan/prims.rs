@@ -25,13 +25,13 @@ pub(super) use crate::storage::root::scan::par_host::par_stream_fixed_rs as sift
 pub(super) use crate::storage::root::scan::par_host::par_stream_parts_rs as sift_f2s3_par_stream_parts_try;
 pub(super) use crate::storage::root::scan::par_host::par_stream_ref_rs as sift_f2s3_par_stream_ref_try;
 pub(super) use crate::storage::root::scan::slab::slab_flush_part_rs as sift_f2s3_slab_flush_part_try;
-pub(super) unsafe fn sift_f2s3_par_morsel_set_tids_unneeded(scan: &sift_abi::HostIndexScan, tids_unneeded: bool) {
-    unsafe { crate::storage::root::scan::morsel::par_morsel_set_tids_unneeded_rs(scan, tids_unneeded) };
+pub(super) fn sift_f2s3_par_morsel_set_tids_unneeded(scan: &sift_abi::HostIndexScan, tids_unneeded: bool) {
+    crate::storage::root::scan::morsel::par_morsel_set_tids_unneeded_rs(scan, tids_unneeded);
 }
 pub(super) use crate::storage::root::scan::morsel::par_morsel_run_rs as sift_f2s3_par_morsel_run_try;
 
 pub(crate) use crate::f2::storage::part::tid::sift_rs_f2_tid_dir_granules;
-pub(super) unsafe fn sift_f2s3_loc_filter_key_marks_try(
+pub(super) fn sift_f2s3_loc_filter_key_marks_try(
     rel: &HostRel,
     pin: &CSiftF2PartPin,
     range: Option<&crate::storage::part::prune::CF2KeyRange>,
@@ -66,7 +66,7 @@ pub(super) unsafe fn sift_f2s3_loc_filter_key_marks_try(
         Ok(())
     }
 }
-pub(super) unsafe fn sift_f2s3_loc_pin_open_try(
+pub(super) fn sift_f2s3_loc_pin_open_try(
     rel: &HostRel,
     store: &CSiftF2Store,
     desc: &CSiftPartDesc,
@@ -79,7 +79,7 @@ pub(super) unsafe fn sift_f2s3_loc_pin_open_try(
 }
 pub(super) struct LocPinGuard(NonNull<CSiftF2PartPin>);
 impl LocPinGuard {
-    pub(super) unsafe fn as_mut(&mut self) -> &mut CSiftF2PartPin {
+    pub(super) fn as_mut(&mut self) -> &mut CSiftF2PartPin {
         unsafe { self.0.as_mut() }
     }
 }
@@ -102,7 +102,7 @@ impl Drop for GranuleBuffer {
         unsafe { crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(self.data()) };
     }
 }
-pub(super) unsafe fn sift_f2s3_loc_hash_find_try(
+pub(super) fn sift_f2s3_loc_hash_find_try(
     rel: &HostRel,
     pin: &mut CSiftF2PartPin,
     tid: u64,
@@ -118,13 +118,13 @@ pub(super) unsafe fn sift_f2s3_loc_hash_find_try(
         Ok(hits.iter().map(|h| TidHashHitC { row_idx: h.row_idx, granule_id: h.granule_id }).collect())
     }
 }
-pub(super) unsafe fn sift_f2s3_loc_tidx_try<'a>(
+pub(super) fn sift_f2s3_loc_tidx_try<'a>(
     rel: &'a HostRel,
     pin: &'a CSiftF2PartPin,
 ) -> Result<&'a [TidIndexEntryC], sift_host::SiftError> {
     unsafe { crate::storage::l0::gbuf::sift_r3_pin_tidx(sift_pg_table::host::PinnedRead { rel, pin }) }
 }
-pub(super) unsafe fn sift_f2s3_loc_gcache_has_try(
+pub(super) fn sift_f2s3_loc_gcache_has_try(
     rel: &HostRel,
     store: &CSiftF2Store,
     pin: &CSiftF2PartPin,
@@ -140,7 +140,7 @@ pub(super) unsafe fn sift_f2s3_loc_gcache_has_try(
     Ok(has)
 }
 
-pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
+pub(super) fn sift_f2s3_loc_visit_gran_try(
     rel: &HostRel,
     store: &CSiftF2Store,
     pin: &mut CSiftF2PartPin,
@@ -203,7 +203,7 @@ pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
     }
 }
 
-pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
+pub(super) fn sift_f2s3_loc_ordinal_try(
     rel: &HostRel,
     store: &CSiftF2Store,
     entry: &CSiftPartitionEntry,
@@ -244,7 +244,7 @@ pub(super) fn sift_f2s3_loc_stage_flush_if_try(rel: &HostRel, tid: u64) -> Resul
         Ok(holds)
     }
 }
-pub(super) unsafe fn sift_f2s3_loc_tail_at(
+pub(super) fn sift_f2s3_loc_tail_at(
     v: &CSiftPlanSnapshot,
     part_idx: c_int,
 ) -> Option<&sift_pg_table::types::CSiftPartTailView> {

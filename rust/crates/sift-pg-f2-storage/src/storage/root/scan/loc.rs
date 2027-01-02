@@ -30,7 +30,7 @@ sift_pg_base::pg_backend_local! {
 ///
 /// # Safety
 /// `store` must be that of the open relation `rel`.
-pub(super) unsafe fn slab_may_hold(
+pub(super) fn slab_may_hold(
     rel: &HostRel,
     store: &CSiftF2Store,
     snap_ver: u64,
@@ -114,7 +114,7 @@ pub(super) enum GranuleVisitor<'a, 'ctx> {
     Point(&'a LocCbArg<'a, 'ctx>),
     Scan(&'a mut sift_pg_table::types::ScanVisitor<'a>),
 }
-pub(super) unsafe fn loc_cb_inner(
+pub(super) fn loc_cb_inner(
     gb: &super::prims::GranuleBuffer,
     pin_p: &mut CSiftF2PartPin,
     gran_id: u32,
@@ -167,7 +167,7 @@ pub(super) unsafe fn loc_cb_inner(
     }
 }
 
-pub(super) unsafe fn loc_point_rs(
+pub(super) fn loc_point_rs(
     pins: McxtRef<'_>,
     rel: &HostRel,
     store: &CSiftF2Store,
