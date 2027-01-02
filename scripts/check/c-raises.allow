@@ -13,14 +13,12 @@ LZ4_compressBound
 MakeSingleTupleTableSlot
 MemoryContextAlloc
 MemoryContextDelete
-MemoryContextReset
 RegisterSnapshot
 RelationGetIndexPredicate
 ScanKeyEntryInitialize
 SplitIdentifierString
 SysCacheGetAttr
 attribute_info
-bm25_budget_check
 bm25_pg_start_xact_cmd
 bm25_run_with_agg_force
 cm_rel_info
@@ -53,9 +51,6 @@ pg_detoast_datum_packed
 predicate_implied_by
 pull_varattnos
 relation_open
-rs_drop_handle_now
-rs_register_drop
-rs_register_drop_handle
 scope_options
 sift_add_path
 sift_agg_cte_init
@@ -198,7 +193,6 @@ sift_cm_test_walk_next
 sift_cm_th_direct_parents
 sift_cm_th_register_swap_xact
 sift_cm_track_context
-sift_codec_corrupt
 sift_col_init
 sift_col_options
 sift_col_test_inval

@@ -1,5 +1,5 @@
 # BM25 C host unit tests (logic tests live in cargo test -p sift-bm25).
-BM25_HOST_LIB = postgres/rt/text_host.c
+BM25_HOST_LIB =
 BM25_TESTS = bm25/bitmap_seek_lim bm25/doc
 
 TESTS += $(BM25_TESTS)

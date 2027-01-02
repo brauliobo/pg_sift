@@ -148,13 +148,13 @@ c_leaf!(test_merge() -> TestMerge => {
 unsafe extern "C-unwind" fn mem_watch_gone(arg: *mut c_void) {
     unsafe {
         if super::super::exports_plan::bm25_mem_watch_gone_cb(&*arg.cast()) {
-            sift_test_merge_term = None;
+            crate::pg_am::text_host::TEST_MERGE_TERM.with(|c| c.set(None));
         }
     }
 }
 
 c_leaf!(watch_merge(context: *mut c_void) => {
-    sift_test_merge_term = Some(super::super::exports_plan::bm25_test_merge_term_cb);
+    crate::pg_am::text_host::TEST_MERGE_TERM.with(|c| c.set(Some(super::super::exports_plan::bm25_test_merge_term_cb)));
     let cb = pg::MemoryContextAllocZero(context.cast(), size_of::<pg::MemoryContextCallback>()).cast::<pg::MemoryContextCallback>();
     (*cb).func = Some(mem_watch_gone);
     (*cb).arg = context;

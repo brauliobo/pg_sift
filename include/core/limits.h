@@ -162,7 +162,7 @@
 	X(max_segments, "SIFT_DIR_POLICY_MAX", "core/f1/page.h", SIFT_DIR_POLICY_MAX, "segments", \
 	  "directory entries a writer of a sift or sift_col index keeps it within (a sift_table has sift.table_max_segments for a test); a directory of more is a chain of pages, which holds 32,768", \
 	  "writers merge the smallest closed segments from 16 entries below it; a forced seal leaves the write buffer open (NOTICE)", "-", 1) \
-	X(run_resident_bytes, "-", "postgres/rt/text_host.c", 67108864, "bytes", \
+	X(run_resident_bytes, "-", "rust/crates/sift-pg-bm25/src/pg_am/text_host.rs", 67108864, "bytes", \
 	  "resident bytes of one parallel BM25 run at the default maintenance_work_mem, further limited by the shared arena", "the rest goes to a temporary file", "maintenance_work_mem", 1) \
 	X(term_bytes, "SIFT_MAX_TERM_BYTES", "core/sift.h", SIFT_MAX_TERM_BYTES, "bytes", \
 	  "a BM25 token", "the token is its first 236 bytes and a hash of all of it", "-", 1) \
@@ -250,10 +250,10 @@
 	  "fewer workers are launched than max_parallel_maintenance_workers allows", "max_parallel_maintenance_workers", 1) \
 	X(blob_keep_min, "BLOB_KEEP_MIN", "rust/crates/sift-pg-bm25/src/posting_api.rs", 8192, "bytes", \
 	  "minimum posting blob size for backend caching or streaming", "smaller blobs are copied into the query", "-", 1) \
-	X(rank_batch_leaves, "RANK_BATCH_MAX_LEAVES", "postgres/rt/text_host.c", 4, "terms", \
+	X(rank_batch_leaves, "RANK_BATCH_MAX_LEAVES", "rust/crates/sift-pg-bm25/src/pg_am/text_host.rs", 4, "terms", \
 	  "scoring leaves of a top-k query up to which the batched block-max ranking is used", \
 	  "normal plan: the query is ranked by max-score over the superblocks instead", "-", 1) \
-	X(rank_batch_units, "RANK_BATCH_MAX_UNITS", "postgres/rt/text_host.c", 65536, "units", \
+	X(rank_batch_units, "RANK_BATCH_MAX_UNITS", "rust/crates/sift-pg-bm25/src/pg_am/text_host.rs", 65536, "units", \
 	  "ranking units of a top-k query up to which the batched block-max ranking is used", \
 	  "normal plan: the query is ranked by max-score over the superblocks instead", "-", 1) \
 	X(prefetch_blocks, "SIFT_PREFETCH_MAX_BLKS", "rust/crates/sift-pg-runtime/src/crt/reader.rs", 512, "blocks", \
@@ -461,9 +461,9 @@
 	X(vexpr_in_elems, "SIFT_VEXPR_MAX_IN_ELEMS", "agg/vec.h", SIFT_VEXPR_MAX_IN_ELEMS, "elements", \
 	  "elements of a constant IN list compiled into a batch filter expression", \
 	  "larger IN lists are evaluated by PostgreSQL's expression evaluator", "-", 1) \
-	X(bm25_facet_chunk_sbs, "-", "postgres/rt/text_host.c", 4294967295, "superblocks", \
+	X(bm25_facet_chunk_sbs, "-", "rust/crates/sift-pg-bm25/src/pg_am/text_host.rs", 4294967295, "superblocks", \
 	  "matching superblocks in one keyword facet pass", "continue in the next pass when the groups reach this limit or fill work_mem", "work_mem", 1) \
-	X(bm25_facet_sort_kb, "-", "postgres/rt/text_host.c", 1024, "kB", \
+	X(bm25_facet_sort_kb, "-", "rust/crates/sift-pg-bm25/src/pg_am/text_host.rs", 1024, "kB", \
 	  "test ceiling for each facet count sort (normally a quarter of work_mem)", "larger sets spill to temporary files", "work_mem", 1) \
 	X(doc_terms, "SIFT_MAX_DOC_TERMS", "core/sift.h", SIFT_MAX_DOC_TERMS, "terms", \
 	  "distinct analyzed terms in a single BM25 document", \

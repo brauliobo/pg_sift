@@ -26,14 +26,14 @@ fields!(&mut [u32; MAX_LISTED_INDEXES]);
 
 /// The start of a slice, for C. Its length goes in another field.
 #[repr(transparent)]
-struct Items<'a, T>(*const T, PhantomData<&'a [T]>);
+pub(crate) struct Items<'a, T>(*const T, PhantomData<&'a [T]>);
 impl<'a, T> Items<'a, T> {
     const fn of(items: &'a [T]) -> Self {
         Self(items.as_ptr(), PhantomData)
     }
 }
 #[repr(transparent)]
-struct ItemsMut<'a, T>(*mut T, PhantomData<&'a mut [T]>);
+pub(crate) struct ItemsMut<'a, T>(*mut T, PhantomData<&'a mut [T]>);
 impl<'a, T> ItemsMut<'a, T> {
     const fn of(items: &'a mut [T]) -> Self {
         Self(items.as_mut_ptr(), PhantomData)
@@ -52,7 +52,7 @@ fields!(Option<&HostSlot>);
 macro_rules! safe_request {
     ($name:ident $(<$life:lifetime>)?, $call:ident, $($field:ident : $ty:ty),+) => {
         #[repr(C)]
-        struct $name $(<$life>)? { $($field: $ty),+ }
+        pub(crate) struct $name $(<$life>)? { $(pub(crate) $field: $ty),+ }
         unsafe extern "C" {
             fn $call $(<$life>)?(request: &mut $name $(<$life>)?, err: *mut SiftErrBuf) -> SiftStatus;
         }

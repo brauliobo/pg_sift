@@ -2205,3 +2205,10 @@ int8out
 numeric_ceil
 numeric_floor
 type_is_enum
+pg_database_encoding_max_length
+pg_wchar2mb_with_len
+GetDatabaseEncodingName
+pg_enc
+pg_verify_mbstr
+GetConfigOption
+pg_regex_t

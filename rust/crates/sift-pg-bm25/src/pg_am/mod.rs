@@ -7,6 +7,7 @@ mod requests_build_types;
 mod requests_fb;
 mod requests_plan;
 mod requests_scan;
+pub(crate) mod text_host;
 
 use crate::bm25::{sift_errctx_pop, sift_errctx_push};
 #[cfg(feature = "testing")]

@@ -362,7 +362,7 @@ sift_pg_base::pg_try_status_fns! {
     pub sift_cm_shape_inet_info(u0: u64, out_b0: *mut bool, out_i1: *mut i64, out_u1: *mut u64) => {
         let ip = pg::pg_detoast_datum_packed(pg::DatumGetPointer(u0 as usize));
         let data = pg::VARDATA_ANY(ip.cast()).cast::<u8>();
-        let is_v4 = u32::from(*data) == pg::PGSQL_AF_INET;
+        let is_v4 = u32::from(*data) == pg::PGSQL_AF_INET as u32;
         *out_b0 = is_v4;
         *out_i1 = i64::from(*data.add(1));
         let mut raw = [0u8; 8];

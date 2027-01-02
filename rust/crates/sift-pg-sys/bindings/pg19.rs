@@ -101,7 +101,6 @@ opaque!(
     dsa_area,
     dsm_segment,
     pairingheap,
-    pg_regex_t,
     pg_regmatch_t,
     pg_signal_info,
     pg_tz,
@@ -6272,6 +6271,10 @@ pub struct SPITupleTable {
     pub subid: SubTransactionId,
 }
 pub type pg_wchar = ::core::ffi::c_uint;
+impl pg_enc {}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct pg_enc(pub ::core::ffi::c_uint);
 impl BackendType {
     pub const B_BACKEND: BackendType = BackendType(1);
     pub const B_AUTOVAC_WORKER: BackendType = BackendType(4);
@@ -6477,6 +6480,18 @@ pub struct PgStat_StatTabEntry {
     pub total_analyze_time: PgStat_Counter,
     pub total_autoanalyze_time: PgStat_Counter,
     pub stat_reset_time: TimestampTz,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct pg_regex_t {
+    pub re_magic: ::core::ffi::c_int,
+    pub re_nsub: usize,
+    pub re_info: ::core::ffi::c_long,
+    pub re_csize: ::core::ffi::c_int,
+    pub re_endp: *mut ::core::ffi::c_char,
+    pub re_collation: Oid,
+    pub re_guts: *mut ::core::ffi::c_char,
+    pub re_fns: *mut ::core::ffi::c_char,
 }
 impl OutputPluginOutputType {}
 #[repr(transparent)]
@@ -7396,6 +7411,13 @@ unsafe extern "C-unwind" {
     pub fn errdetail(fmt: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;
     pub fn errhint(fmt: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;
     pub fn errcontext_msg(fmt: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;
+    pub fn errsave_start(context: *mut Node, domain: *const ::core::ffi::c_char) -> bool;
+    pub fn errsave_finish(
+        context: *mut Node,
+        filename: *const ::core::ffi::c_char,
+        lineno: ::core::ffi::c_int,
+        funcname: *const ::core::ffi::c_char,
+    );
     pub static mut error_context_stack: *mut ErrorContextCallback;
     pub fn CopyErrorData() -> *mut ErrorData;
     pub fn FreeErrorData(edata: *mut ErrorData);
@@ -7452,6 +7474,14 @@ unsafe extern "C-unwind" {
         arg3: Datum,
         arg4: Datum,
     ) -> Datum;
+    pub fn InputFunctionCallSafe(
+        flinfo: *mut FmgrInfo,
+        str_: *mut ::core::ffi::c_char,
+        typioparam: Oid,
+        typmod: int32,
+        escontext: *mut Node,
+        result: *mut Datum,
+    ) -> bool;
     pub fn DirectInputFunctionCallSafe(
         func: PGFunction,
         str_: *mut ::core::ffi::c_char,
@@ -8311,6 +8341,7 @@ unsafe extern "C-unwind" {
     pub fn pg_prng_seed(state: *mut pg_prng_state, seed: uint64);
     pub fn pg_prng_uint64(state: *mut pg_prng_state) -> uint64;
     pub fn pg_prng_uint64_range(state: *mut pg_prng_state, rmin: uint64, rmax: uint64) -> uint64;
+    pub fn double_to_shortest_decimal_bufn(f: f64, result: *mut ::core::ffi::c_char) -> ::core::ffi::c_int;
     pub fn double_to_shortest_decimal_buf(f: f64, result: *mut ::core::ffi::c_char) -> ::core::ffi::c_int;
     pub fn float_to_shortest_decimal_buf(f: f32, result: *mut ::core::ffi::c_char) -> ::core::ffi::c_int;
     pub fn ExecIndexBuildScanKeys(
@@ -8352,6 +8383,11 @@ unsafe extern "C-unwind" {
     -> Datum;
     pub fn BlessTupleDesc(tupdesc: TupleDesc) -> TupleDesc;
     pub fn InitMaterializedSRF(fcinfo: FunctionCallInfo, flags: uint32);
+    pub fn pg_wchar2mb_with_len(
+        from: *const pg_wchar,
+        to: *mut ::core::ffi::c_char,
+        len: ::core::ffi::c_int,
+    ) -> ::core::ffi::c_int;
     pub fn pg_mblen(mbstr: *const ::core::ffi::c_char) -> ::core::ffi::c_int;
     pub fn pg_mbstrlen_with_len(mbstr: *const ::core::ffi::c_char, limit: ::core::ffi::c_int) -> ::core::ffi::c_int;
     pub fn pg_mbcliplen(
@@ -8359,8 +8395,16 @@ unsafe extern "C-unwind" {
         len: ::core::ffi::c_int,
         limit: ::core::ffi::c_int,
     ) -> ::core::ffi::c_int;
+    pub fn pg_database_encoding_max_length() -> ::core::ffi::c_int;
     pub safe fn GetDatabaseEncoding() -> ::core::ffi::c_int;
+    pub fn GetDatabaseEncodingName() -> *const ::core::ffi::c_char;
     pub fn pg_verifymbstr(mbstr: *const ::core::ffi::c_char, len: ::core::ffi::c_int, noError: bool) -> bool;
+    pub fn pg_verify_mbstr(
+        encoding: ::core::ffi::c_int,
+        mbstr: *const ::core::ffi::c_char,
+        len: ::core::ffi::c_int,
+        noError: bool,
+    ) -> bool;
     pub static mut InterruptPending: sig_atomic_t;
     pub static mut QueryCancelPending: sig_atomic_t;
     pub static mut ProcDiePending: sig_atomic_t;
@@ -9152,6 +9196,11 @@ unsafe extern "C-unwind" {
         assign_hook: GucEnumAssignHook,
         show_hook: GucShowHook,
     );
+    pub fn GetConfigOption(
+        name: *const ::core::ffi::c_char,
+        missing_ok: bool,
+        restrict_privileged: bool,
+    ) -> *const ::core::ffi::c_char;
     pub fn GetConfigOptionResetString(name: *const ::core::ffi::c_char) -> *const ::core::ffi::c_char;
     pub fn parse_int(
         value: *const ::core::ffi::c_char,
@@ -9207,6 +9256,7 @@ unsafe extern "C-unwind" {
     pub fn amvalidate(fcinfo: FunctionCallInfo) -> Datum;
     pub fn hash_numeric(fcinfo: FunctionCallInfo) -> Datum;
     pub fn int8in(fcinfo: FunctionCallInfo) -> Datum;
+    pub fn int8out(fcinfo: FunctionCallInfo) -> Datum;
     pub fn varchar(fcinfo: FunctionCallInfo) -> Datum;
     pub fn array_in(fcinfo: FunctionCallInfo) -> Datum;
     pub fn lower(fcinfo: FunctionCallInfo) -> Datum;
@@ -9232,6 +9282,8 @@ unsafe extern "C-unwind" {
     pub fn numeric(fcinfo: FunctionCallInfo) -> Datum;
     pub fn numeric_abs(fcinfo: FunctionCallInfo) -> Datum;
     pub fn numeric_round(fcinfo: FunctionCallInfo) -> Datum;
+    pub fn numeric_ceil(fcinfo: FunctionCallInfo) -> Datum;
+    pub fn numeric_floor(fcinfo: FunctionCallInfo) -> Datum;
     pub fn numeric_eq(fcinfo: FunctionCallInfo) -> Datum;
     pub fn numeric_lt(fcinfo: FunctionCallInfo) -> Datum;
     pub fn numeric_mul(fcinfo: FunctionCallInfo) -> Datum;
@@ -9417,27 +9469,8 @@ unsafe extern "C-unwind" {
     );
     pub fn get_typtype(typid: Oid) -> ::core::ffi::c_char;
     pub fn type_is_rowtype(typid: Oid) -> bool;
-    pub fn type_is_range(typid: Oid) -> bool;
-    pub fn InputFunctionCallSafe(
-        flinfo: *mut FmgrInfo,
-        str_: *mut ::core::ffi::c_char,
-        typioparam: Oid,
-        typmod: int32,
-        escontext: *mut Node,
-        result: *mut Datum,
-    ) -> bool;
-    pub fn double_to_shortest_decimal_bufn(f: f64, result: *mut ::core::ffi::c_char) -> ::core::ffi::c_int;
-    pub fn errsave_start(context: *mut Node, domain: *const ::core::ffi::c_char) -> bool;
-    pub fn errsave_finish(
-        context: *mut Node,
-        filename: *const ::core::ffi::c_char,
-        lineno: ::core::ffi::c_int,
-        funcname: *const ::core::ffi::c_char,
-    );
-    pub fn int8out(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn numeric_ceil(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn numeric_floor(fcinfo: FunctionCallInfo) -> Datum;
     pub fn type_is_enum(typid: Oid) -> bool;
+    pub fn type_is_range(typid: Oid) -> bool;
     pub fn type_is_multirange(typid: Oid) -> bool;
     pub fn get_element_type(typid: Oid) -> Oid;
     pub fn get_array_type(typid: Oid) -> Oid;
@@ -9745,19 +9778,13 @@ pub const F_INT8GT: Oid = 470;
 pub const F_INT8LT: Oid = 469;
 pub const F_INT8_INT2: Oid = 754;
 pub const F_INT8_INT4: Oid = 481;
+pub const F_ISEMPTY_ANYRANGE: Oid = 3850;
 pub const F_JSONB_ARRAY_LENGTH: Oid = 3207;
 pub const F_JSONB_OBJECT_FIELD_TEXT: Oid = 3214;
 pub const F_JSONB_OUT: Oid = 3804;
 pub const F_JSON_BUILD_OBJECT_ANY: Oid = 3200;
 pub const F_LENGTH_BPCHAR: Oid = 1318;
 pub const F_LENGTH_TEXT: Oid = 1317;
-pub const F_OCTET_LENGTH_TEXT: Oid = 1374;
-pub const F_OIDEQ: Oid = 184;
-pub const F_PERCENTILE_CONT_FLOAT8_FLOAT8: Oid = 3974;
-pub const F_PERCENTILE_DISC_FLOAT8_ANYELEMENT: Oid = 3972;
-pub const F_RANGE_CONTAINED_BY: Oid = 3861;
-pub const F_RANGE_CONTAINS: Oid = 3859;
-pub const F_ISEMPTY_ANYRANGE: Oid = 3850;
 pub const F_LOWER_INC_ANYRANGE: Oid = 3851;
 pub const F_LOWER_INF_ANYRANGE: Oid = 3853;
 pub const F_NETWORK_EQ: Oid = 920;
@@ -9766,17 +9793,20 @@ pub const F_NETWORK_SUB: Oid = 927;
 pub const F_NETWORK_SUBEQ: Oid = 928;
 pub const F_NETWORK_SUP: Oid = 929;
 pub const F_NETWORK_SUPEQ: Oid = 930;
+pub const F_OCTET_LENGTH_TEXT: Oid = 1374;
+pub const F_OIDEQ: Oid = 184;
+pub const F_PERCENTILE_CONT_FLOAT8_FLOAT8: Oid = 3974;
+pub const F_PERCENTILE_DISC_FLOAT8_ANYELEMENT: Oid = 3972;
 pub const F_RANGE_ADJACENT: Oid = 3862;
 pub const F_RANGE_AFTER: Oid = 3864;
 pub const F_RANGE_BEFORE: Oid = 3863;
+pub const F_RANGE_CONTAINED_BY: Oid = 3861;
+pub const F_RANGE_CONTAINS: Oid = 3859;
+pub const F_RANGE_CONTAINS_ELEM: Oid = 3858;
 pub const F_RANGE_EQ: Oid = 3855;
+pub const F_RANGE_OVERLAPS: Oid = 3857;
 pub const F_RANGE_OVERLEFT: Oid = 3865;
 pub const F_RANGE_OVERRIGHT: Oid = 3866;
-pub const F_UPPER_INC_ANYRANGE: Oid = 3852;
-pub const F_UPPER_INF_ANYRANGE: Oid = 3854;
-pub const PGSQL_AF_INET: u32 = 2;
-pub const F_RANGE_CONTAINS_ELEM: Oid = 3858;
-pub const F_RANGE_OVERLAPS: Oid = 3857;
 pub const F_ROW_NUMBER: Oid = 3100;
 pub const F_STRING_AGG_TEXT_TEXT: Oid = 3538;
 pub const F_TEXTOUT: Oid = 47;
@@ -9784,6 +9814,8 @@ pub const F_TIMESTAMPTZ_DATE: Oid = 1174;
 pub const F_TIMESTAMP_DATE: Oid = 2024;
 pub const F_TSVECTOROUT: Oid = 3611;
 pub const F_UNNEST_ANYARRAY: Oid = 2331;
+pub const F_UPPER_INC_ANYRANGE: Oid = 3852;
+pub const F_UPPER_INF_ANYRANGE: Oid = 3854;
 pub const F_VARCHAROUT: Oid = 1047;
 pub const FirstLowInvalidHeapAttributeNumber: i32 = -7;
 pub const FirstNormalObjectId: Oid = 16384;
@@ -9849,6 +9881,7 @@ pub const NUMERICOID: Oid = 1700;
 pub const NoLock: i32 = 0;
 pub const OIDOID: Oid = 26;
 pub const OUTER_VAR: i32 = -2;
+pub const PGSQL_AF_INET: i32 = 2;
 pub const PGS_CONSIDER_NONPARTIAL: i32 = 262144;
 pub const PGS_INDEXONLYSCAN: i32 = 4;
 pub const PGS_INDEXSCAN: i32 = 2;
@@ -9961,12 +9994,12 @@ pub const TYPALIGN_INT: ::core::ffi::c_char = 105;
 pub const TYPALIGN_SHORT: ::core::ffi::c_char = 115;
 pub const TYPCATEGORY_STRING: ::core::ffi::c_char = 83;
 pub const TYPECACHE_BTREE_OPFAMILY: i32 = 512;
+pub const TYPECACHE_CMP_PROC: i32 = 8;
 pub const TYPECACHE_CMP_PROC_FINFO: i32 = 64;
 pub const TYPECACHE_EQ_OPR: i32 = 1;
 pub const TYPECACHE_EQ_OPR_FINFO: i32 = 32;
 pub const TYPECACHE_GT_OPR: i32 = 4;
 pub const TYPECACHE_HASH_EXTENDED_PROC_FINFO: i32 = 32768;
-pub const TYPECACHE_CMP_PROC: i32 = 8;
 pub const TYPECACHE_HASH_PROC: i32 = 16;
 pub const TYPECACHE_HASH_PROC_FINFO: i32 = 128;
 pub const TYPECACHE_LT_OPR: i32 = 2;
@@ -10324,6 +10357,7 @@ layout!(PartitionDescData, 48, 8, [nparts 0, detached_exist 4, oids 8, is_leaf 1
 layout!(PartitionPruneContext, 80, 8, [strategy 0, partnatts 4, nparts 8, boundinfo 16, partcollation 24, partsupfunc 32, stepcmpfuncs 40, ppccontext 48, planstate 56, exprcontext 64, exprstates 72]);
 layout!(LOCKTAG, 16, 4, [locktag_field1 0, locktag_field2 4, locktag_field3 8, locktag_field4 12, locktag_type 14, locktag_lockmethodid 15]);
 layout!(PgStat_StatTabEntry, 224, 8, [numscans 0, lastscan 8, tuples_returned 16, tuples_fetched 24, tuples_inserted 32, tuples_updated 40, tuples_deleted 48, tuples_hot_updated 56, tuples_newpage_updated 64, live_tuples 72, dead_tuples 80, mod_since_analyze 88, ins_since_vacuum 96, blocks_fetched 104, blocks_hit 112, last_vacuum_time 120, vacuum_count 128, last_autovacuum_time 136, autovacuum_count 144, last_analyze_time 152, analyze_count 160, last_autoanalyze_time 168, autoanalyze_count 176, total_vacuum_time 184, total_autovacuum_time 192, total_analyze_time 200, total_autoanalyze_time 208, stat_reset_time 216]);
+layout!(pg_regex_t, 64, 8, [re_magic 0, re_nsub 8, re_info 16, re_csize 24, re_endp 32, re_collation 40, re_guts 48, re_fns 56]);
 layout!(OutputPluginOptions, 8, 4, [output_type 0, receive_rewrites 4]);
 layout!(OutputPluginCallbacks, 168, 8, [startup_cb 0, begin_cb 8, change_cb 16, truncate_cb 24, commit_cb 32, message_cb 40, filter_by_origin_cb 48, shutdown_cb 56, filter_prepare_cb 64, begin_prepare_cb 72, prepare_cb 80, commit_prepared_cb 88, rollback_prepared_cb 96, stream_start_cb 104, stream_stop_cb 112, stream_abort_cb 120, stream_prepare_cb 128, stream_commit_cb 136, stream_change_cb 144, stream_message_cb 152, stream_truncate_cb 160]);
 layout!(proclist_node, 8, 4, [next 0, prev 4]);

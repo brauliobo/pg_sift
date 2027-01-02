@@ -43,7 +43,6 @@ unsafe extern "C" {
     static mut sift_test_build_peak: c_int;
     static sift_test_fail_merge: c_int;
     static sift_test_fail_who: c_int;
-    static mut sift_test_merge_term: Option<extern "C" fn(u32, u64)>;
     fn bm25_make_bytea(p: *const u8, n: usize) -> *mut pg::varlena;
     fn sift_build_spool_arena(shared: *mut c_void) -> *mut sift_abi::handles::SiftSpoolArena;
 }
