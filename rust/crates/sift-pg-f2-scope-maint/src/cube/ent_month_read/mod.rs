@@ -282,8 +282,8 @@ fn em_merge_cube(acc: &mut SiftScopeCubeAccC, c: &SiftScopeCubeAccC) -> Result<(
             "corrupt scope object: the cubes of an entity and month differ in shape",
         ));
     }
-    unsafe {
-        sift_rs_f2a_scube_merge(acc, c)?;
+    {
+        unsafe { sift_rs_f2a_scube_merge(acc, c) }?;
         em_clear_leaf_top2(acc);
     }
     Ok(())

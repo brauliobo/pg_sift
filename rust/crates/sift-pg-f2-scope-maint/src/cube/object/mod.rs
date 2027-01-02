@@ -52,17 +52,16 @@ pub mod meta;
 pub mod query;
 use crate::f2::consts::SIFT_DAYBLOCK_KEY_PACK;
 pub use gidx::{
-    sift_bloom_add, sift_bloom_blocks, sift_rs_f2a_scope_key_cube_mask_stored, sift_rs_f2a_scope_key_refs,
-    sift_rs_f2a_scope_node_hits_any, sift_rs_f2a_scope_node_refs,
+    sift_bloom_add, sift_bloom_blocks, sift_rs_f2a_scope_gidx_part, sift_rs_f2a_scope_key_cube_mask_stored,
+    sift_rs_f2a_scope_key_refs, sift_rs_f2a_scope_node_hits_any, sift_rs_f2a_scope_node_refs,
 };
-pub(in crate::cube) use gidx::{
-    sift_rs_f2a_scope_gidx_part, sift_rs_f2a_scope_key_cube, sift_rs_f2a_scope_node_has_member,
-};
-pub use meta::{sift_rs_f2a_scope_l2_find_ord, sift_rs_f2a_scope_meta_open_range, sift_rs_f2a_scope_root_ordinal};
+pub(in crate::cube) use gidx::{sift_rs_f2a_scope_key_cube, sift_rs_f2a_scope_node_has_member};
 pub(in crate::cube) use meta::sift_rs_f2a_scope_meta_ensure_topk;
+pub use meta::{sift_rs_f2a_scope_l2_find_ord, sift_rs_f2a_scope_meta_open_range, sift_rs_f2a_scope_root_ordinal};
 pub(in crate::cube) use query::{
     sift_rs_f2a_scope_key_dayrange_cube_stored, sift_rs_f2a_scope_key_year_cube, sift_rs_f2a_scope_slice_cube,
 };
+pub use query::{sift_rs_f2a_scope_key_days_cubes_stored, sift_rs_f2a_scope_key_year_cube_mask_stored};
 use sift_abi::format::SIFT_CC_ALG_LZ4;
 const SIFT_PAIR_CKPT_V2_HDR_SIZE: u64 = 48;
 const SIFT_MEMBER_POST_HDR_SIZE: u64 = 40;
@@ -290,7 +289,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_meta_trim(m: &SiftScopeMetaC) -> Result
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_scope_meta_close(m: &mut SiftScopeMetaC) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_f2a_scope_meta_close(m: &mut SiftScopeMetaC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mr = &mut *m;
         if !mr.delta_overlay.is_null() {

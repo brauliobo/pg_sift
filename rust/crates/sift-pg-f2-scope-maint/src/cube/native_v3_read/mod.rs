@@ -55,13 +55,11 @@ fn v3_merge_cube_acc(
     have: &mut bool,
     src: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if !*have {
-            scube_init_inner(dst, src.shape)?;
-            *have = true;
-        }
-        scube_merge_inner(&mut *dst, src)
+    if !*have {
+        unsafe { scube_init_inner(dst, src.shape) }?;
+        *have = true;
     }
+    unsafe { scube_merge_inner(&mut *dst, src) }
 }
 fn v3_foreach_key_blob_bounds<F>(
     m: &crate::cube::abi::SiftScopeMetaC,
@@ -220,7 +218,7 @@ pub(in crate::cube) fn sift_rs_f2a_v3_key_month_range_cube_needs(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_v3_key_cube_needs(
+pub fn sift_rs_f2a_v3_key_cube_needs(
     m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     month: i32,
@@ -291,7 +289,7 @@ fn v3_fold_excl_blobs(
         })
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_v3_dayrange_cube_with_root(
+pub(crate) fn sift_rs_f2a_v3_dayrange_cube_with_root(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     excl_mode: bool,

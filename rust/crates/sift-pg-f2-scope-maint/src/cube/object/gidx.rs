@@ -96,15 +96,13 @@ fn read_month_cube_from(
     month: i32,
     need: SiftScopeNeedMaskC,
 ) -> Result<Option<SiftScopeCubeAccC>, sift_host::SiftError> {
-    unsafe {
-        let mut c = SiftScopeMonthCellC::default();
-        if !month_cell(sec, dir_off, nmonths, month, &mut c)? {
-            return Ok(None);
-        }
-        crate::cube::read_init_opt(|out, ok| {
-            sift_rs_f2a_scube_read_ext(Some(m), sec, cbase + u64::from(c.cube_off), c.cube_len, need, out, &mut *ok)
-        })
+    let mut c = SiftScopeMonthCellC::default();
+    if !month_cell(sec, dir_off, nmonths, month, &mut c)? {
+        return Ok(None);
     }
+    crate::cube::read_init_opt(|out, ok| {
+        sift_rs_f2a_scube_read_ext(Some(m), sec, cbase + u64::from(c.cube_off), c.cube_len, need, out, &mut *ok)
+    })
 }
 pub unsafe fn sift_rs_f2a_scope_key_refs(
     m: &SiftScopeMetaC,
@@ -208,32 +206,32 @@ pub(in crate::cube) fn sift_rs_f2a_scope_node_has_member(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_scope_node_hits_any(
+pub fn sift_rs_f2a_scope_node_hits_any(
     m: &SiftScopeMetaC,
     n: &SiftScopeL1NodeC,
     sorted: &[i64],
     nm: u32,
 ) -> Result<bool, sift_host::SiftError> {
-        let nr = &*n;
-        if nm == 0 {
-            return Ok(false);
+    let nr = &*n;
+    if nm == 0 {
+        return Ok(false);
+    }
+    let vals = sorted;
+    if vals[vals.len() - 1] < nr.member_lo || vals[0] > nr.member_hi {
+        return Ok(false);
+    }
+    let lo = vals.partition_point(|&v| v < nr.member_lo);
+    if nr.bloom_len == 0 {
+        return Ok(lo < vals.len() && vals[lo] <= nr.member_hi);
+    }
+    for &v in vals[lo..].iter().take_while(|&&v| v <= nr.member_hi) {
+        let mut has = false;
+        sift_rs_f2a_scope_node_has_member(m, n, v, &mut has)?;
+        if has {
+            return Ok(true);
         }
-        let vals = sorted;
-        if vals[vals.len() - 1] < nr.member_lo || vals[0] > nr.member_hi {
-            return Ok(false);
-        }
-        let lo = vals.partition_point(|&v| v < nr.member_lo);
-        if nr.bloom_len == 0 {
-            return Ok(lo < vals.len() && vals[lo] <= nr.member_hi);
-        }
-        for &v in vals[lo..].iter().take_while(|&&v| v <= nr.member_hi) {
-            let mut has = false;
-            sift_rs_f2a_scope_node_has_member(m, n, v, &mut has)?;
-            if has {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+    }
+    Ok(false)
 }
 fn month_cell(
     s: Section<'_>,

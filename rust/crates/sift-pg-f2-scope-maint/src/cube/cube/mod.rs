@@ -352,7 +352,7 @@ static NONE_CUBE: SyncCube = SyncCube(SiftScopeCubeAccC {
 pub fn sift_scube_none() -> &'static SiftScopeCubeAccC {
     &NONE_CUBE.0
 }
-pub(crate) unsafe fn sift_scube_clear(a: &mut SiftScopeCubeAccC) {
+pub(crate) fn sift_scube_clear(a: &mut SiftScopeCubeAccC) {
     unsafe {
         let ar = &mut *a;
         for i in 0..ndim_all(ar) {
@@ -389,7 +389,7 @@ pub(crate) unsafe fn sift_scube_clear(a: &mut SiftScopeCubeAccC) {
         }
     }
 }
-pub(crate) unsafe fn sift_scube_free_tables(a: &mut SiftScopeCubeAccC) {
+pub(crate) fn sift_scube_free_tables(a: &mut SiftScopeCubeAccC) {
     unsafe {
         let ar = &mut *a;
         for i in 0..ndim_all(ar) {

@@ -141,15 +141,13 @@ fn merge_excl_into(
     src: &SiftKeyExclC,
     shape: SiftScopeShapeC,
 ) -> Result<(), SiftError> {
-    unsafe {
-        if dst.as_ref().is_none() {
-            sift_f2a_phase_visit_join_coal(2);
-        }
-        let d = dst.ensure(shape)?;
-        scube_merge_inner(&mut d.all, &src.all)?;
-        sift_rs_f2a_smonth_merge(&mut d.months, shape, &src.months)?;
-        sift_rs_f2a_sday_merge(&mut d.days, shape, &src.days)
+    if dst.as_ref().is_none() {
+        sift_f2a_phase_visit_join_coal(2);
     }
+    let d = dst.ensure(shape)?;
+    unsafe { scube_merge_inner(&mut d.all, &src.all) }?;
+    sift_rs_f2a_smonth_merge(&mut d.months, shape, &src.months)?;
+    sift_rs_f2a_sday_merge(&mut d.days, shape, &src.days)
 }
 
 pub(in crate::cube) fn sift_rs_f2a_join_merge_l2_sources(

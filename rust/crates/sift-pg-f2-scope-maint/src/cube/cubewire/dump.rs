@@ -27,7 +27,7 @@ pub(in crate::cube) fn sift_rs_f2a_scube_read_needs(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let need = need_with_flags(distinct, dim_bins);
-    unsafe { sift_rs_f2a_scube_read_ext(None, s, off, len, need, a, ok_out) }
+    sift_rs_f2a_scube_read_ext(None, s, off, len, need, a, ok_out)
 }
 pub fn sift_rs_f2a_scube_read_bytes(
     bytes: &[u8],
@@ -187,7 +187,10 @@ fn raw_take_pod<T: Copy>(c: &mut WireCursor<'_>, dst: &mut T) -> bool {
     unsafe { sift_pg_base::guard::write_slice(ptr::from_mut(dst).cast::<u8>(), sl.as_ref()) };
     true
 }
-pub(in crate::cube) fn sift_rs_f2a_scube_undump(p: &[u8], ar: &mut SiftScopeCubeAccC) -> Result<bool, sift_host::SiftError> {
+pub(in crate::cube) fn sift_rs_f2a_scube_undump(
+    p: &[u8],
+    ar: &mut SiftScopeCubeAccC,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut c = WireCursor::new(p);
         let mut shape = SiftScopeShapeC::default();

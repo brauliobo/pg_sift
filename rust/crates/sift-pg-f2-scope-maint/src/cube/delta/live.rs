@@ -65,7 +65,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_node_gross_cube(
         Ok(have)
     }
 }
-pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
+pub fn sift_rs_f2a_scope_key_gross_cube(
     m: &SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     q: &SiftScopeQueryNeedsC,
@@ -273,7 +273,7 @@ fn gone_taken_out(
         Ok(false)
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
+pub(crate) fn sift_rs_f2a_scope_object_cube_live(
     m: &SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     q: &SiftScopeQueryNeedsC,

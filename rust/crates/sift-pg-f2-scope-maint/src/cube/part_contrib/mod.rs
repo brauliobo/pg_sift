@@ -77,22 +77,22 @@ pub(in crate::cube) fn sift_rs_f2a_scope_granule_part_id(
     gidx: u32,
     out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-        sift_f2a_phase_visit_pcontrib(1);
-        *out = 0;
-        if m.is_native_v3() {
-            return sift_rs_f2a_v3_granule_part_id(m, u64::from(gidx), out);
-        }
-        if !m.is_part_aligned() {
-            return Ok(());
-        }
-        let lo = crate::cube::common::lower_bound_u32(m.hdr.nparts, |mid| {
-            let part = part_at(m, mid)?;
-            Ok(part.base_granule_idx + part.ngranules <= gidx)
-        })?;
-        if lo < m.hdr.nparts {
-            return sift_rs_f2a_scope_part_owner_at(m, lo, out);
-        }
-        Ok(())
+    sift_f2a_phase_visit_pcontrib(1);
+    *out = 0;
+    if m.is_native_v3() {
+        return sift_rs_f2a_v3_granule_part_id(m, u64::from(gidx), out);
+    }
+    if !m.is_part_aligned() {
+        return Ok(());
+    }
+    let lo = crate::cube::common::lower_bound_u32(m.hdr.nparts, |mid| {
+        let part = part_at(m, mid)?;
+        Ok(part.base_granule_idx + part.ngranules <= gidx)
+    })?;
+    if lo < m.hdr.nparts {
+        return sift_rs_f2a_scope_part_owner_at(m, lo, out);
+    }
+    Ok(())
 }
 pub(in crate::cube) fn sift_rs_f2a_scope_node_part_id(
     m: &SiftScopeMetaC,

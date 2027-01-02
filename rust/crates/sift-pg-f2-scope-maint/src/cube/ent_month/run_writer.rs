@@ -252,35 +252,35 @@ impl EmRunWriter<'_> {
         cube: &SiftScopeCubeAccC,
         dm: &SiftEmDayMasksC,
     ) -> Result<(), sift_host::SiftError> {
-            self.cube.clear();
-            sift_rs_f2a_scube_write(&mut self.cube, cube)?;
-            let clen = self.cube.len() as u32;
-            let dm_tag = sift_rs_f2a_em_dm_encode(dm, u32::from(cube.shape.nmeas), &mut self.cube)?;
-            let dm_bytes = (self.cube.len() as u32 - clen) as u16;
-            let rec_len = 24u32 + self.cube.len() as u32;
-            if !self.frame.is_empty() && self.frame.len() as u32 + rec_len > self.frame_blk {
-                sift_rs_f2a_em_flush_frame(&self.file, &mut self.frame)?;
-            }
-            let mut hdr = Vec::with_capacity(40);
-            put_var(&mut hdr, (k.entity_id as u64).wrapping_sub(self.prev));
-            put_var(&mut hdr, wire_zig(i64::from(k.month_id)));
-            let dm_wide = dm_tag == SIFT_EM_DM_WIDE_LEN;
-            let meta = (u64::from(clen) << 4)
-                | if dm_wide { 8 } else { 0 }
-                | if dm_bytes != 0 { 4 } else { 0 }
-                | if k.part_id != 0 { 2 } else { 0 }
-                | u64::from(k.is_excl & 1);
-            put_var(&mut hdr, meta);
-            if k.part_id != 0 {
-                put_var(&mut hdr, k.part_id);
-            }
-            if dm_bytes != 0 {
-                put_var(&mut hdr, u64::from(dm_bytes));
-            }
-            self.prev = k.entity_id as u64;
-            self.frame.append(&hdr)?;
-            self.frame.append(&self.cube)?;
-            self.n += 1;
-            Ok(())
+        self.cube.clear();
+        sift_rs_f2a_scube_write(&mut self.cube, cube)?;
+        let clen = self.cube.len() as u32;
+        let dm_tag = sift_rs_f2a_em_dm_encode(dm, u32::from(cube.shape.nmeas), &mut self.cube)?;
+        let dm_bytes = (self.cube.len() as u32 - clen) as u16;
+        let rec_len = 24u32 + self.cube.len() as u32;
+        if !self.frame.is_empty() && self.frame.len() as u32 + rec_len > self.frame_blk {
+            sift_rs_f2a_em_flush_frame(&self.file, &mut self.frame)?;
+        }
+        let mut hdr = Vec::with_capacity(40);
+        put_var(&mut hdr, (k.entity_id as u64).wrapping_sub(self.prev));
+        put_var(&mut hdr, wire_zig(i64::from(k.month_id)));
+        let dm_wide = dm_tag == SIFT_EM_DM_WIDE_LEN;
+        let meta = (u64::from(clen) << 4)
+            | if dm_wide { 8 } else { 0 }
+            | if dm_bytes != 0 { 4 } else { 0 }
+            | if k.part_id != 0 { 2 } else { 0 }
+            | u64::from(k.is_excl & 1);
+        put_var(&mut hdr, meta);
+        if k.part_id != 0 {
+            put_var(&mut hdr, k.part_id);
+        }
+        if dm_bytes != 0 {
+            put_var(&mut hdr, u64::from(dm_bytes));
+        }
+        self.prev = k.entity_id as u64;
+        self.frame.append(&hdr)?;
+        self.frame.append(&self.cube)?;
+        self.n += 1;
+        Ok(())
     }
 }

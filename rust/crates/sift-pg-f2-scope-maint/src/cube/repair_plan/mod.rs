@@ -3,8 +3,7 @@ use crate::f2::cube::abi::{
     DsetGone, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_NO_MONTH, SIFT_SMETA_L1_MEAS_ONLY, SiftCubeKeyPlanC, SiftKeySubStateC,
     SiftPatchedPartContribC, SiftScopeCubeAccC, SiftScopeDirtyC, SiftScopeGranRangeC, SiftScopeGranRefC,
     SiftScopeMetaC, SiftScopePairMapC, SiftScopePartContribBlobHdrC, SiftScopeShapeC, SiftScopeSubLossC,
-    sift_f2a_phase_visit_repair_plan, sift_f2a_plan_drops_part_local,
-    sift_f2a_scope_node_part_id,
+    sift_f2a_phase_visit_repair_plan, sift_f2a_plan_drops_part_local, sift_f2a_scope_node_part_id,
 };
 use crate::f2::cube::cube::{scube_merge_inner, sift_rs_f2a_smonth_merge};
 use crate::f2::cube::dayblock::sift_rs_f2a_sday_merge;

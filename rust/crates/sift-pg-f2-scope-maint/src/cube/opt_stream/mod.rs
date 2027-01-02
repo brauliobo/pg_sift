@@ -32,11 +32,11 @@ use sift_abi::{HostMemCtx, SiftStatus};
 use sift_f2_cube::opt_dir::{OptDirHeader, OptFrames};
 pub(crate) mod frames;
 pub(crate) mod rebind;
+pub use frames::opt_stream_verify;
 pub(in crate::cube) use frames::{
     frames_len, opt_footer, opt_stream_read_frame_inner, put_dim_sparse_vec, put_dset_frame_vec, put_one_dset_vec,
     read_block,
 };
-pub use frames::opt_stream_verify;
 pub(in crate::cube) use frames::{
     sift_opt_dset_present_mask, sift_opt_get_dset_frame, sift_opt_get_one_dset, sift_opt_group_present_mask,
 };

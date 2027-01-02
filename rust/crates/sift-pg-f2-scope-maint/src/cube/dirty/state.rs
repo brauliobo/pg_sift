@@ -146,19 +146,17 @@ pub fn sift_rs_f2a_scope_sub_state_init(
     dual_excl: bool,
     null_filt: bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let s = {
-            *st = sift_pg_base::zero::FromZeros::new_zeroed();
-            &mut *st
-        };
-        s.shape = shape;
-        s.l1_sh = meas_only_shape(shape);
-        s.has_time = has_time;
-        s.dual_excl = dual_excl;
-        s.null_filt = null_filt;
-        scube_init_inner(&mut s.all, shape)?;
-        Ok(())
-    }
+    let s = {
+        *st = sift_pg_base::zero::FromZeros::new_zeroed();
+        &mut *st
+    };
+    s.shape = shape;
+    s.l1_sh = meas_only_shape(shape);
+    s.has_time = has_time;
+    s.dual_excl = dual_excl;
+    s.null_filt = null_filt;
+    unsafe { scube_init_inner(&mut s.all, shape) }?;
+    Ok(())
 }
 pub fn sift_scope_sub_state_free(st: &mut SiftKeySubStateC) {
     unsafe {
@@ -185,8 +183,8 @@ pub(super) fn project_cube_to_shape(
         return Ok(());
     }
     let mut proj = CubeGuard::default();
-    unsafe {
-        scube_init_inner(&mut proj.0, want)?;
+    {
+        unsafe { scube_init_inner(&mut proj.0, want) }?;
         sift_rs_f2a_scube_merge_leaves(&mut proj.0, c)?;
     }
     core::mem::swap(c, &mut proj.0);

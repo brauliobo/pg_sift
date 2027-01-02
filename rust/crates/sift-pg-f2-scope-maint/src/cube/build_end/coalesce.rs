@@ -152,22 +152,20 @@ pub(in crate::cube) fn encode_coalesced_l1(
     excl: Option<(&SiftScopeCubeAccC, &mut SiftScopeMonthTableC, &mut SiftScopeDayTableC)>,
     top2_min: Option<u32>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_smonth_sort(c_months);
-        let (ids, bits) = filter.encoded();
-        sift_rs_f2a_l1_encode_full_ex(
-            blk,
-            d,
-            &refs[..nrefs as usize],
-            ids,
-            bits,
-            c_all,
-            c_months,
-            c_days,
-            excl,
-            top2_min.unwrap_or_else(|| ext_top2_key_min(c_all.row_count)),
-        )
-    }
+    sift_smonth_sort(c_months);
+    let (ids, bits) = filter.encoded();
+    sift_rs_f2a_l1_encode_full_ex(
+        blk,
+        d,
+        &refs[..nrefs as usize],
+        ids,
+        bits,
+        c_all,
+        c_months,
+        c_days,
+        excl,
+        top2_min.unwrap_or_else(|| ext_top2_key_min(c_all.row_count)),
+    )
 }
 fn shift_end_node(cur: &mut EndNode, next: &mut EndNode) {
     core::mem::swap(cur, next);

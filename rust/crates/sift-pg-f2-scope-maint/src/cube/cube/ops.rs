@@ -76,7 +76,7 @@ pub unsafe fn sift_scube_dset_ids(a: &SiftScopeCubeAccC, d: u32) -> &[i64] {
         None => &[],
     }
 }
-pub unsafe fn sift_scube_distinct(a: &SiftScopeCubeAccC, d: u32) -> u32 {
+pub fn sift_scube_distinct(a: &SiftScopeCubeAccC, d: u32) -> u32 {
     unsafe { sift_scube_dset_ids(a, d) }.len() as u32
 }
 #[inline(always)]
@@ -381,7 +381,7 @@ pub(in crate::cube) fn read_cube_opt(
 ) -> Result<Option<SiftScopeCubeAccC>, sift_host::SiftError> {
     let mut out = SiftScopeCubeAccC::default();
     let mut ok = false;
-    unsafe { crate::f2::cube::cubewire::sift_rs_f2a_scube_read_ext(Some(m), sec, off, len, need, &mut out, &mut ok) }?;
+    crate::f2::cube::cubewire::sift_rs_f2a_scube_read_ext(Some(m), sec, off, len, need, &mut out, &mut ok)?;
     Ok(ok.then_some(out))
 }
 pub(in crate::cube) fn read_cube_checked(

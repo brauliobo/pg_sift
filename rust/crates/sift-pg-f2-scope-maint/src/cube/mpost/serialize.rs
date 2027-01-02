@@ -370,10 +370,8 @@ pub(in crate::cube) fn sift_rs_f2a_mpost_finish_source(
     parts: PartMap<'_>,
     out_pool: &mut SiftScopePoolC,
 ) -> Result<Section<'static>, sift_host::SiftError> {
-    unsafe {
-        let owned = src.filter(|s| s.nparts > 0).map(|s| PartBuffers::read(s)).transpose()?;
-        sift_rs_f2a_mpost_finish(a, owned.as_ref().map_or(parts, PartBuffers::view), out_pool)
-    }
+    let owned = src.filter(|s| s.nparts > 0).map(|s| PartBuffers::read(s)).transpose()?;
+    sift_rs_f2a_mpost_finish(a, owned.as_ref().map_or(parts, PartBuffers::view), out_pool)
 }
 pub fn sift_f2a_mpost_skip_gran_list(cr: &mut WireCursor<'_>, is_v2: bool) -> bool {
     let tag = cr.get_var();

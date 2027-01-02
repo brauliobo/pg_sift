@@ -28,7 +28,7 @@ impl PairMapSource for FfiPairMapSrc<'_> {
         Ok(out)
     }
 }
-pub unsafe fn sift_rs_f2a_spm_owners(
+pub fn sift_rs_f2a_spm_owners(
     pm: &SiftScopePairMapC,
     member: i64,
     out: &mut SiftScopeOwnersC,
@@ -68,7 +68,7 @@ pub(in crate::cube) fn spm_next_res(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_spm_next(
+pub fn sift_rs_f2a_spm_next(
     it: &mut SiftScopeOwnersC,
     ord: &mut u32,
     has_out: &mut bool,
@@ -92,7 +92,7 @@ pub fn sift_rs_f2a_spm_find(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_spm_owns_key(
+pub fn sift_rs_f2a_spm_owns_key(
     pm: &SiftScopePairMapC,
     member: i64,
     key: i64,
@@ -155,7 +155,7 @@ pub fn sift_rs_f2a_spm_range_hits(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_spm_first_multi(pm: &SiftScopePairMapC, member: &mut i64) -> bool {
+pub(crate) fn sift_spm_first_multi(pm: &SiftScopePairMapC, member: &mut i64) -> bool {
     {
         let pmr = &*pm;
         if let Some(pr) = probe_of(pmr) {
@@ -169,7 +169,7 @@ pub(crate) unsafe fn sift_spm_first_multi(pm: &SiftScopePairMapC, member: &mut i
     }
     false
 }
-pub unsafe fn sift_rs_f2a_spm_primary_key(
+pub fn sift_rs_f2a_spm_primary_key(
     pm: &SiftScopePairMapC,
     member: i64,
     mut multi: Option<&mut bool>,
@@ -209,15 +209,13 @@ pub fn sift_spm_has_repeat(pm: &SiftScopePairMapC) -> bool {
     }
     csr_view(pmr).has_repeat()
 }
-pub(crate) unsafe fn sift_spm_cluster_auto(pm: &SiftScopePairMapC) -> u32 {
-    unsafe {
-        let pmr = &*pm;
-        let pct = sift_spm_single_pct(&*pm);
-        let rep = sift_spm_has_repeat(pm);
-        let mut member = 0i64;
-        let has_multi = sift_spm_first_multi(pm, &mut member);
-        cluster_auto_flags(pmr.nmembers, pct, rep, has_multi)
-    }
+pub(crate) fn sift_spm_cluster_auto(pm: &SiftScopePairMapC) -> u32 {
+    let pmr = &*pm;
+    let pct = sift_spm_single_pct(&*pm);
+    let rep = sift_spm_has_repeat(pm);
+    let mut member = 0i64;
+    let has_multi = sift_spm_first_multi(pm, &mut member);
+    cluster_auto_flags(pmr.nmembers, pct, rep, has_multi)
 }
 fn diff_ffi_pairmaps(
     a: &SiftScopePairMapC,

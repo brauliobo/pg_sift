@@ -104,12 +104,9 @@ pub(in crate::cube) fn sift_f2a_scope_excl_cube_mask(
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let st = crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_cube_mask_stored(
-            meta, key_ord, month, need, out, ok_out,
-        );
-        f2a_fit_cube_if_ok(meta, out, ok_out, st)
-    }
+    let st =
+        crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_cube_mask_stored(meta, key_ord, month, need, out, ok_out);
+    f2a_fit_cube_if_ok(meta, out, ok_out, st)
 }
 pub(in crate::cube) fn sift_f2a_scope_excl_year_cube_mask(
     meta: &crate::cube::abi::SiftScopeMetaC,
@@ -119,12 +116,10 @@ pub(in crate::cube) fn sift_f2a_scope_excl_year_cube_mask(
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let st = crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube_mask_stored(
-            meta, key_ord, year, need, out, ok_out,
-        );
-        f2a_fit_cube_if_ok(meta, out, ok_out, st)
-    }
+    let st = crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube_mask_stored(
+        meta, key_ord, year, need, out, ok_out,
+    );
+    f2a_fit_cube_if_ok(meta, out, ok_out, st)
 }
 sift_pg_base::pg_plain_fns! {}
 #[inline]

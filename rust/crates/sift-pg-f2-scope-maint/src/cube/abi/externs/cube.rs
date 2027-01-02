@@ -54,11 +54,10 @@ pub(in crate::cube) fn sift_f2a_scope_key_cube_mask(
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let st =
-            crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_cube_mask_stored(meta, r, month, need, out, ok_out);
-        f2a_fit_cube_if_ok(meta, out, ok_out, st)
-    }
+    let st = unsafe {
+        crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_cube_mask_stored(meta, r, month, need, out, ok_out)
+    };
+    f2a_fit_cube_if_ok(meta, out, ok_out, st)
 }
 #[inline]
 pub(in crate::cube) fn sift_f2a_scope_node_cube_needs(
@@ -70,10 +69,10 @@ pub(in crate::cube) fn sift_f2a_scope_node_cube_needs(
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-        let st = crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_cube_needs_stored(
-            meta, n, month, distinct, dim_bins, out, ok_out,
-        );
-        f2a_fit_cube_if_ok(meta, out, ok_out, st)
+    let st = crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_cube_needs_stored(
+        meta, n, month, distinct, dim_bins, out, ok_out,
+    );
+    f2a_fit_cube_if_ok(meta, out, ok_out, st)
 }
 #[inline]
 pub(in crate::cube) fn sift_f2a_scope_slice_cube_needs(
@@ -84,10 +83,10 @@ pub(in crate::cube) fn sift_f2a_scope_slice_cube_needs(
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-        let st = crate::f2::cube::object::query::sift_rs_f2a_scope_slice_cube_needs_stored(
-            meta, slice_id, distinct, dim_bins, out, ok_out,
-        );
-        f2a_fit_cube_if_ok(meta, out, ok_out, st)
+    let st = crate::f2::cube::object::query::sift_rs_f2a_scope_slice_cube_needs_stored(
+        meta, slice_id, distinct, dim_bins, out, ok_out,
+    );
+    f2a_fit_cube_if_ok(meta, out, ok_out, st)
 }
 #[inline]
 pub(in crate::cube) fn sift_f2a_scope_key_year_cube_mask(
@@ -98,12 +97,10 @@ pub(in crate::cube) fn sift_f2a_scope_key_year_cube_mask(
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let st = crate::f2::cube::object::query::sift_rs_f2a_scope_key_year_cube_mask_stored(
-            meta, key_ord, year, need, out, ok_out,
-        );
-        f2a_fit_cube_if_ok(meta, out, ok_out, st)
-    }
+    let st = crate::f2::cube::object::query::sift_rs_f2a_scope_key_year_cube_mask_stored(
+        meta, key_ord, year, need, out, ok_out,
+    );
+    f2a_fit_cube_if_ok(meta, out, ok_out, st)
 }
 #[inline]
 pub fn sift_f2a_derived_classify_leaf_full(

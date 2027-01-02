@@ -127,7 +127,6 @@
 9	fn	ht_put
 5	fn	in_file_set
 3	fn	join_sec_within
-8	fn	kept_gen_cb
 8	fn	key_takes_part
 5	fn	l1_can_serve
 8	fn	leaf_bin_merge

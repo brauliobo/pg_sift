@@ -12,7 +12,7 @@ use sift_host::SiftError;
 pub unsafe extern "C" fn sift_scope_meta_close(m: *mut SiftScopeMetaC) {
     unsafe { rs_void(|| sift_rs_f2a_scope_meta_close(&mut *m)) };
 }
-pub(crate) unsafe fn sift_scope_meta_ensure_topk(m: &SiftScopeMetaC) -> bool {
+pub(crate) fn sift_scope_meta_ensure_topk(m: &SiftScopeMetaC) -> bool {
     unsafe { rs_ret(|| sift_rs_f2a_scope_meta_ensure_topk(m)) }
 }
 pub(crate) unsafe fn sift_scope_meta_open_range(m: *mut SiftScopeMetaC, obj: Section<'_>, flags: u32) -> bool {
@@ -57,21 +57,16 @@ fn fitted(
         })
     }
 }
-pub(crate) unsafe fn sift_scope_key_cube_mask(
+pub(crate) fn sift_scope_key_cube_mask(
     m: &SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     month: i32,
     need: SiftScopeNeedMaskC,
     out: &mut SiftScopeCubeAccC,
 ) -> bool {
-    unsafe { fitted(m, out, |out, found| sift_rs_f2a_scope_key_cube_mask_stored(m, r, month, need, out, &mut *found)) }
+    fitted(m, out, |out, found| unsafe { sift_rs_f2a_scope_key_cube_mask_stored(m, r, month, need, out, &mut *found) })
 }
-pub unsafe fn sift_scope_key_cube(
-    m: &SiftScopeMetaC,
-    r: &SiftScopeL2RootC,
-    month: i32,
-    out: &mut SiftScopeCubeAccC,
-) -> bool {
+pub fn sift_scope_key_cube(m: &SiftScopeMetaC, r: &SiftScopeL2RootC, month: i32, out: &mut SiftScopeCubeAccC) -> bool {
     unsafe { rs_out(false, |o| sift_rs_f2a_scope_key_cube(&*m, r, month, out, &mut *o)) }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
@@ -79,7 +74,7 @@ pub(crate) fn sift_scope_slice_cube(m: &SiftScopeMetaC, slice_id: u32, out: &mut
     unsafe { rs_out(false, |o| sift_rs_f2a_scope_slice_cube(m, slice_id, out, &mut *o)) }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub(crate) unsafe fn sift_scope_key_year_cube(
+pub(crate) fn sift_scope_key_year_cube(
     m: &SiftScopeMetaC,
     key_ord: u32,
     year: i32,
@@ -89,12 +84,12 @@ pub(crate) unsafe fn sift_scope_key_year_cube(
     unsafe { rs_out(false, |o| sift_rs_f2a_scope_key_year_cube(m, key_ord, year, distinct, out, &mut *o)) }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub(crate) unsafe fn sift_scope_key_dayrange_cube(
+pub(crate) fn sift_scope_key_dayrange_cube(
     m: &SiftScopeMetaC,
     key_ord: u32,
     lo_day: i32,
     hi_day: i32,
     out: &mut SiftScopeCubeAccC,
 ) -> bool {
-        fitted(m, out, |out, found| sift_rs_f2a_scope_key_dayrange_cube_stored(m, key_ord, lo_day, hi_day, out, found))
+    fitted(m, out, |out, found| sift_rs_f2a_scope_key_dayrange_cube_stored(m, key_ord, lo_day, hi_day, out, found))
 }

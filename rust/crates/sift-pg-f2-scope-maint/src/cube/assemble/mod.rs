@@ -79,9 +79,8 @@ pub(in crate::cube) fn merge_mpost_checked(
     out_sec: &mut SiftScopeSectionC,
 ) -> Result<(), sift_host::SiftError> {
     let mut mpok = false;
-    let st = {
-        crate::f2::cube::mpost_read::sift_rs_f2a_mpost_refresh_merge(old, fresh, job, mp_pool, out_sec, &mut mpok)
-    };
+    let st =
+        { crate::f2::cube::mpost_read::sift_rs_f2a_mpost_refresh_merge(old, fresh, job, mp_pool, out_sec, &mut mpok) };
     if st.is_ok() && !mpok {
         return Err(crate::err_of(
             SiftStatus::ErrCorruptOtherData,

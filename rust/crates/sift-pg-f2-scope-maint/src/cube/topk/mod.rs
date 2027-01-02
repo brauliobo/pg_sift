@@ -129,13 +129,13 @@ pub unsafe fn sift_rs_f2a_rings_write(
         }
     }
     let mut wn0 = 0u32;
-    unsafe { sift_rs_f2a_topk_write(&rings[0], wide, out, &mut wn0) }?;
+    sift_rs_f2a_topk_write(&rings[0], wide, out, &mut wn0)?;
     rr.topk_count = wn0 as u16;
     let mut x = SiftScopeL2ExtraTopKC::default();
     for (r, ring) in rings.iter().enumerate().skip(1) {
         let r = r as u32;
         let mut wn = 0u32;
-        unsafe { sift_rs_f2a_topk_write(ring, wide, out, &mut wn) }?;
+        sift_rs_f2a_topk_write(ring, wide, out, &mut wn)?;
         x.extra_count[(r - 1) as usize] = wn as u16;
         x.extra_flags |= l2x_present(r);
         if ((partial >> r) & 1) != 0 {
@@ -279,11 +279,7 @@ impl<T: TimeEntry> IdixTable<'_, T> {
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_scope_ring_present(
-    m: &crate::cube::abi::SiftScopeMetaC,
-    rr: &SiftScopeL2RootC,
-    ring: u32,
-) -> bool {
+pub(crate) fn sift_scope_ring_present(m: &crate::cube::abi::SiftScopeMetaC, rr: &SiftScopeL2RootC, ring: u32) -> bool {
     ring < m.ntopk_rings
         && (rr.flags & SIFT_L2_HAS_TOPK) != 0
         && (ring == 0 || (root_extra(rr).extra_flags & l2x_present(ring)) != 0)

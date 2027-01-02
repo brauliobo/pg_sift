@@ -121,7 +121,7 @@ fn write_block_vec(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_scope_topk_write(
+pub fn sift_rs_f2a_scope_topk_write(
     out: &mut dyn ScopeOut,
     recs: &mut [SiftKeyRecC],
     nrecs: u32,

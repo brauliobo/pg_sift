@@ -264,7 +264,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_scope_par_merge_set_handoff(plan: &mut SiftScopeParMergePlanC, shm_cap: u64) {
+pub(crate) fn sift_scope_par_merge_set_handoff(plan: &mut SiftScopeParMergePlanC, shm_cap: u64) {
     let pr = &mut *plan;
     let max_shards = (SIFT_SCOPE_PAR_MERGE_MAX_ITEMS + SIFT_SCOPE_PAR_MERGE_MAX_SRC) as u32;
     let total_shards = pr.active_items + pr.em_ranges;

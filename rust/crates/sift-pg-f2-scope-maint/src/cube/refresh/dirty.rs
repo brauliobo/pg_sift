@@ -158,44 +158,44 @@ pub(super) fn keys_touched(
     hi: u32,
     out: &mut Vec<i64>,
 ) -> Result<(), sift_host::SiftError> {
-        let pmr = pm;
-        if crate::f2::cube::abi::probe_of(pm).is_some_and(|pr| pr.lazy_keys) {
-            let mut keys = HashSet::with_capacity(64);
-            src.visit_members(pm, lo..hi, &mut |member| {
-                for_each_owner_key(pm, member, |key| {
-                    keys.insert(key);
-                    Ok(())
-                })
-            })?;
-            out.extend(keys);
-            out.sort_unstable();
-            return Ok(());
-        }
-        if pmr.nkeys == 0 || lo >= hi {
-            return Ok(());
-        }
-        let mut hit = vec![false; pmr.nkeys as usize];
+    let pmr = pm;
+    if crate::f2::cube::abi::probe_of(pm).is_some_and(|pr| pr.lazy_keys) {
+        let mut keys = HashSet::with_capacity(64);
         src.visit_members(pm, lo..hi, &mut |member| {
-            let mut owners = crate::f2::cube::empty_owners();
-            spm_owners_res(pm, member, &mut owners)?;
-            loop {
-                let (mut ord, mut more) = (0u32, false);
-                spm_next_res(&mut owners, &mut ord, &mut more)?;
-                if !more {
-                    return Ok(());
-                }
-                hit[ord as usize] = true;
-            }
+            for_each_owner_key(pm, member, |key| {
+                keys.insert(key);
+                Ok(())
+            })
         })?;
-        for (o, &h) in hit.iter().enumerate() {
-            if h {
-                let mut kv = 0i64;
-                spm_key_of_res(pmr, o as u32, &mut kv)?;
-                out.push(kv);
-            }
-        }
+        out.extend(keys);
         out.sort_unstable();
-        Ok(())
+        return Ok(());
+    }
+    if pmr.nkeys == 0 || lo >= hi {
+        return Ok(());
+    }
+    let mut hit = vec![false; pmr.nkeys as usize];
+    src.visit_members(pm, lo..hi, &mut |member| {
+        let mut owners = crate::f2::cube::empty_owners();
+        spm_owners_res(pm, member, &mut owners)?;
+        loop {
+            let (mut ord, mut more) = (0u32, false);
+            spm_next_res(&mut owners, &mut ord, &mut more)?;
+            if !more {
+                return Ok(());
+            }
+            hit[ord as usize] = true;
+        }
+    })?;
+    for (o, &h) in hit.iter().enumerate() {
+        if h {
+            let mut kv = 0i64;
+            spm_key_of_res(pmr, o as u32, &mut kv)?;
+            out.push(kv);
+        }
+    }
+    out.sort_unstable();
+    Ok(())
 }
 /* ---- Part retirement, swap preparation, and combined key planning ---- */
 unsafe fn retire_parts(

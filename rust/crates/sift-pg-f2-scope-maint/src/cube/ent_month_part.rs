@@ -202,36 +202,36 @@ pub(in crate::cube) fn sift_rs_f2a_em_add_row_key(
     r: &crate::f2::cube::abi::SiftScopeRowsC,
     row: u32,
 ) -> Result<(), sift_host::SiftError> {
-        let used = em_mem_used(ar);
-        let mut key = *k;
+    let used = em_mem_used(ar);
+    let mut key = *k;
+    if ar.drop_part_id {
+        key.part_id = 0;
+    }
+    if used <= ar.budget
+        && let Some(slot_idx) = em_cache_hit(ar, &key)
+    {
+        sift_f2a_em_test_note_slot_cache_hit();
+        return sift_rs_f2a_em_slot_add_row(ar, slot_idx, r, row);
+    }
+    if ar.n > 0 && used > ar.budget {
+        let must_spill = used > ar.budget + ar.budget / 4 || !sift_rs_f2a_em_part_open(ar)?;
+        if must_spill {
+            sift_rs_f2a_em_spill(ar)?;
+        }
+    }
+    if ar.drop_part_id {
+        key.part_id = 0;
+    }
+    if let Some(slot_idx) = sift_rs_f2a_em_get(ar, key, true)? {
+        return sift_rs_f2a_em_slot_add_row(ar, slot_idx, r, row);
+    }
+    if ar.parted {
         if ar.drop_part_id {
             key.part_id = 0;
         }
-        if used <= ar.budget
-            && let Some(slot_idx) = em_cache_hit(ar, &key)
-        {
-            sift_f2a_em_test_note_slot_cache_hit();
-            return sift_rs_f2a_em_slot_add_row(ar, slot_idx, r, row);
-        }
-        if ar.n > 0 && used > ar.budget {
-            let must_spill = used > ar.budget + ar.budget / 4 || !sift_rs_f2a_em_part_open(ar)?;
-            if must_spill {
-                sift_rs_f2a_em_spill(ar)?;
-            }
-        }
-        if ar.drop_part_id {
-            key.part_id = 0;
-        }
-        if let Some(slot_idx) = sift_rs_f2a_em_get(ar, key, true)? {
-            return sift_rs_f2a_em_slot_add_row(ar, slot_idx, r, row);
-        }
-        if ar.parted {
-            if ar.drop_part_id {
-                key.part_id = 0;
-            }
-            return em_part_row(ar, &key, r, row);
-        }
-        Ok(())
+        return em_part_row(ar, &key, r, row);
+    }
+    Ok(())
 }
 pub fn sift_em_hll_estimate(hll: &[u8]) -> f64 {
     let m = EM_HLL_M as f64;

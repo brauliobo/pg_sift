@@ -234,14 +234,12 @@ pub fn sift_rs_f2a_scope_add_gran_into(
     dr: &mut SiftKeySubStateC,
     gr: &SiftKeySubStateC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let st = scube_merge_inner(&mut dr.all, &gr.all);
-        if !st.is_ok() || !dr.has_time {
-            return st;
-        }
-        sift_rs_f2a_smonth_merge(&mut dr.months, dr.shape, &gr.months)?;
-        sift_rs_f2a_sday_merge(&mut dr.days, dr.shape, &gr.days)
+    let st = unsafe { scube_merge_inner(&mut dr.all, &gr.all) };
+    if !st.is_ok() || !dr.has_time {
+        return st;
     }
+    sift_rs_f2a_smonth_merge(&mut dr.months, dr.shape, &gr.months)?;
+    sift_rs_f2a_sday_merge(&mut dr.days, dr.shape, &gr.days)
 }
 pub(in crate::cube) fn sift_rs_f2a_psub_add_many(
     ctx: Option<&mut PartSubCtx<'_>>,

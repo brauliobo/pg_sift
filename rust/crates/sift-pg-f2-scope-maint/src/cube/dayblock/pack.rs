@@ -32,22 +32,20 @@ pub(in crate::cube) fn sift_rs_f2a_smonth_from_days(
     shape: SiftScopeShapeC,
     days: &SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let cshape = SiftScopeShapeC {
-            nmeas: shape.nmeas,
-            float_meas: shape.float_meas,
-            bin_meas: shape.bin_meas,
-            minmax: shape.minmax,
-            ..SiftScopeShapeC::default()
-        };
-        let dr = &*days;
-        for de in dr.entries() {
-            let acc = day_entry_as_cube_direct(dr, de, cshape);
-            let mid = scope_month_of(sift_scope_day_start(de.day_id));
-            sift_rs_f2a_smonth_merge_cube(months, cshape, mid, &acc)?;
-        }
-        Ok(())
+    let cshape = SiftScopeShapeC {
+        nmeas: shape.nmeas,
+        float_meas: shape.float_meas,
+        bin_meas: shape.bin_meas,
+        minmax: shape.minmax,
+        ..SiftScopeShapeC::default()
+    };
+    let dr = &*days;
+    for de in dr.entries() {
+        let acc = day_entry_as_cube_direct(dr, de, cshape);
+        let mid = scope_month_of(sift_scope_day_start(de.day_id));
+        sift_rs_f2a_smonth_merge_cube(months, cshape, mid, &acc)?;
     }
+    Ok(())
 }
 pub(in crate::cube) fn sift_rs_f2a_syear_from_months(
     y: &mut SiftScopeYearTableC,

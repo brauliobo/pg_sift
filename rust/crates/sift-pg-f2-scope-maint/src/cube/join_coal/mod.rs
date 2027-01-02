@@ -298,30 +298,30 @@ pub(in crate::cube) fn sift_rs_f2a_join_key_has_coalescible(
     root: Option<&SiftScopeL2RootC>,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-        *ok_out = false;
-        let Some(root) = root else {
-            return Ok(());
-        };
-        let rr = &*root;
-        if rr.l1_count <= 1 {
-            return Ok(());
-        }
-        let mut prev = node_at(m, rr.l1_first)?;
-        for i in 1..rr.l1_count {
-            let cur = node_at(m, rr.l1_first + i)?;
-            if sift_join_coalescible_pair(&prev, &cur) {
-                let mut p0 = 0u64;
-                let mut p1 = 0u64;
-                sift_rs_f2a_scope_node_part_id(m, Some(&prev), &mut p0)?;
-                sift_rs_f2a_scope_node_part_id(m, Some(&cur), &mut p1)?;
-                if p0 == p1 {
-                    *ok_out = true;
-                    return Ok(());
-                }
+    *ok_out = false;
+    let Some(root) = root else {
+        return Ok(());
+    };
+    let rr = &*root;
+    if rr.l1_count <= 1 {
+        return Ok(());
+    }
+    let mut prev = node_at(m, rr.l1_first)?;
+    for i in 1..rr.l1_count {
+        let cur = node_at(m, rr.l1_first + i)?;
+        if sift_join_coalescible_pair(&prev, &cur) {
+            let mut p0 = 0u64;
+            let mut p1 = 0u64;
+            sift_rs_f2a_scope_node_part_id(m, Some(&prev), &mut p0)?;
+            sift_rs_f2a_scope_node_part_id(m, Some(&cur), &mut p1)?;
+            if p0 == p1 {
+                *ok_out = true;
+                return Ok(());
             }
-            prev = cur;
         }
-        Ok(())
+        prev = cur;
+    }
+    Ok(())
 }
 
 #[derive(Debug, Default)]

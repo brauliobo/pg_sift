@@ -1,12 +1,12 @@
 use crate::f2::cube::abi::{
-    SIFT_L1_ALL_PURE, SIFT_L1_FULL_SHAPE, SIFT_L1_HAS_BLOOM, SIFT_L1_HAS_IMPURE, SIFT_L1_REL_OFF,
+    DsetGone, SIFT_L1_ALL_PURE, SIFT_L1_FULL_SHAPE, SIFT_L1_HAS_BLOOM, SIFT_L1_HAS_IMPURE, SIFT_L1_REL_OFF,
     SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_PURE_GRANULE, SIFT_SLA_BINS, SIFT_SLA_SKIP,
     SIFT_SLA_SUMSQ_OVF, SIFT_SMETA_CLUSTERED_11, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_MULTISET, SIFT_SMETA_NULL_FILTERED,
-    DsetGone, SiftCubeKeyPlanC, SiftKeyNodeRecC, SiftKeySubStateC, SiftMeasMaskC, SiftScopeCubeAccC,
-    SiftScopeDayTableC, SiftScopeDirtyC, SiftScopeGranRangeC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeLeafAggC,
-    SiftScopeMetaC, SiftScopeMonthTableC, SiftScopePairMapC, SiftScopeRowsC, SiftScopeRowsFullC, SiftScopeShapeC,
-    SiftScopeSubLossC, sift_f2a_l1_encode_full_ex, sift_f2a_mcxt_delete, sift_f2a_phase_visit_dirty_sub,
-    sift_f2a_scope_node_part_id, sift_f2a_scope_slice_cube_needs,
+    SiftCubeKeyPlanC, SiftKeyNodeRecC, SiftKeySubStateC, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDayTableC,
+    SiftScopeDirtyC, SiftScopeGranRangeC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeLeafAggC, SiftScopeMetaC,
+    SiftScopeMonthTableC, SiftScopePairMapC, SiftScopeRowsC, SiftScopeRowsFullC, SiftScopeShapeC, SiftScopeSubLossC,
+    sift_f2a_l1_encode_full_ex, sift_f2a_mcxt_delete, sift_f2a_phase_visit_dirty_sub, sift_f2a_scope_node_part_id,
+    sift_f2a_scope_slice_cube_needs,
 };
 use crate::f2::cube::cube::{
     scope_month_of, scube_add_row_inner, scube_init_inner, scube_merge_inner, shape_equal_ref,
@@ -205,7 +205,7 @@ fn sub_cube_proj(
     let (dsh, ssh) = (&(&*dst).shape, &(&*src).shape);
     let mut mask = 0u32;
     if !as_l1 || shape_equal_ref(dsh, ssh) {
-        unsafe { sift_rs_f2a_scube_sub_tracked(dst, src, need_all_mask(), loss, &mut mask) }?;
+        sift_rs_f2a_scube_sub_tracked(dst, src, need_all_mask(), loss, &mut mask)?;
         return Ok(mask);
     }
     let source = &*src;
@@ -216,7 +216,7 @@ fn sub_cube_proj(
         dset: Default::default(),
         ..*source
     };
-    unsafe { sift_rs_f2a_scube_sub_tracked(dst, &proj, need_all_mask(), loss, &mut mask) }?;
+    sift_rs_f2a_scube_sub_tracked(dst, &proj, need_all_mask(), loss, &mut mask)?;
     Ok(mask)
 }
 fn sub_month_table(

@@ -8,7 +8,7 @@ pub(in crate::cube) fn route_ordinal(v: &SiftRouteViewC<'_>, pos: u64) -> Result
     }
     Ok(k)
 }
-pub(crate) unsafe fn route_key(v: &SiftRouteViewC<'_>, pos: u32) -> Result<i64, sift_host::SiftError> {
+pub(crate) fn route_key(v: &SiftRouteViewC<'_>, pos: u32) -> Result<i64, sift_host::SiftError> {
     get_i64(v.s, v.keys, pos)
 }
 pub(in crate::cube) fn ent_route_view_homes_inner(
@@ -17,16 +17,14 @@ pub(in crate::cube) fn ent_route_view_homes_inner(
     homes: &mut [i64],
     count_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut span = SiftScopeMemberSpanC::default();
-        route_member_inner(v, at, &mut span)?;
-        let count = (span.end - span.first) as u32;
-        for (i, home) in homes.iter_mut().take(count as usize).enumerate() {
-            *home = route_key(v, route_ordinal(v, span.first + i as u64)?)?;
-        }
-        *count_out = count;
-        Ok(())
+    let mut span = SiftScopeMemberSpanC::default();
+    route_member_inner(v, at, &mut span)?;
+    let count = (span.end - span.first) as u32;
+    for (i, home) in homes.iter_mut().take(count as usize).enumerate() {
+        *home = route_key(v, route_ordinal(v, span.first + i as u64)?)?;
     }
+    *count_out = count;
+    Ok(())
 }
 pub(in crate::cube) fn ent_route_lookup_inner(
     section: Section<'_>,
@@ -89,25 +87,23 @@ pub(in crate::cube) fn sift_rs_f2a_scope_member_keys_exact(
     m: &SiftScopeMetaC,
     exact_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if !m.pair_ckpt_v2.is_empty() {
-            return crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_exact(m.pair_ckpt_v2.get(), &mut *exact_out);
+    if !m.pair_ckpt_v2.is_empty() {
+        return crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_exact(m.pair_ckpt_v2.get(), &mut *exact_out);
+    }
+    let mut v = SiftRouteViewC::default();
+    match ent_route_view_open_inner(m.member_keys.get(), &mut v) {
+        Ok(true) => {
+            *exact_out = (v.h.flags & SIFT_ENT_ROUTE_EXACT) != 0 || (m.hdr.flags & SIFT_SMETA_MULTISET) == 0;
+            Ok(())
         }
-        let mut v = SiftRouteViewC::default();
-        match ent_route_view_open_inner(m.member_keys.get(), &mut v) {
-            Ok(true) => {
-                *exact_out = (v.h.flags & SIFT_ENT_ROUTE_EXACT) != 0 || (m.hdr.flags & SIFT_SMETA_MULTISET) == 0;
-                Ok(())
-            }
-            Ok(false) => {
-                *exact_out = false;
-                Ok(())
-            }
-            Err(st) => Err(st),
+        Ok(false) => {
+            *exact_out = false;
+            Ok(())
         }
+        Err(st) => Err(st),
     }
 }
-pub unsafe fn sift_rs_f2a_scope_ent_route_gen(
+pub fn sift_rs_f2a_scope_ent_route_gen(
     m: &SiftScopeMetaC,
     max_part_gen: &mut u64,
 ) -> Result<bool, sift_host::SiftError> {

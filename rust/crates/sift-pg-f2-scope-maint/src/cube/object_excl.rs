@@ -112,7 +112,7 @@ fn excl_cube(
         }
     }
 }
-pub unsafe fn sift_rs_f2a_scope_excl_cube_mask_stored(
+pub fn sift_rs_f2a_scope_excl_cube_mask_stored(
     m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     month: i32,
@@ -164,7 +164,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_cube(
 ) -> Result<(), sift_host::SiftError> {
     sift_f2a_scope_excl_cube_mask(m, key_ord, month, legacy_need(distinct, true), out, ok_out)
 }
-pub unsafe fn sift_rs_f2a_scope_excl_year_cube_mask_stored(
+pub fn sift_rs_f2a_scope_excl_year_cube_mask_stored(
     m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     year: i32,
@@ -219,7 +219,7 @@ fn read_excl_dayblocks<'a>(
     }
     Ok(Some((excl_sec, ft)))
 }
-pub unsafe fn sift_rs_f2a_scope_excl_dayrange_cube_mask_stored(
+pub fn sift_rs_f2a_scope_excl_dayrange_cube_mask_stored(
     m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     lo_day: i32,
@@ -251,7 +251,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_dayrange_cube_mask_stored(
     *ok_out = ok && any;
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_scope_excl_days_cubes_stored(
+pub fn sift_rs_f2a_scope_excl_days_cubes_stored(
     m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     lo_day: i32,

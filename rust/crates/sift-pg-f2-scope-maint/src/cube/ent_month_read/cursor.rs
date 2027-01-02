@@ -44,7 +44,7 @@ fn em_next_entry(
     Ok(false)
 }
 
-pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
+pub fn sift_rs_f2a_scope_entity_month_cube(
     m: &SiftScopeMetaC,
     entity_id: i64,
     month_lo: i32,
@@ -223,7 +223,7 @@ fn for_each_em_entry(
     Ok(())
 }
 
-pub unsafe fn sift_rs_f2a_scope_entity_month_presence(
+pub fn sift_rs_f2a_scope_entity_month_presence(
     m: &SiftScopeMetaC,
     entity_id: i64,
     month_lo: i32,

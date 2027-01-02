@@ -88,7 +88,7 @@ impl<'a> DayDestination<'a> {
                     if !sift_scope_shape_compatible(&slot.shape, &cube.0.shape) {
                         return Ok(false);
                     }
-                    unsafe { scube_merge_inner(slot, &cube.0)? };
+                    unsafe { scube_merge_inner(slot, &cube.0) }?;
                 } else {
                     *slot = cube.into_inner();
                     filled[i] = true;
@@ -437,17 +437,15 @@ pub(in crate::cube) fn sift_rs_f2a_l1_excl_read(
     days: &mut SiftScopeDayTableC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *months = Default::default();
-        *days = Default::default();
-        let result = l1_excl_fold_inner(bytes, Some(all), Some(&mut *months), days);
-        if !matches!(result, Ok(true)) {
-            sift_smonth_free(&mut *months);
-            sift_sday_free(days);
-        }
-        *ok_out = result?;
-        Ok(())
+    *months = Default::default();
+    *days = Default::default();
+    let result = l1_excl_fold_inner(bytes, Some(all), Some(&mut *months), days);
+    if !matches!(result, Ok(true)) {
+        sift_smonth_free(&mut *months);
+        sift_sday_free(days);
     }
+    *ok_out = result?;
+    Ok(())
 }
 pub fn sift_rs_f2a_dayblock_unpack_to_table(
     bytes: &[u8],
@@ -457,23 +455,21 @@ pub fn sift_rs_f2a_dayblock_unpack_to_table(
     day_walk_inner(bytes, entry, &mut DayDestination::Table(dst))
 }
 pub unsafe fn sift_scube_flatten_leaves(a: &mut SiftScopeCubeAccC) {
-    unsafe {
-        let ar = &mut *a;
-        if ar.shape.ndims == 0 && ar.shape.nrollups == 0 && ar.shape.ndsets == 0 {
-            return;
-        }
-        let flat = SiftScopeShapeC {
-            nmeas: ar.shape.nmeas,
-            float_meas: ar.shape.float_meas,
-            bin_meas: ar.shape.bin_meas,
-            minmax: ar.shape.minmax,
-            ..SiftScopeShapeC::default()
-        };
-        sift_scube_free_tables(ar);
-        ar.shape = flat;
+    let ar = &mut *a;
+    if ar.shape.ndims == 0 && ar.shape.nrollups == 0 && ar.shape.ndsets == 0 {
+        return;
     }
+    let flat = SiftScopeShapeC {
+        nmeas: ar.shape.nmeas,
+        float_meas: ar.shape.float_meas,
+        bin_meas: ar.shape.bin_meas,
+        minmax: ar.shape.minmax,
+        ..SiftScopeShapeC::default()
+    };
+    sift_scube_free_tables(ar);
+    ar.shape = flat;
 }
-pub unsafe fn sift_rs_f2a_scube_merge_leaves(
+pub fn sift_rs_f2a_scube_merge_leaves(
     dr: &mut SiftScopeCubeAccC,
     src: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {

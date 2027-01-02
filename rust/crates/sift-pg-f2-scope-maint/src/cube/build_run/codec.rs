@@ -208,16 +208,16 @@ fn rd_and_merge_cube(
     err_msg: &str,
     merge_fn: impl FnOnce(&SiftScopeCubeAccC) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
-        let bytes = rd_blob(r)?;
-        let mut c = crate::cube::cube::CubeGuard::default();
-        let ok = sift_rs_f2a_scube_undump(bytes, &mut c.0)?;
-        if !ok {
-            return Err(crate::err_of(SiftStatus::ErrInvariant, err_msg));
-        }
-        merge_fn(&c.0)
+    let bytes = rd_blob(r)?;
+    let mut c = crate::cube::cube::CubeGuard::default();
+    let ok = sift_rs_f2a_scube_undump(bytes, &mut c.0)?;
+    if !ok {
+        return Err(crate::err_of(SiftStatus::ErrInvariant, err_msg));
+    }
+    merge_fn(&c.0)
 }
 fn fold_cube(r: &mut RawRd<'_>, dst: &mut SiftScopeCubeAccC) -> Result<(), sift_host::SiftError> {
-    unsafe { rd_and_merge_cube(r, "scope build: a damaged cube in a run record", |c| sift_rs_f2a_scube_merge(dst, c)) }
+    rd_and_merge_cube(r, "scope build: a damaged cube in a run record", |c| unsafe { sift_rs_f2a_scube_merge(dst, c) })
 }
 pub(in crate::cube) fn sift_rs_f2a_key_tables_fold(
     shape: SiftScopeShapeC,
@@ -226,22 +226,20 @@ pub(in crate::cube) fn sift_rs_f2a_key_tables_fold(
     months: &mut SiftScopeMonthTableC,
     days: &mut SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        fold_cube(r, all)?;
-        let nmonths = rd_value::<u32>(r)?;
-        for _ in 0..nmonths {
-            let mo_u = rd_value::<u32>(r)?;
-            rd_and_merge_cube(r, "scope build: a damaged month cube in a run record", |c| {
-                sift_rs_f2a_smonth_merge_cube(months, shape, mo_u as i32, c)
-            })?;
-        }
-        let bytes = rd_blob(r)?;
-        let ok = sday_undump(bytes, shape, days)?;
-        if !ok {
-            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope build: damaged days in a run record"));
-        }
-        Ok(())
+    fold_cube(r, all)?;
+    let nmonths = rd_value::<u32>(r)?;
+    for _ in 0..nmonths {
+        let mo_u = rd_value::<u32>(r)?;
+        rd_and_merge_cube(r, "scope build: a damaged month cube in a run record", |c| {
+            sift_rs_f2a_smonth_merge_cube(months, shape, mo_u as i32, c)
+        })?;
     }
+    let bytes = rd_blob(r)?;
+    let ok = sday_undump(bytes, shape, days)?;
+    if !ok {
+        return Err(crate::err_of(SiftStatus::ErrInvariant, "scope build: damaged days in a run record"));
+    }
+    Ok(())
 }
 fn fold_rings(
     v: &mut crate::cube::abi::RustScopeBuild,

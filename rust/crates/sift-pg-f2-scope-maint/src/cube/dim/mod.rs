@@ -102,7 +102,7 @@ pub(in crate::cube) fn clear_index(d: &SiftScopeDimC) {
     d.ht_cap.set(0);
     d.unsorted.set(false);
 }
-pub unsafe fn sift_sdim_release(dr: &mut SiftScopeDimC) {
+pub fn sift_sdim_release(dr: &mut SiftScopeDimC) {
     unsafe {
         pfree(dr.groups);
         clear_index(dr);
@@ -145,7 +145,7 @@ fn dim_grow(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, need: u32) -> Result<(),
     Ok(())
 }
 pub(in crate::cube) fn sift_sdim_overflow(d: &mut SiftScopeDimC) {
-    unsafe { sift_sdim_release(d) };
+    sift_sdim_release(d);
     d.overflow = true;
 }
 pub unsafe fn sift_sdim_group_for(

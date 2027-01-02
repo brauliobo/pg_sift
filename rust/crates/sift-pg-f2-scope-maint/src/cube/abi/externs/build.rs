@@ -10,7 +10,7 @@ sift_pg_base::pg_plain_fns! {
     pub sift_f2a_mpost_write_v2() -> bool => sift_format_version >= core::ffi::c_int::from(sift_abi::format::SIFT_F2_FMT_2_4);
 }
 #[inline]
-pub unsafe fn sift_f2a_mpost_stat_add(postings: u64, slices: u64) {
+pub fn sift_f2a_mpost_stat_add(postings: u64, slices: u64) {
     {
         #[cfg(feature = "testing")]
         unsafe {

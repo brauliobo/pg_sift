@@ -23,11 +23,9 @@ pub(super) fn merge_and_free_cubes(
     dst: &mut SiftScopeCubeAccC,
     mut cubes: MemberCubes,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let merged = cubes.iter().flatten().try_for_each(|cube| scube_merge_inner(dst, cube));
-        free_member_cubes(&mut cubes);
-        merged
-    }
+    let merged = cubes.iter().flatten().try_for_each(|cube| unsafe { scube_merge_inner(dst, cube) });
+    free_member_cubes(&mut cubes);
+    merged
 }
 pub(crate) mod apply;
 pub use apply::{sift_rs_f2a_scope_overlay_key_cube, sift_rs_f2a_scope_overlay_slice};
@@ -74,27 +72,27 @@ fn old_member(
     key: i64,
     member: i64,
 ) -> Result<OldMember, sift_host::SiftError> {
-        if let Some(r) = r {
-            if let Some(owns) = e.old_owns(member, key)? {
-                return Ok(if owns { OldMember::Yes } else { OldMember::No });
-            }
-            let rr = &*r;
-            let mut seen = OldMember::No;
-            for i in 0..rr.l1_count {
-                let nd = node_at(m, rr.l1_first + i)?;
-                let mut has = false;
-                sift_f2a_scope_node_has_member(m, &nd, member, &mut has)?;
-                if !has {
-                    continue;
-                }
-                if nd.bloom_len > 0 && (nd.flags & SIFT_L1_HAS_BLOOM) == 0 {
-                    return Ok(OldMember::Yes);
-                }
-                seen = OldMember::Maybe;
-            }
-            return Ok(seen);
+    if let Some(r) = r {
+        if let Some(owns) = e.old_owns(member, key)? {
+            return Ok(if owns { OldMember::Yes } else { OldMember::No });
         }
-        Ok(OldMember::No)
+        let rr = &*r;
+        let mut seen = OldMember::No;
+        for i in 0..rr.l1_count {
+            let nd = node_at(m, rr.l1_first + i)?;
+            let mut has = false;
+            sift_f2a_scope_node_has_member(m, &nd, member, &mut has)?;
+            if !has {
+                continue;
+            }
+            if nd.bloom_len > 0 && (nd.flags & SIFT_L1_HAS_BLOOM) == 0 {
+                return Ok(OldMember::Yes);
+            }
+            seen = OldMember::Maybe;
+        }
+        return Ok(seen);
+    }
+    Ok(OldMember::No)
 }
 pub unsafe fn sift_rs_f2a_scope_overlay_classify(
     m: &crate::cube::abi::SiftScopeMetaC,

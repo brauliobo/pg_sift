@@ -379,32 +379,32 @@ fn read_ext_kind(
     ext_mode: u8,
     want_meas: SiftMeasMaskC,
 ) -> Result<bool, sift_host::SiftError> {
-        if (pmask & wmask) == 0 {
-            a.partial = true;
-            return Ok(true);
-        }
-        let Some(m) = m else {
-            return Ok(false);
-        };
-        let Some(frame) = opt_stream_read_frame_inner(m, magic, ord, is_dset, true)? else {
-            return Ok(false);
-        };
-        let ok = if is_dset {
-            sift_opt_get_dset_frame(&frame, a, pmask as u8, wmask as u8)
-        } else {
-            sift_opt_get_group_frame(&frame, a, pmask, wmask, dim_bins, ext_mode, want_meas)
-        };
-        if !ok? {
-            return Ok(false);
-        }
-        if (pmask & !wmask) != 0
-            || (!is_dset
-                && (mm_any(mm_andnot(mm_low_bits(u32::from(a.shape.nmeas)), want_meas))
-                    || (!dim_bins && mm_any(a.shape.bin_meas))))
-        {
-            a.partial = true;
-        }
-        Ok(true)
+    if (pmask & wmask) == 0 {
+        a.partial = true;
+        return Ok(true);
+    }
+    let Some(m) = m else {
+        return Ok(false);
+    };
+    let Some(frame) = opt_stream_read_frame_inner(m, magic, ord, is_dset, true)? else {
+        return Ok(false);
+    };
+    let ok = if is_dset {
+        sift_opt_get_dset_frame(&frame, a, pmask as u8, wmask as u8)
+    } else {
+        sift_opt_get_group_frame(&frame, a, pmask, wmask, dim_bins, ext_mode, want_meas)
+    };
+    if !ok? {
+        return Ok(false);
+    }
+    if (pmask & !wmask) != 0
+        || (!is_dset
+            && (mm_any(mm_andnot(mm_low_bits(u32::from(a.shape.nmeas)), want_meas))
+                || (!dim_bins && mm_any(a.shape.bin_meas))))
+    {
+        a.partial = true;
+    }
+    Ok(true)
 }
 fn load_ext_streams(
     m: Option<&crate::cube::abi::SiftScopeMetaC>,
@@ -555,7 +555,7 @@ fn decode_cube(
     }
     Ok(true)
 }
-pub unsafe fn sift_rs_f2a_scube_read_ext(
+pub fn sift_rs_f2a_scube_read_ext(
     m: Option<&crate::cube::abi::SiftScopeMetaC>,
     s: Section<'_>,
     off: u64,

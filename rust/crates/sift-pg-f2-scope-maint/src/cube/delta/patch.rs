@@ -111,7 +111,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_cube_patch(
     all.dedup();
     let mut cubes = fetch_member_cubes(e, &all, span_month(q.month))?;
     let done = patch_members(acc, q, &all, &cubes, added, removed);
-    unsafe { free_member_cubes(&mut cubes) };
+    free_member_cubes(&mut cubes);
     done
 }
 fn patch_members(
@@ -123,7 +123,7 @@ fn patch_members(
     removed: &[i64],
 ) -> Result<bool, sift_host::SiftError> {
     let cube_of = |member: i64| all.binary_search(&member).ok().and_then(|at| cubes[at].as_ref());
-    unsafe {
+    {
         for &member in removed {
             if let Some(cube) = cube_of(member) {
                 let mut ok = false;
@@ -135,7 +135,7 @@ fn patch_members(
         }
         for &member in added {
             if let Some(cube) = cube_of(member) {
-                scube_merge_inner(acc, cube)?;
+                unsafe { scube_merge_inner(acc, cube) }?;
             }
         }
     }
@@ -153,7 +153,7 @@ pub(crate) fn fetch_member_cubes(
     }
     Ok(cubes.into_iter().zip(has).map(|(cube, has)| has.then_some(cube)).collect())
 }
-pub(crate) unsafe fn free_member_cubes(cubes: &mut MemberCubes) {
+pub(crate) fn free_member_cubes(cubes: &mut MemberCubes) {
     for cube in cubes.iter_mut().flatten() {
         // SAFETY: `fetch_member_cubes` filled the cube, which the caller frees once.
         unsafe { sift_scube_free(cube) };

@@ -188,9 +188,9 @@ fn seed_dayblocks(kind: u32, out: &mut dyn ScopeOut) -> Result<(), SiftError> {
     let (mut days, mut months) = (SiftScopeDayTableC::default(), SiftScopeMonthTableC::default());
     let month = 300;
     let first_day = sift_scope_day_of(sift_scope_month_start(month));
-    unsafe {
+    {
         for day in 0..6 {
-            sift_rs_f2a_sday_merge_cube(&mut days, cube.shape, first_day + day * 3, &cube)?;
+            unsafe { sift_rs_f2a_sday_merge_cube(&mut days, cube.shape, first_day + day * 3, &cube) }?;
         }
         sift_rs_f2a_smonth_merge_cube(&mut months, cube.shape, month, &cube)?;
         match kind {

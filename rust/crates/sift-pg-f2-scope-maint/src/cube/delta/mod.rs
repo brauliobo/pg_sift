@@ -67,10 +67,10 @@ fn read_slice_cube_opt(
     slice_id: u32,
     q: &SiftScopeQueryNeedsC,
 ) -> Result<Option<CubeGuard>, sift_host::SiftError> {
-        crate::f2::cube::read_init_opt(|out, ok| {
-            sift_f2a_scope_slice_cube_needs(m, slice_id, q.distinct, q.dim_bins, out, &mut *ok)
-        })
-        .map(|cube| cube.map(CubeGuard))
+    crate::f2::cube::read_init_opt(|out, ok| {
+        sift_f2a_scope_slice_cube_needs(m, slice_id, q.distinct, q.dim_bins, out, &mut *ok)
+    })
+    .map(|cube| cube.map(CubeGuard))
 }
 #[inline]
 fn l1_can_serve(m: &SiftScopeMetaC, q: &SiftScopeQueryNeedsC) -> bool {
@@ -105,13 +105,11 @@ fn ref_sliced(id: u32) -> bool {
     id < SIFT_SCOPE_INLINE_SCAN
 }
 fn fold_gran_cube(dst: &mut SiftScopeCubeAccC, src: &SiftScopeCubeAccC) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let dsh = dst.shape;
-        if dsh.ndims == 0 && dsh.nrollups == 0 && dsh.ndsets == 0 {
-            sift_rs_f2a_scube_merge_leaves(dst, src)
-        } else {
-            scube_merge_inner(dst, src)
-        }
+    let dsh = dst.shape;
+    if dsh.ndims == 0 && dsh.nrollups == 0 && dsh.ndsets == 0 {
+        sift_rs_f2a_scube_merge_leaves(dst, src)
+    } else {
+        unsafe { scube_merge_inner(dst, src) }
     }
 }
 fn rows_cube(
@@ -182,21 +180,19 @@ fn rows_cube(
         Ok(cube)
     }
 }
-pub unsafe fn sift_rs_f2a_scope_cube_take_out(
+pub fn sift_rs_f2a_scope_cube_take_out(
     acc: &mut SiftScopeCubeAccC,
     sub: &SiftScopeCubeAccC,
     q: &SiftScopeQueryNeedsC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let qr = &*q;
-        let need = query_need_mask(qr);
-        let mut loss = crate::f2::cube::abi::SiftScopeSubLossC::default();
-        let mut mask = 0u32;
-        sift_rs_f2a_scube_sub_tracked(acc, sub, need, &mut loss, &mut mask)?;
-        *ok_out = sub_ok(mask, qr);
-        Ok(())
-    }
+    let qr = &*q;
+    let need = query_need_mask(qr);
+    let mut loss = crate::f2::cube::abi::SiftScopeSubLossC::default();
+    let mut mask = 0u32;
+    sift_rs_f2a_scube_sub_tracked(acc, sub, need, &mut loss, &mut mask)?;
+    *ok_out = sub_ok(mask, qr);
+    Ok(())
 }
 fn granule_gross(
     m: &SiftScopeMetaC,
@@ -278,22 +274,20 @@ fn apply_dead(
     e: ScopeEntity<'_>,
     st_out: &mut SiftScopeDeltaStatsC,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let cov = sift_f2a_derived_classify_leaf_full(true, true, ndead > 0, true, !heavy_granule(ndead, nrows));
-        if cov == SIFT_COV_DIRECT {
-            return Ok(true);
-        }
-        if cov == SIFT_COV_REFOLD {
-            return replace_granule(acc, m, r, gref, q, e, st_out);
-        }
-        let dead = rows_cube(m, r, gref, q, e, RowMode::Dead, acc.shape)?;
-        let mut ok = true;
-        if dead.0.row_count > 0 {
-            sift_rs_f2a_scope_cube_take_out(acc, &dead.0, q, &mut ok)?;
-        }
-        st_out.subtracted += 1;
-        Ok(ok)
+    let cov = sift_f2a_derived_classify_leaf_full(true, true, ndead > 0, true, !heavy_granule(ndead, nrows));
+    if cov == SIFT_COV_DIRECT {
+        return Ok(true);
     }
+    if cov == SIFT_COV_REFOLD {
+        return replace_granule(acc, m, r, gref, q, e, st_out);
+    }
+    let dead = rows_cube(m, r, gref, q, e, RowMode::Dead, acc.shape)?;
+    let mut ok = true;
+    if dead.0.row_count > 0 {
+        sift_rs_f2a_scope_cube_take_out(acc, &dead.0, q, &mut ok)?;
+    }
+    st_out.subtracted += 1;
+    Ok(ok)
 }
 fn granule_contribution(
     m: &SiftScopeMetaC,

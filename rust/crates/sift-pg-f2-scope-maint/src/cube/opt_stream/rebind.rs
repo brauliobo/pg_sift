@@ -497,28 +497,28 @@ pub(in crate::cube) fn sift_opt_get_group_frame(
     ext_mode: u8,
     want_meas: SiftMeasMaskC,
 ) -> Result<bool, sift_host::SiftError> {
-        let n = u32::from(ar.shape.ndims) + u32::from(ar.shape.nrollups);
-        let mut c = WireCursor::new(&frame);
-        let mut mb = [0u8; 2];
-        c.get_bytes(&mut mb);
-        let mask = u16::from_ne_bytes(mb);
-        let wire_bin_meas = c.get_mm(u32::from(ar.shape.nmeas));
-        if c.bad || mask != expect_mask || (n < 16 && (mask >> n) != 0) {
-            return Ok(false);
-        }
-        if mm_any(mm_andnot(wire_bin_meas, ar.shape.bin_meas)) {
-            return Ok(false);
-        }
-        ar.shape.dim_bins = mm_any(wire_bin_meas) && want_dim_bins && mm_any(ar.shape.bin_meas);
-        let mut sub_len = [0u64; SIFT_SCOPE_DIMS_CAP + SIFT_SCOPE_ROLLUPS_CAP];
-        if !read_sub_lens(&mut c, mask, n, &mut sub_len) {
-            return Ok(false);
-        }
-        let has_wbm = mm_any(wire_bin_meas);
-        frames::for_each_masked_subframe(&mut c, mask, want_mask, n, &sub_len, |i, sub| {
-            sift_opt_get_dim_sparse(sub, ar, i, has_wbm, true, ext_mode, want_meas)?;
-            Ok(true)
-        })
+    let n = u32::from(ar.shape.ndims) + u32::from(ar.shape.nrollups);
+    let mut c = WireCursor::new(&frame);
+    let mut mb = [0u8; 2];
+    c.get_bytes(&mut mb);
+    let mask = u16::from_ne_bytes(mb);
+    let wire_bin_meas = c.get_mm(u32::from(ar.shape.nmeas));
+    if c.bad || mask != expect_mask || (n < 16 && (mask >> n) != 0) {
+        return Ok(false);
+    }
+    if mm_any(mm_andnot(wire_bin_meas, ar.shape.bin_meas)) {
+        return Ok(false);
+    }
+    ar.shape.dim_bins = mm_any(wire_bin_meas) && want_dim_bins && mm_any(ar.shape.bin_meas);
+    let mut sub_len = [0u64; SIFT_SCOPE_DIMS_CAP + SIFT_SCOPE_ROLLUPS_CAP];
+    if !read_sub_lens(&mut c, mask, n, &mut sub_len) {
+        return Ok(false);
+    }
+    let has_wbm = mm_any(wire_bin_meas);
+    frames::for_each_masked_subframe(&mut c, mask, want_mask, n, &sub_len, |i, sub| {
+        sift_opt_get_dim_sparse(sub, ar, i, has_wbm, true, ext_mode, want_meas)?;
+        Ok(true)
+    })
 }
 pub(in crate::cube) fn opt_rebind_cube_vec(
     out: &mut Vec<u8>,

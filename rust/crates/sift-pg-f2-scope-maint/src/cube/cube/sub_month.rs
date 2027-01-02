@@ -70,7 +70,7 @@ pub(crate) unsafe fn scube_group_sub_inner(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_scube_sub_tracked(
+pub fn sift_rs_f2a_scube_sub_tracked(
     dst: &mut SiftScopeCubeAccC,
     src_in: &SiftScopeCubeAccC,
     need: SiftScopeNeedMaskC,
@@ -200,7 +200,7 @@ pub unsafe fn sift_scube_group(a: &SiftScopeCubeAccC, dim: u32, key: i64) -> *co
         if let Ok(at) = sift_sdim_search(&*sh, &*d_ptr, &[key]) { dim_rec(&*sh, &*d_ptr, at) } else { ptr::null() }
     }
 }
-pub(crate) unsafe fn sift_smonth_clear(t: &mut SiftScopeMonthTableC) {
+pub(crate) fn sift_smonth_clear(t: &mut SiftScopeMonthTableC) {
     unsafe {
         let tr = &mut *t;
         let e_s = sift_pg_base::guard::opt_slice_mut(tr.e, tr.n as usize);
@@ -213,7 +213,7 @@ pub(crate) unsafe fn sift_smonth_clear(t: &mut SiftScopeMonthTableC) {
         tr.bytes = (tr.cap as usize) * size_of::<SiftScopeMonthEntryC>();
     }
 }
-pub unsafe fn sift_smonth_free(t: &mut SiftScopeMonthTableC) {
+pub fn sift_smonth_free(t: &mut SiftScopeMonthTableC) {
     unsafe {
         sift_smonth_clear(&mut *t);
         pfree((&*t).e);
@@ -221,12 +221,12 @@ pub unsafe fn sift_smonth_free(t: &mut SiftScopeMonthTableC) {
         *t = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
-pub unsafe fn sift_smonth_sort(t: &mut SiftScopeMonthTableC) {
+pub fn sift_smonth_sort(t: &mut SiftScopeMonthTableC) {
     unsafe {
         crate::f2::cube::sort_lazy_table(t.e, t.n, &mut t.unsorted, &mut t.last, |e| e.month_id);
     }
 }
-pub unsafe fn sift_rs_f2a_smonth_get(
+pub fn sift_rs_f2a_smonth_get(
     t: &mut SiftScopeMonthTableC,
     month_id: i32,
     shape: SiftScopeShapeC,
@@ -342,7 +342,7 @@ pub unsafe fn sift_rs_f2a_smonth_add_rows(
         st
     }
 }
-pub unsafe fn sift_rs_f2a_smonth_merge_cube(
+pub fn sift_rs_f2a_smonth_merge_cube(
     t: &mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,
     month_id: i32,

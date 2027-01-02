@@ -234,7 +234,7 @@ pub(in crate::cube) fn sift_rs_f2a_scube_dim_merge_dims(
             sift_sdim_overflow(ddr);
         } else if sr.dim_bins == srcr.shape.dim_bins {
             if !ddr.overflow {
-                    sift_sdim_merge(sr, ddr, sdr)?;
+                sift_sdim_merge(sr, ddr, sdr)?;
             }
         } else {
             let nk = u32::from(sdr.nk);
@@ -244,7 +244,7 @@ pub(in crate::cube) fn sift_rs_f2a_scube_dim_merge_dims(
                 for j in 0..nk {
                     key[j as usize] = unsafe { *rec_key(srec).add(j as usize) };
                 }
-                let Some(at) = (unsafe { sift_sdim_group_for(s, ddr, &key)? }) else { break };
+                let Some(at) = unsafe { sift_sdim_group_for(s, ddr, &key) }? else { break };
                 let drec = unsafe { dim_rec(s, ddr, at) };
                 unsafe { scube_group_merge_inner(sr, drec, srec, nk) };
             }

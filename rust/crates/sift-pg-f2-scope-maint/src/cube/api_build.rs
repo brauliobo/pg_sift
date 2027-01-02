@@ -186,7 +186,7 @@ pub(crate) unsafe fn sift_scope_rmask_build(
 ) {
     unsafe { rs_void(|| crate::f2::cube::mask::sift_rs_f2a_scope_rmask_build(m, keys, changes, &*span, out)) };
 }
-pub unsafe fn sift_scope_rmask_members(
+pub fn sift_scope_rmask_members(
     m: &crate::cube::abi::SiftScopeMetaC,
     keys: &[i64],
     changes: Option<(&[i64], &crate::cube::abi::SiftScopeGranSourceC)>,

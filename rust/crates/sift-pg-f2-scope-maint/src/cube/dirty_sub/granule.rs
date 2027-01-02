@@ -15,9 +15,9 @@ impl Drop for TempMcxt {
 fn merge_single_day(outr: &mut SiftKeySubStateC) -> Result<(), SiftError> {
     let mo = scope_month_of(outr.all.time_min);
     let dy = sift_scope_day_of(outr.all.time_min);
-    unsafe {
+    {
         sift_rs_f2a_smonth_merge_cube(&mut outr.months, outr.shape, mo, &outr.all)?;
-        sift_rs_f2a_sday_merge_cube(&mut outr.days, outr.l1_sh, dy, &outr.all)
+        unsafe { sift_rs_f2a_sday_merge_cube(&mut outr.days, outr.l1_sh, dy, &outr.all) }
     }
 }
 

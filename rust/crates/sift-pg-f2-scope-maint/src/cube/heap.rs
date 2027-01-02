@@ -163,7 +163,7 @@ fn heap_entries(h: &SiftTopKHeapC) -> &[SiftScopeNewestC] {
 pub fn sift_topk_excl_mask(h: &SiftTopKHeapC) -> u64 {
     unsafe { topk_excl_mask(heap_entries(h), h.excl_bits, order_view(h.order.as_ref())) }
 }
-pub unsafe fn sift_rs_f2a_topk_write(
+pub fn sift_rs_f2a_topk_write(
     h: &SiftTopKHeapC,
     wide: bool,
     out: &mut dyn ScopeOut,

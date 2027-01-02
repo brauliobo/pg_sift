@@ -285,7 +285,7 @@ fn key_members_overlap_zone(k: &KeyAccC, mz: &SiftScopeZoneC) -> bool {
     let lo = s.partition_point(|&v| v < mz.min);
     lo < s.len() && s[lo] <= mz.max
 }
-pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
+pub fn sift_rs_f2a_scope_build_try_preagg_part(
     b: &mut crate::cube::abi::RustScopeBuild,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     base_gidx: u32,

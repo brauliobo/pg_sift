@@ -136,7 +136,7 @@ pub(in crate::cube) fn spm_member_at_res(
     *out = SiftScopeMemberSpanC { id: sp.id, first: sp.first, end: sp.end };
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_spm_member_at(
+pub fn sift_rs_f2a_spm_member_at(
     pm: &SiftScopePairMapC,
     pos: u32,
     out: &mut SiftScopeMemberSpanC,
@@ -156,11 +156,7 @@ pub(in crate::cube) fn spm_ordinal_at_res(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_spm_ordinal_at(
-    pm: &SiftScopePairMapC,
-    pos: u64,
-    out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_f2a_spm_ordinal_at(pm: &SiftScopePairMapC, pos: u64, out: &mut u32) -> Result<(), sift_host::SiftError> {
     spm_ordinal_at_res(pm, pos, &mut *out)
 }
 pub(in crate::cube) fn spm_member_lower_bound_res(
@@ -182,7 +178,7 @@ pub(in crate::cube) fn spm_member_lower_bound_res(
     })?;
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_spm_member_lower_bound(
+pub fn sift_rs_f2a_spm_member_lower_bound(
     pm: &SiftScopePairMapC,
     member: i64,
     out: &mut u32,
@@ -212,11 +208,7 @@ pub(in crate::cube) fn spm_key_of_res(
         sift_f2a_probe_key_at(pr, ord, out)
     }
 }
-pub unsafe fn sift_rs_f2a_spm_key_of(
-    pm: &SiftScopePairMapC,
-    ord: u32,
-    out: &mut i64,
-) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_f2a_spm_key_of(pm: &SiftScopePairMapC, ord: u32, out: &mut i64) -> Result<(), sift_host::SiftError> {
     spm_key_of_res(&*pm, ord, &mut *out)
 }
 pub(in crate::cube) fn spm_key_ordinal_res(
@@ -425,7 +417,7 @@ impl Drop for PairSubset<'_> {
     }
 }
 impl<'a> PairSubset<'a> {
-    pub(crate) unsafe fn select(
+    pub(crate) fn select(
         pm: &'a SiftScopePairMapC,
         keys: &[i64],
         multiset: bool,

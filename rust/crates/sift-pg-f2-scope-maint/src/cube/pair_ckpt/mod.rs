@@ -146,7 +146,7 @@ pub fn sift_rs_f2a_pck2_check(s: Section<'_>) -> Result<bool, SiftError> {
         Ok(sum_mem == h.nmembers)
     }
 }
-pub unsafe fn sift_rs_f2a_pck2_exact(s: Section<'_>, exact_out: &mut bool) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_f2a_pck2_exact(s: Section<'_>, exact_out: &mut bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut h, mut ok) = (SiftPairCkptV2HdrC::default(), false);
         sift_rs_f2a_pck2_read_hdr(s, &mut h, &mut ok)?;

@@ -188,7 +188,7 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_read(
         )
     }
 }
-pub unsafe fn sift_rs_f2a_scope_absorbed_write(
+pub fn sift_rs_f2a_scope_absorbed_write(
     out: &mut dyn ScopeOut,
     a: &SiftScopeAbsorbedC,
 ) -> Result<(), sift_host::SiftError> {

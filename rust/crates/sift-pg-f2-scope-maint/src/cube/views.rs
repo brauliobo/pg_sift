@@ -281,7 +281,7 @@ pub(crate) struct PartBuffers<'a> {
     n: u32,
 }
 impl<'a> PartBuffers<'a> {
-    pub unsafe fn read(src: &'a crate::cube::abi::SiftScopePartSourceC) -> Result<Self, sift_host::SiftError> {
+    pub fn read(src: &'a crate::cube::abi::SiftScopePartSourceC) -> Result<Self, sift_host::SiftError> {
         let source = unsafe { src.writer() }?;
         let n = src.nparts;
         let room = |size: usize| unsafe { crate::cube::common::pg_bytes(n.max(1) as usize * size + 1) };

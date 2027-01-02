@@ -9,11 +9,11 @@ pub(in crate::cube) fn merge_and_free_days(
     months: Option<&mut SiftScopeMonthTableC>,
     days: Option<&mut SiftScopeDayTableC>,
 ) -> Result<(), sift_host::SiftError> {
-        let result = months
-            .map_or(Ok(()), |m| sift_rs_f2a_smonth_from_days(m, shape, td))
-            .and_then(|_| days.map_or(Ok(()), |d| sift_rs_f2a_sday_merge(d, shape, td)));
-        sift_sday_free(td);
-        result
+    let result = months
+        .map_or(Ok(()), |m| sift_rs_f2a_smonth_from_days(m, shape, td))
+        .and_then(|_| days.map_or(Ok(()), |d| sift_rs_f2a_sday_merge(d, shape, td)));
+    sift_sday_free(td);
+    result
 }
 fn merge_excl_into(
     shape: SiftScopeShapeC,
@@ -333,35 +333,33 @@ fn map_months(
     map: &[u32],
     acc: &mut SiftMonthMapAccC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let Some(r) = r else {
-            return Ok(());
-        };
-        let mut ngrans = 0u32;
-        let st = sift_rs_f2a_scope_monthmap_ngranules(m, &*r, &mut ngrans);
-        if !st.is_ok() || ngrans == 0 {
-            return st;
-        }
-        let mut nb = 0u32;
-        let st = sift_rs_f2a_scope_monthmap_nmonths(m, &*r, &mut nb);
-        if !st.is_ok() || nb == 0 {
-            return st;
-        }
-        let mut bk = vec![SiftScopeMonthBucketC::default(); nb as usize];
-        let mut ords = vec![0u32; map.len().max(1)];
-        let mut got_nb = 0u32;
-        sift_rs_f2a_scope_monthmap_buckets(m, &*r, &mut bk, nb, &mut got_nb)?;
-        for b in bk.iter().take(got_nb as usize) {
-            let mut ng = 0u32;
-            sift_rs_f2a_scope_monthmap_bucket_granules(m, &*r, &*b, &mut ords[..map.len()], &mut ng)?;
-            for &o in ords.iter().take(ng as usize) {
-                if (o as usize) < map.len() && map[o as usize] != NO_ORD {
-                    sift_rs_f2a_mmap_add(acc, b.month_id, map[o as usize])?;
-                }
+    let Some(r) = r else {
+        return Ok(());
+    };
+    let mut ngrans = 0u32;
+    let st = sift_rs_f2a_scope_monthmap_ngranules(m, &*r, &mut ngrans);
+    if !st.is_ok() || ngrans == 0 {
+        return st;
+    }
+    let mut nb = 0u32;
+    let st = unsafe { sift_rs_f2a_scope_monthmap_nmonths(m, &*r, &mut nb) };
+    if !st.is_ok() || nb == 0 {
+        return st;
+    }
+    let mut bk = vec![SiftScopeMonthBucketC::default(); nb as usize];
+    let mut ords = vec![0u32; map.len().max(1)];
+    let mut got_nb = 0u32;
+    unsafe { sift_rs_f2a_scope_monthmap_buckets(m, &*r, &mut bk, nb, &mut got_nb) }?;
+    for b in bk.iter().take(got_nb as usize) {
+        let mut ng = 0u32;
+        sift_rs_f2a_scope_monthmap_bucket_granules(m, &*r, &*b, &mut ords[..map.len()], &mut ng)?;
+        for &o in ords.iter().take(ng as usize) {
+            if (o as usize) < map.len() && map[o as usize] != NO_ORD {
+                sift_rs_f2a_mmap_add(acc, b.month_id, map[o as usize])?;
             }
         }
-        Ok(())
     }
+    Ok(())
 }
 pub(super) fn join_monthmap(
     src: &[SiftJoinSrcC],

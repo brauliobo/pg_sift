@@ -79,17 +79,17 @@ pub(in crate::cube) fn sift_rs_f2a_pcontrib_single_part_id(
     r: Option<&SiftScopeL2RootC>,
     out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-        let Some(r) = r else {
-            *out = 0;
-            return Ok(());
-        };
-        let rr = &*r;
-        if rr.l1_count == 0 {
-            *out = 0;
-            return Ok(());
-        }
-        let nd = node_at(m, rr.l1_first)?;
-        sift_f2a_scope_node_part_id(m, Some(&nd), out)
+    let Some(r) = r else {
+        *out = 0;
+        return Ok(());
+    };
+    let rr = &*r;
+    if rr.l1_count == 0 {
+        *out = 0;
+        return Ok(());
+    }
+    let nd = node_at(m, rr.l1_first)?;
+    sift_f2a_scope_node_part_id(m, Some(&nd), out)
 }
 impl ColdTables {
     pub(crate) fn ensure(&mut self, shape: SiftScopeShapeC, has_time: bool) -> Result<(), sift_host::SiftError> {
@@ -297,16 +297,14 @@ fn fold_months_blob(
     mut months: Option<&mut SiftScopeMonthTableC>,
     mut all_out: Option<&mut SiftScopeCubeAccC>,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        crate::f2::cube::native_v3_read::for_each_month_blob_entry(p, nmonths, |mid, slice| {
-            let Some(mc) = scube_read_slice(slice, true, true)? else { return Ok(false) };
-            if let Some(all) = all_out.as_deref_mut() {
-                scube_merge_inner(all, &mc.0)?;
-            }
-            if let Some(months) = months.as_deref_mut() {
-                sift_rs_f2a_smonth_merge_cube(months, shape, mid, &mc.0)?;
-            }
-            Ok(true)
-        })
-    }
+    crate::f2::cube::native_v3_read::for_each_month_blob_entry(p, nmonths, |mid, slice| {
+        let Some(mc) = scube_read_slice(slice, true, true)? else { return Ok(false) };
+        if let Some(all) = all_out.as_deref_mut() {
+            unsafe { scube_merge_inner(all, &mc.0) }?;
+        }
+        if let Some(months) = months.as_deref_mut() {
+            sift_rs_f2a_smonth_merge_cube(months, shape, mid, &mc.0)?;
+        }
+        Ok(true)
+    })
 }

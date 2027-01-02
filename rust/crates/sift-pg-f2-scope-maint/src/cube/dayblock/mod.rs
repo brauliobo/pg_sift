@@ -235,7 +235,7 @@ pub fn sift_scope_month_end(month_id: i32) -> i64 {
 pub fn sift_sday_init(slot: &mut core::mem::MaybeUninit<SiftScopeDayTableC>) -> &mut SiftScopeDayTableC {
     slot.write(SiftScopeDayTableC::default())
 }
-pub(crate) unsafe fn sift_sday_clear(t: &mut SiftScopeDayTableC) {
+pub(crate) fn sift_sday_clear(t: &mut SiftScopeDayTableC) {
     (*t).clear();
 }
 pub fn sift_sday_free(t: &mut SiftScopeDayTableC) {
