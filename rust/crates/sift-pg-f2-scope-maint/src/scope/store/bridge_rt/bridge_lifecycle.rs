@@ -129,16 +129,16 @@ pub(crate) fn bridge_coverage(
     })?;
     Ok(result.map(|(gens, rows)| (gens.into_iter().collect(), rows)))
 }
-pub(crate) unsafe fn sift_f2s_bridge_deletes(
+pub(crate) fn sift_f2s_bridge_deletes(
     rel: &HostRel,
     snap: &sift_abi::HostSnap,
-    desc_ptr: *const SiftPartDesc,
+    desc: &SiftPartDesc,
     part_id: u64,
     expected_sig: u64,
-    dead: *mut BridgeDeletes,
+    dead: &mut BridgeDeletes,
 ) -> bool {
+    let desc_ptr = ptr::from_ref(desc);
     unsafe {
-        let desc = &*desc_ptr;
         let mut slen = 0u32;
         if desc.dv_blk != INVALID_BLOCK_NUMBER {
             crate::pg_result(rel.as_ptr(), || sift_pg_w6a_dv_stream_len(rel, desc.dv_blk, &mut slen));

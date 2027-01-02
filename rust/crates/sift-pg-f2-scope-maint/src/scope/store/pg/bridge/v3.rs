@@ -30,15 +30,14 @@ pub(crate) unsafe fn sift_pg_fuse_pm_view(
     unsafe { crate::scope::store::pair_pages_rt::sift_f2s_pair_attach(&fs.pairs, h.byte_add(fs.pairs_off).cast()) }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_pck2_overlay_pm(
-    sec: *const SiftScopeSectionC,
+pub(crate) fn sift_pg_pck2_overlay_pm(
+    sec: &SiftScopeSectionC,
     nkeys: u32,
 ) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
     let mut found = core::ptr::null_mut();
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            found =
-                crate::f2::cube::api::sift_pck2_overlay_pairmap((*sec).get(), ptr::null_mut(), ptr::null(), 0, nkeys)
+            found = crate::f2::cube::api::sift_pck2_overlay_pairmap(sec.get(), ptr::null_mut(), ptr::null(), 0, nkeys)
         })
     }?;
     Ok(found)

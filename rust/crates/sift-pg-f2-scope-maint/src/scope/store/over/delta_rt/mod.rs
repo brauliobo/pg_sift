@@ -505,7 +505,7 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
                                 crate::pg_result(p.relation().as_ptr(), || {
                                     sift_rs_f2b_rowset_append_cached_slab(
                                         &mut *((*a_ptr).cast()),
-                                        ptr::from_ref(&*c).cast(),
+                                        &*ptr::from_ref(&*c).cast(),
                                         cidx,
                                         matched as u32,
                                         p.added_span,

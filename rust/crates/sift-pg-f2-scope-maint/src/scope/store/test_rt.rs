@@ -277,16 +277,17 @@ pub(crate) fn sift_rs_f2b_test_info_fmt(sc: &ScopeHandle, out: &mut StringInfoDa
     );
     si_append(&mut *out, s.as_bytes());
 }
-pub(crate) unsafe fn sift_rs_f2b_test_storage(
+pub(crate) fn sift_rs_f2b_test_storage(
     storage_ptr: &CScopeStorageFull,
     fact: &sift_abi::HostRel,
     options_ptr: &CScopeOptions,
-    pairs: *mut SiftScopePairMapC,
+    pairs: Option<&mut SiftScopePairMapC>,
     snap: &sift_abi::HostSnap,
     do_build: bool,
     out: &mut StringInfoDataC,
     err_msg_out: &mut *const c_char,
 ) -> bool {
+    let pairs = pairs.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
         let storage = storage_ptr;
         if do_build {
@@ -583,9 +584,9 @@ fn meta_linear(cx: &sift_abi::HostMemCtx, snap: &sift_abi::HostSnap, n: usize) -
 fn new_zeroed_vec<T: sift_pg_base::zero::FromZeros>(n: usize) -> Vec<T> {
     (0..n).map(|_| T::new_zeroed()).collect()
 }
-unsafe fn open_store_and_cfg(
+fn open_store_and_cfg(
     storage: &CScopeStorageFull,
-    options_ptr: *const CScopeOptions,
+    options_ptr: &CScopeOptions,
 ) -> (*mut sift_pg_table::types::CSiftF2Store, CScopeCfgFull) {
     let mut store = ptr::null_mut();
     let mut cfg: CScopeCfgFull = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -597,7 +598,7 @@ unsafe fn open_store_and_cfg(
             storage.base.cast::<sift_abi::HostRel>().as_ref(),
             &*store.cast(),
             0,
-            &*options_ptr.cast(),
+            options_ptr,
             &mut cfg,
             false,
         );

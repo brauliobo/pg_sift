@@ -66,7 +66,7 @@ pub(crate) unsafe fn sift_scope_am_plan_impact(
     let mut ok = false;
     unsafe {
         crate::pg_result(index.as_ptr(), || {
-            sift_rs_f2b_am_plan_impact(heap, base, index, ledger, plan, &mut *out, &mut ok)
+            sift_rs_f2b_am_plan_impact(heap, base, index, &*ledger, &*plan, &mut *out, &mut ok)
         });
     }
     ok

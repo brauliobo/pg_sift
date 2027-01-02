@@ -148,13 +148,12 @@ unsafe extern "C" fn fill_patch_cb(arg: *mut c_void, off: u64, len: u64, out: *m
         }
     }
 }
-unsafe fn fast_flip_inplace(
+fn fast_flip_inplace(
     rel: &HostRel,
     ord: i32,
     r: &CScopeChunkReader,
     cth: &CScopeChunkTreeHdr,
-    nd: *const c_char,
-    nl: u32,
+    node: &[u8],
     nkeys: u32,
     sref: &mut CSiftManifestScopeRef,
 ) -> Result<bool, sift_host::SiftError> {
@@ -182,14 +181,14 @@ unsafe fn fast_flip_inplace(
             inl,
             pt.hdr().total_extents,
             pt.hdr().stream_bytes,
-            nl,
+            node.len() as u32,
             &mut hsp,
         )) {
             return Ok(false);
         }
         let new = NewHeader {
             header: sift_pg_base::guard::opt_slice(ptr::from_ref(cth).cast(), size_of::<CScopeChunkTreeHdr>()),
-            node: sift_pg_base::guard::opt_slice(nd.cast(), nl as usize),
+            node,
             node_at: u64::from(r.hdr.hot_hdr_off),
             node_room: hsp,
         };
@@ -302,7 +301,8 @@ fn fast_flip_write(
             super::prebuilt_lineage::sift_rs_f2b_fast_flip_note(0, 0);
             return Ok(true);
         }
-        match fast_flip_inplace(rel, ord, r, &cth, hlz4.data, hlz4.len as u32, nkeys, sref) {
+        let node_bytes = sift_pg_base::guard::opt_slice(hlz4.data.cast::<u8>(), hlz4.len as usize);
+        match fast_flip_inplace(rel, ord, r, &cth, node_bytes, nkeys, sref) {
             Ok(true) => {
                 sift_host_free(hlz4.data);
                 return Ok(true);
@@ -323,7 +323,7 @@ fn fast_flip_write(
             cth.hot_hdr_crc,
             &mut pfx_data,
             &mut mend,
-            spans.as_mut_ptr().cast(),
+            sift_pg_base::guard::opt_slice_mut(spans.as_mut_ptr().cast(), spans.len()),
             &mut nfl,
             &mut pos,
             &mut plan_ok,

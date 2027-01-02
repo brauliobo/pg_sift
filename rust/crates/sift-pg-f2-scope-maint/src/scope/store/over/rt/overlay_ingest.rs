@@ -109,15 +109,8 @@ pub(crate) fn added_part_granule(
     }
     true
 }
-pub(crate) unsafe fn add_unnamed_slot(
-    p_ptr: *mut CScopeParts,
-    d: *const CSiftPartDesc,
-    part_id: u64,
-    dead: *const c_void,
-) {
+pub(crate) fn add_unnamed_slot(p_ptr: &mut CScopeParts, d_ref: &CSiftPartDesc, part_id: u64, dead: *const c_void) {
     unsafe {
-        let d_ref = &*d;
-        let p_ptr = &mut *p_ptr;
         let mut part = ptr::null_mut();
         let ng = if d_ref.ngranules == 0 {
             part = crate::pg_result_val(p_ptr.base_relation(), || {
@@ -176,14 +169,14 @@ fn overlay_open_inner(
             let pid = pe.part_id;
             let _ = plan_v.visit_parts(&*relation, k, |pd| {
                 if named.find(pd.part_gen).is_none() && !bridge.is_replacement(pd.part_gen) {
-                    add_unnamed_slot(p_ptr, pd, pid, ptr::null());
+                    add_unnamed_slot(&mut *p_ptr, &*pd, pid, ptr::null());
                 }
                 core::ops::ControlFlow::Continue::<()>(())
             })?;
         }
         for b in bridge.unnamed() {
             if !bridge.is_replacement(b.desc.part_gen) {
-                add_unnamed_slot(p_ptr, (&raw const b.desc).cast(), b.part_id, b.dead);
+                add_unnamed_slot(&mut *p_ptr, &*(&raw const b.desc).cast(), b.part_id, b.dead);
             }
         }
         Phase::LoadPartitions.visit();
@@ -394,7 +387,7 @@ fn overlay_open_inner(
                         &*p_ptr,
                         i as i32,
                         (i + SIFT_TIER_FETCH_BATCH).min(p.n.get() as usize) as i32,
-                        &pm_mask,
+                        Some(&pm_mask),
                         false,
                     );
                 }
@@ -433,7 +426,7 @@ fn overlay_open_inner(
                         &*p_ptr,
                         i,
                         (p.n.get() + p.nadd).min(i + SIFT_TIER_FETCH_BATCH as i32),
-                        ptr::null(),
+                        None,
                         false,
                     );
                 }

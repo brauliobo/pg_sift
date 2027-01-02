@@ -28,7 +28,7 @@ pub struct OpenScope<'a> {
 impl OpenScope<'_> {
     /// # Safety
     /// `scope` is a scope that its opener served from `summary`, handed on once.
-    pub(super) unsafe fn from_served(scope: &mut ScopeHandle, summary: Option<OpenRel>) -> Self {
+    pub(super) fn from_served(scope: &mut ScopeHandle, summary: Option<OpenRel>) -> Self {
         scope.summary = summary.as_deref().map_or(ptr::null_mut(), HostRel::as_ptr).cast();
         Self { scope: ptr::NonNull::from(scope), summary, borrowed: PhantomData }
     }

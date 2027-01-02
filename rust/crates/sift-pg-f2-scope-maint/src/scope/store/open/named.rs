@@ -184,10 +184,10 @@ impl NamedPartsHost for Resolver<'_> {
                 sift_f2s_bridge_deletes(
                     sift_pg_base::pg::held(rel),
                     sift_pg_base::pg::held(snap),
-                    (&raw const desc).cast(),
+                    &*(&raw const desc).cast(),
                     part_id,
                     sig,
-                    dead,
+                    &mut *dead,
                 )
             })
         }

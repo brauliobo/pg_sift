@@ -362,7 +362,7 @@ pub fn sift_f2_scope_probe_members(
             let mut handled_cached = false;
             let pck2_sec = (*m).pair_ckpt_v2.get();
             crate::pg_result(rel.cast(), || {
-                handled_cached = with_slot_pck2_cache(slot, |cache| {
+                handled_cached = with_slot_pck2_cache(slot.as_mut(), |cache| {
                     cache.probe_members_clean(
                         pck2_sec,
                         opt_slice(keys, nkeys as usize),
@@ -455,7 +455,7 @@ pub unsafe fn sift_f2_scope_build_member_router_storage(
                         let mut routed = None;
                         if (*m).pair_ckpt_v2.len() > 0 {
                             let sec = (*m).pair_ckpt_v2.get();
-                            with_slot_pck2_cache(slot, |cache| {
+                            with_slot_pck2_cache(slot.as_mut(), |cache| {
                                 routed = Some(cache.route_members_keys(sec, members)?);
                                 Ok(())
                             })?;

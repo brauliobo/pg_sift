@@ -401,7 +401,7 @@ impl Drop for CollectedCodes {
 ///
 /// # Safety
 /// The codes are those of the maps that coded the pairs.
-pub(crate) unsafe fn settle_codes<'m>(
+pub(crate) fn settle_codes<'m>(
     mut pairs: ScopeSpool<'m>,
     memory: SpoolMemory<'m>,
     members: &CollectedCodes,

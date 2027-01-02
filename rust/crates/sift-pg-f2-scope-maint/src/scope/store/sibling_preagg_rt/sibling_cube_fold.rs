@@ -59,15 +59,16 @@ pub(super) struct PreaggDimMaps {
     code: [Vec<i64>; SIFT_SCOPE_DIMS_CAP],
     key_to_slot: Vec<i16>,
 }
-pub(super) unsafe fn load_dim_maps(
+pub(super) fn load_dim_maps(
     p: &CScopeParts,
     s: &CScopeSlot,
     sp: &CSiblingPreagg,
     index: &HostRel,
-    ppart: *mut sift_pg_col::host::types::CSiftPart,
+    ppart: &mut sift_pg_col::host::types::CSiftPart,
     cd: &CPreaggCubeFull,
     cand: &SiblingPreaggCand,
 ) -> Result<Option<PreaggDimMaps>, sift_host::SiftError> {
+    let ppart = ptr::from_mut(ppart);
     unsafe {
         let sc = p.cfg();
         let mut dm = PreaggDimMaps { code: core::array::from_fn(|_| Vec::new()), key_to_slot: Vec::new() };
@@ -297,7 +298,8 @@ pub(crate) fn sift_f2s_part_preagg(
                     {
                         return Ok(false);
                     }
-                    let Some(dmaps) = load_dim_maps(p, s, sp, &*cand.stored.index, ppart, &pp.cube[ci], cand)? else {
+                    let Some(dmaps) = load_dim_maps(p, s, sp, &*cand.stored.index, &mut *ppart, &pp.cube[ci], cand)?
+                    else {
                         return Ok(false);
                     };
                     let dc_ptrs: [*const i64; SIFT_SCOPE_DIMS_CAP] = core::array::from_fn(|d| {

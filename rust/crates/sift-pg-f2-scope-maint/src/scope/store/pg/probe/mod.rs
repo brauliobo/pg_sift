@@ -226,27 +226,15 @@ pub(crate) fn pairs_lead(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_key_map_open_rel(
+pub(crate) fn sift_pg_key_map_open_rel(
     heap: &HostRel,
-    ix: *mut HostRel,
-    spec: *const sift_abi::handles::SiftAggSpec,
+    ix: &HostRel,
+    spec: Option<&sift_abi::handles::SiftAggSpec>,
     write: bool,
     out: &mut *mut sift_pg_base::abi::engine::CSiftKeyMap,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let sub = if heap.as_ptr() == ix.cast() { 13 } else { 12 };
-
-        crate::scope::store::pg::pg_open_keymap_rel(
-            sub,
-            heap,
-            &*ix.cast::<sift_abi::HostRel>(),
-            spec.cast::<sift_abi::handles::SiftAggSpec>().as_ref(),
-            true,
-            write,
-            &mut *out,
-            None,
-        )
-    }
+    let sub = if heap.as_ptr() == ix.as_ptr() { 13 } else { 12 };
+    crate::scope::store::pg::pg_open_keymap_rel(sub, heap, ix, spec, true, write, out, None)
 }
 pub(super) unsafe fn scope_specs(rel: *mut sift_abi::HostRel) -> *const ScopeSpecsPrefix {
     let mut specs = ptr::null_mut();

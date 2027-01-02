@@ -346,7 +346,7 @@ impl LayoutReader<'_> {
         let Some(sref) = sref else {
             return Ok(false);
         };
-        if unsafe { self.read_plan_cache(owner_plan, sref.meta_gen)? } {
+        if self.read_plan_cache(unsafe { &*owner_plan.cast() }, sref.meta_gen)? {
             return Ok(true);
         }
         let owner = self.owner;
@@ -382,11 +382,11 @@ impl LayoutReader<'_> {
             }
         }
     }
-    unsafe fn read_plan_cache(&mut self, owner_plan: *const u8, summary_gen: u64) -> Result<bool, SiftError> {
+    fn read_plan_cache(&mut self, owner_plan: &sift_pg_sys::pg::Plan, summary_gen: u64) -> Result<bool, SiftError> {
         unsafe {
             let (mut schema_hash, s) = (0, &mut self.stored);
             if !sift_plan_scope_map_get(
-                owner_plan.cast(),
+                ptr::from_ref(owner_plan).cast(),
                 self.ord,
                 summary_gen,
                 &mut schema_hash,

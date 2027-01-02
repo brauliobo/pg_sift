@@ -175,10 +175,10 @@ pub(super) fn route_bind(slot: &mut RouteMetaSlot, rel: Option<&HostRel>) {
         unsafe { f(slot.meta.chunk_reader, rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast()) };
     }
 }
-pub(super) unsafe fn route_meta_acquire(
+pub(super) fn route_meta_acquire(
     rel: &HostRel,
     sref: &CSiftManifestScopeRef,
-    local: *mut RouteMetaSlot,
+    local: &mut RouteMetaSlot,
     pin_out: &mut *mut SiftCachePin,
 ) -> Result<*mut RouteMetaSlot, sift_host::SiftError> {
     let loc = rel.locator();
@@ -259,24 +259,22 @@ pub(super) unsafe fn route_meta_acquire(
             });
         }
     }
-    unsafe {
-        *local = sift_pg_base::zero::FromZeros::new_zeroed();
-        let local = &mut *local;
-        local.slot.cx = cx;
-        local.slot.in_use = true;
-        local.meta = meta.alias();
-        local.reader = reader;
-    }
+    *local = sift_pg_base::zero::FromZeros::new_zeroed();
+    local.slot.cx = cx;
+    local.slot.in_use = true;
+    local.meta = unsafe { meta.alias() };
+    local.reader = reader;
+    let local_ptr = ptr::from_mut(local);
     let used = unsafe { sift_cache_cx_bytes(cx) };
     if unsafe { (sift_pg_f2_storage::host::bindings().crt.sift_cache_limit_bytes)() == 0 || !sift_pg_cache_room(used) }
     {
-        return Ok(local);
+        return Ok(local_ptr);
     }
     let relhash = unsafe { sift_pg_w5a_f2_rel_hash(rel.as_ptr()) };
     with_route_cache(|st| unsafe {
         let sl = sift_pin_cache_claim(&raw mut *st.pool).cast::<RouteMetaSlot>();
         if sl.is_null() {
-            return Ok(local);
+            return Ok(local_ptr);
         }
         sift_cache_adopt(cx)?;
         sift_pin_cache_fill(&raw mut *st.pool, &raw mut (*sl).slot, cx);
@@ -296,18 +294,18 @@ pub(super) unsafe fn route_meta_acquire(
         Ok(sl)
     })
 }
-pub(super) unsafe fn route_meta_release(slot: *mut RouteMetaSlot, pin: *mut SiftCachePin) {
+pub(super) fn route_meta_release(slot: Option<&mut RouteMetaSlot>, pin: Option<&mut SiftCachePin>) {
+    let Some(slot) = slot else {
+        return;
+    };
+    if slot.slot.pins <= 1 {
+        route_bind(slot, None);
+    }
     unsafe {
-        if slot.is_null() {
-            return;
-        }
-        if (*slot).slot.pins <= 1 {
-            route_bind(&mut *slot, None);
-        }
-        if !pin.is_null() {
+        if let Some(pin) = pin {
             sift_pin_cache_unpin(pin);
         } else {
-            route_slot_release(&raw mut (*slot).slot);
+            route_slot_release(&raw mut slot.slot);
         }
     }
 }
@@ -382,15 +380,14 @@ pub(super) fn named_parts_open<'r>(
             .then_some((p, fact))
     }
 }
-unsafe fn with_slot_pck2_cache(
-    slot: *mut RouteMetaSlot,
+fn with_slot_pck2_cache(
+    slot: Option<&mut RouteMetaSlot>,
     f: impl FnOnce(&mut Pck2Cache) -> Result<(), sift_host::SiftError>,
 ) -> Result<bool, sift_host::SiftError> {
+    let Some(s) = slot else {
+        return Ok(false);
+    };
     unsafe {
-        if slot.is_null() {
-            return Ok(false);
-        }
-        let s = &mut *slot;
         if !s.pck2_cache_tried {
             s.pck2_cache_tried = true;
             if s.meta.pair_ckpt_v2.len() > 0 {
@@ -472,7 +469,7 @@ pub(super) unsafe fn with_scope_meta(
         if !slot.is_null() && sift_f2s_schema_matches(&*store, &(*slot).meta) {
             cb(storage_ptr, store, plan_raw.cast(), slot, &(*slot).meta);
         }
-        route_meta_release(slot, pin);
+        route_meta_release(slot.as_mut(), pin.as_mut());
         if summary != rel.cast() {
             sift_pg_w4_horizon_end(summary.cast());
             sift_pg_w4_horizon_end(rel.cast());

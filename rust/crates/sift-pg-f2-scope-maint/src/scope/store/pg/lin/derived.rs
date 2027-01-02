@@ -255,7 +255,7 @@ pub(crate) fn sift_pg_key_members_run(
                 read_res?;
             }
             let fin_res = sift_pg_base::guard::call_host(|err| {
-                crate::guard::run_ffi(err, || sift_rs_f2b_member_finish((&raw mut r).cast(), member_type, groups))
+                crate::guard::run_ffi(err, || sift_rs_f2b_member_finish(&mut r, member_type, groups))
             });
             let mut ua_u1: u64 = 0;
             let _ = sift_pg_base::guard::call_host(|err| {

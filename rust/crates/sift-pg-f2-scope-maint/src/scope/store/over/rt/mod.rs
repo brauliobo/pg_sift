@@ -446,11 +446,11 @@ pub extern "C" fn sift_f2s_overlay_rows(object_rows: u64) -> u64 {
 pub(crate) fn sift_f2s_overlay_cap(p: &CScopeParts) -> u64 {
     sift_f2s_overlay_rows(unsafe { sift_f2s_parts_rows(p) })
 }
-pub(crate) unsafe fn sift_f2s_prime_slots(
+pub(crate) fn sift_f2s_prime_slots(
     p: &CScopeParts,
     first: i32,
     end: i32,
-    mask: *const SiftScopeReadMaskC,
+    mask: Option<&SiftScopeReadMaskC>,
     gone: bool,
 ) {
     unsafe {
@@ -462,7 +462,7 @@ pub(crate) unsafe fn sift_f2s_prime_slots(
                 || !s.part.get().is_null()
                 || (s.d.ext_flags & SIFT_PART_EXT_REMOTE) == 0
                 || (gone && !s.dirty && !p.need_summary_excl)
-                || (!mask.is_null() && i < p.n.get() && !sift_rmask_want_span(&*mask, s.base, s.ng))
+                || mask.is_some_and(|m| i < p.n.get() && !sift_rmask_want_span(m, s.base, s.ng))
             {
                 continue;
             }

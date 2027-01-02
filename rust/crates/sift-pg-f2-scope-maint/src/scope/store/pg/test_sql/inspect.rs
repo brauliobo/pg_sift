@@ -16,14 +16,14 @@ use crate::scope::store::pg::test_sql::*;
 use core::ptr;
 use sift_abi::{HostCallInfo, HostRel, SiftStatus};
 use sift_pg_base::pg::frame::pg_rs_call;
-unsafe fn emit_cube_row<const N: usize>(
+fn emit_cube_row<const N: usize>(
     rel: Option<&HostRel>,
-    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
+    rsi: &mut sift_pg_sys::pg::ReturnSetInfo,
     values: &[usize; N],
     nulls: &[bool; N],
 ) {
     unsafe {
-        sql_try(rel, || f2t_srf_put(rsi.cast(), values.as_ptr().cast_mut(), nulls.as_ptr().cast_mut()));
+        sql_try(rel, || f2t_srf_put(ptr::from_mut(rsi).cast(), values.as_ptr().cast_mut(), nulls.as_ptr().cast_mut()));
     }
 }
 pub(super) fn test_scope_totals(fcinfo: &HostCallInfo) -> usize {
@@ -73,7 +73,7 @@ pub(super) fn test_scope_totals(fcinfo: &HostCallInfo) -> usize {
             let v = [{ (*root).scope_key } as usize, cube.row_count as usize, { (*cube.leaf).sum.lo } as usize];
             let n = [false; 3];
             {
-                emit_cube_row(base.cast::<sift_abi::HostRel>().as_ref(), rsi.cast(), &v, &n);
+                emit_cube_row(base.cast::<sift_abi::HostRel>().as_ref(), &mut *rsi.cast(), &v, &n);
                 sift_scube_free(&mut cube);
             }
         }
@@ -217,7 +217,7 @@ pub(super) fn test_scope_storage(fcinfo: &HostCallInfo) -> usize {
             &storage,
             sift_pg_base::pg::held(fact.cast::<sift_abi::HostRel>()),
             &options,
-            pairs,
+            pairs.as_mut(),
             sift_pg_base::pg::held(active_snap()),
             arg_bool(fcinfo, 7),
             &mut out,
@@ -288,7 +288,7 @@ pub(super) fn test_scope_keys(fcinfo: &HostCallInfo) -> usize {
             ];
             let n = [false, false, !cube.has_time, !cube.has_time, false];
             {
-                emit_cube_row(rel.cast::<sift_abi::HostRel>().as_ref(), rsi.cast(), &v, &n);
+                emit_cube_row(rel.cast::<sift_abi::HostRel>().as_ref(), &mut *rsi.cast(), &v, &n);
                 sift_scube_free(&mut cube);
             }
         }

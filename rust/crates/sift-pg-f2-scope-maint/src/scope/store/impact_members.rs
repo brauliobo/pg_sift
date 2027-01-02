@@ -173,12 +173,12 @@ pub(crate) unsafe fn sift_f2s_mark_dirty_chunks(
         dirty
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_am_plan_impact(
+pub(crate) fn sift_rs_f2b_am_plan_impact(
     heap: &HostRel,
     base: &sift_abi::HostRel,
     index: &HostRel,
-    ledger: *const crate::f2::preagg::derived::abi::SiftDerivedLedger,
-    plan: *const sift_pg_sys::pg::Plan,
+    ledger: &crate::f2::preagg::derived::abi::SiftDerivedLedger,
+    plan: &sift_pg_sys::pg::Plan,
     out: &mut CSiftScopeImpactPlan,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -186,7 +186,15 @@ pub(crate) unsafe fn sift_rs_f2b_am_plan_impact(
         let mut __ho_val = false;
         let output = &mut __ho_val;
         (unsafe {
-            sift_f2b_hook_impact_plan_run(heap, base.as_ptr().cast(), index, ledger.cast(), &*plan.cast(), out, output)
+            sift_f2b_hook_impact_plan_run(
+                heap,
+                base.as_ptr().cast(),
+                index,
+                ptr::from_ref(ledger).cast(),
+                &*ptr::from_ref(plan).cast(),
+                out,
+                output,
+            )
         })
         .map(|()| __ho_val)
     }?;
@@ -253,13 +261,12 @@ pub(crate) fn sift_rs_f2b_member_add(
         Ok(true)
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_member_finish(
-    r_ptr: *mut CSiftF2MemberRead,
+pub(crate) fn sift_rs_f2b_member_finish(
+    r: &mut CSiftF2MemberRead,
     member_type: u32,
     groups: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let r = &mut *r_ptr;
         if r.total == 0 {
             return Ok(());
         }

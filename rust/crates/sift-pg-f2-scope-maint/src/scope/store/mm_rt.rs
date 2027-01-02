@@ -175,7 +175,7 @@ pub(crate) fn sift_f2b_hook_mm_of(c: &mut CScopeCfgFull, st: &CF2Store, meta: &S
 }
 pub(crate) unsafe fn sift_f2b_hook_mm_match(c_ptr: &CScopeCfgFull, ms_list: *const c_void) -> bool {
     let c = c_ptr;
-    unsafe { map_slots_match(c, base_measures_of(c), ms_list) }
+    unsafe { map_slots_match(c, base_measures_of(c), ms_list.cast::<sift_abi::PgList>().as_ref()) }
 }
 pub(crate) use crate::scope::store::cfg::structs::sift_pg_mm_sort_put_rec as sift_f2b_hook_mm_sort_put;
 pub(crate) fn sift_f2b_hook_mm_sort(c_ptr: &CScopeCfgFull, out: &mut *mut c_void) -> Result<(), sift_host::SiftError> {

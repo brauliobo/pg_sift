@@ -171,7 +171,7 @@ pub(crate) fn sift_pg_over_prime_slots(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::scope::store::over::rt::sift_f2s_prime_slots(p, a, b, ptr::from_ref(m), true);
+            crate::scope::store::over::rt::sift_f2s_prime_slots(p, a, b, Some(m), true);
         })
     }
 }

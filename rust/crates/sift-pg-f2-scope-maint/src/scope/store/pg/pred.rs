@@ -56,11 +56,11 @@ pub(crate) fn clause_columns(clause: Option<&sift_abi::PgList>) -> Result<Vec<i1
 ///
 /// # Safety
 /// The list is one of the planner: the slot, the value column from 1 on, and the key.
-pub(crate) unsafe fn map_slots_match(cfg: &CScopeCfgFull, first: i32, slots: *const c_void) -> bool {
-    // SAFETY: the caller answers for the list; the measures of `cfg` live as long as it does.
+pub(crate) fn map_slots_match(cfg: &CScopeCfgFull, first: i32, slots: Option<&sift_abi::PgList>) -> bool {
+    let slots_p = slots.map_or(ptr::null(), |s| ptr::from_ref(s).cast());
     unsafe {
         let measures = cfg.map_meas.as_ref().map_or(&[][..], |maps| &maps.entry[..usize::from(maps.n)]);
-        list_iter_ptr::<c_void>(slots.cast()).all(|entry| {
+        list_iter_ptr::<c_void>(slots_p).all(|entry| {
             let entry = sift_pg_base::pg::borrow::PgRef::from_raw(entry.cast());
             let field = |at| p_list_nth(entry, at).as_ptr();
             let int = |at| reads::sift_f2s_pg_int_val(field(at).cast()) as i32;

@@ -364,9 +364,9 @@ pub(crate) fn sift_rs_f2b_rowset_to_cache_entry(a: &CScopeRowSet, at: u32, nring
         }
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_rowset_append_cached_slab(
+pub(crate) fn sift_rs_f2b_rowset_append_cached_slab(
     a: &mut CScopeRowSet,
-    c: *const CSiftSlabCacheEntry,
+    ce: &CSiftSlabCacheEntry,
     cidx: u32,
     matched: u32,
     span: CSiftScopeSpan,
@@ -378,7 +378,6 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_append_cached_slab(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rs = &mut *a;
-        let ce = &*c;
         grow_rowset_inner(rs, matched, has_time, nrings as usize, usize::from(ndims), usize::from(nmeas))?;
         let sb = SpanBounds { all: span.all, hi_open: span.hi_open, lo: span.lo, hi: span.hi };
         let nr_sc = (nrings as usize).min(SIFT_SCOPE_TOPK_EXTRA + 1);

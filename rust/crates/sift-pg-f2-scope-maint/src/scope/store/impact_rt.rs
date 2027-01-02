@@ -27,18 +27,19 @@ use sift_pg_table::types::CSiftPlanSnapshot as PlanSnapshotPrefixC;
 fn part_at_watermark(pd: &CSiftPartDesc, meta_flags: u32) -> bool {
     (meta_flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2
 }
-unsafe fn plan_base_impact(
-    base: *mut HostRel,
+fn plan_base_impact(
+    base: &HostRel,
     index: &HostRel,
     ledger: &SiftDerivedLedger,
-    mut plan_ptr: *const PlanSnapshotPrefixC,
+    plan_ref: &PlanSnapshotPrefixC,
     meta: &SiftScopeMetaC,
     out: &mut CSiftScopeImpactPlan,
 ) -> Result<(), sift_host::SiftError> {
+    let mut plan_ptr: *const PlanSnapshotPrefixC = plan_ref;
     unsafe {
         let mut delta_only = false;
         let bloom = sift_pg_cur_delta_and_bloom(
-            &*base.cast::<sift_abi::HostRel>(),
+            base,
             index,
             Some(&*core::ptr::from_ref(meta).cast()),
             &*plan_ptr.cast(),
@@ -48,7 +49,7 @@ unsafe fn plan_base_impact(
             (*out).delta_only_exempt = true;
             return Ok(());
         }
-        sift_pg_plan_ensure_inputs(&*base.cast::<sift_abi::HostRel>(), &mut plan_ptr)?;
+        sift_pg_plan_ensure_inputs(base, &mut plan_ptr)?;
         let plan = &*plan_ptr;
         let mr = CManifestRead {
             entries: plan.raw_partitions(),
@@ -57,11 +58,11 @@ unsafe fn plan_base_impact(
             version: plan.manifest_version,
             _rest: 0,
         };
-        let diff = diff_parts(base.cast(), meta, &mr, true)?;
+        let diff = diff_parts(base.as_ptr().cast(), meta, &mr, true)?;
         let (mut have_handoff, mut extra_gens, mut nextra) = (false, ptr::null_mut(), 0u32);
         if diff.nretired > 0 {
             let st = sift_pg_cur_lineage_handoff_extra(
-                &*base.cast::<sift_abi::HostRel>(),
+                base,
                 &*core::ptr::from_ref(meta).cast(),
                 &diff,
                 bloom,
@@ -111,7 +112,7 @@ unsafe fn plan_base_impact(
             if pe.total_dead == 0 && pe.manifest_gen <= meta.hdr.max_part_gen && !dirty_part_ids.contains(&pe.part_id) {
                 continue;
             }
-            let pvec = match plan.parts_vec(&*base.cast::<sift_abi::HostRel>(), i) {
+            let pvec = match plan.parts_vec(base, i) {
                 Ok(v) => v,
                 Err(e) => {
                     if !diff.retired.is_null() {
@@ -129,7 +130,7 @@ unsafe fn plan_base_impact(
                     continue;
                 }
                 let mut dg = 0u32;
-                let st = sift_pg_dv_refresh_dirty(&*base.cast::<sift_abi::HostRel>(), &mut pd, ng, &mut dg);
+                let st = sift_pg_dv_refresh_dirty(base, &mut pd, ng, &mut dg);
                 if st.is_err() {
                     if !diff.retired.is_null() {
                         sift_host_free(diff.retired);
@@ -195,7 +196,7 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
         let mut meta = super::dj_rt::open_desc_lazy(index, first.part.header_blk, first.part.part_gen)?;
         let res: Result<(), sift_host::SiftError> = (|| {
             if sift_pg_col_meta_manifest_version(base.cast()) > ledger.header.synced_base_manifest_version {
-                plan_base_impact(base, index, ledger, plan, &meta, out)?;
+                plan_base_impact(&*base, index, ledger, &*plan, &meta, out)?;
             }
             let (mut busy, mut have_snap, mut got_edits) = (false, false, false);
             let (mut keys_ptr, mut nkeys, mut edits) = (ptr::null_mut(), 0u32, ptr::null_mut());

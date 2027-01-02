@@ -351,7 +351,7 @@ pub(crate) unsafe fn load_pairs(
     if coded {
         let (members, keys) = (reader.members.collected()?, reader.keys.collected()?);
         // SAFETY: the codes are those of the two maps of the pairs.
-        pairs = unsafe { settle_codes(pairs, memory.lent(), &members, &keys) }?;
+        pairs = settle_codes(pairs, memory.lent(), &members, &keys)?;
     }
     pair_map(c"scope pair map", &memory, pairs, reader.is_multiset()?)
 }

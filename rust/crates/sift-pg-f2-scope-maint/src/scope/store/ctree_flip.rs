@@ -1,7 +1,7 @@
 use super::host_palloc;
 use super::impact_members::CScopeKeyRangeChunk;
 use super::state::{CSiftScopePartMapEntry, alloc_copy_host};
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice;
 use crate::scope::store::chunk::tree_types::{CScopeChunkReader, CScopeChunkTreeHdr};
 use crate::scope::store::lineage::remap::CSiftScopeGenSwap;
 use core::mem::size_of;
@@ -113,13 +113,13 @@ pub(crate) fn sift_rs_f2b_fast_flip_inplace_check(
         true
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_fast_flip_build_plan(
+pub(crate) fn sift_rs_f2b_fast_flip_build_plan(
     r: &CScopeChunkReader,
     hlz4_len: u32,
     new_hot_hdr_crc: u32,
     pfx_out: &mut *mut u8,
     pfx_len_out: &mut u64,
-    spans_out: *mut CF2bFlipSpan,
+    spans_out: &mut [CF2bFlipSpan],
     nspans_out: &mut i32,
     total_pos_out: &mut u64,
     ok_out: &mut bool,
@@ -156,8 +156,7 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_build_plan(
             return Ok(());
         };
         let pfx_ptr = alloc_copy_host(&plan.pfx)?;
-        let dst_sp = opt_slice_mut(spans_out, plan.spans.len());
-        for (d, s) in dst_sp.iter_mut().zip(plan.spans.iter()) {
+        for (d, s) in spans_out.iter_mut().zip(plan.spans.iter()) {
             *d = CF2bFlipSpan { dst: s.dst_off, src: s.old_off, len: s.len };
         }
         *pfx_out = pfx_ptr;

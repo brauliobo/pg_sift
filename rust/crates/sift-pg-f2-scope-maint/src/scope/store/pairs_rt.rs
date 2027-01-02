@@ -211,7 +211,7 @@ pub(crate) fn object_pairs(p: &CScopeParts) -> Result<*mut SiftScopePairMapC, si
             } else if p.keys.is_empty() || sift_pg_pairs_multiset(&*ow.cast(), &*sc.spec.cast()) {
                 read_pairs(p, &mut pr)?
             } else if (*sc.spec).joined.is_null() {
-                reread_changed(p, cpm)?
+                reread_changed(p, cpm.as_ref())?
             } else {
                 let mut lv = probe_edited(p)?;
                 pr = !lv.is_null();
@@ -250,7 +250,7 @@ pub(crate) fn object_pairs(p: &CScopeParts) -> Result<*mut SiftScopePairMapC, si
         {
             p.pair_changed.clear();
             p.pair_unknown.clear();
-            let ov_pm = sift_pg_pck2_overlay_pm((&raw const (*p.meta).pair_ckpt_v2).cast(), (*p.meta).hdr.nkeys)?;
+            let ov_pm = sift_pg_pck2_overlay_pm(&(*p.meta).pair_ckpt_v2, (*p.meta).hdr.nkeys)?;
             p.pm_object.set(ov_pm.cast());
             ov_pm
         } else {
@@ -462,7 +462,13 @@ pub(crate) unsafe fn key_map(
 ) -> Result<*mut sift_pg_base::abi::engine::CSiftKeyMap, sift_host::SiftError> {
     let mut keys = ptr::null_mut();
     unsafe {
-        super::pg::sift_pg_key_map_open_rel(&*heap, index.cast(), core::ptr::from_ref(spec).cast(), write, &mut keys)?
+        super::pg::sift_pg_key_map_open_rel(
+            &*heap,
+            &*index.cast(),
+            Some(&*core::ptr::from_ref(spec).cast()),
+            write,
+            &mut keys,
+        )?
     };
     Ok(keys)
 }
