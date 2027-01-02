@@ -273,11 +273,11 @@ fn lu_ext_dispatch(
                     PgOidList::from_raw(node_ptr(list_make1_oid(0)?).cast()),
                     PgListRef::from_raw(vlists.cast()),
                 );
+                set::eref(
+                    required_node(&vals)?,
+                    make_alias(b"arms", PgRef::from_raw(list_make1(node_ptr(make_string_node(b"i")?))?))?,
+                );
             }
-            set::eref(
-                required_node(&vals)?,
-                make_alias(b"arms", unsafe { PgRef::from_raw(list_make1(node_ptr(make_string_node(b"i")?))?) })?,
-            );
             set::from_entry(vals_entry);
             let mut names = Vec::new();
             if c == 1 {

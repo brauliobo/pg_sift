@@ -114,7 +114,7 @@ impl ExprPlanHost for PgExprPlanHost {
         Ok(ast::is_parallel_safe(nptr(root), nptr(n))? != 0)
     }
 }
-pub(super) fn nref<'a>(w: u64) -> Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::PgNode>> {
+pub(crate) fn nref<'a>(w: u64) -> Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::PgNode>> {
     // SAFETY: host callbacks pass live PostgreSQL node pointers encoded as `u64`, or 0.
     unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nptr(w)) }
 }

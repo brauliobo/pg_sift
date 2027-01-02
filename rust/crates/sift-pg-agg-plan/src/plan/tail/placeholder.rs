@@ -112,8 +112,8 @@ fn up_ext_dispatch(
 ) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     let (ap, bp) = (node_ptr(a), node_ptr(b));
-    // SAFETY: every operation receives the node it reads as `a`, or null.
-    let node = unsafe { borrow_node(ap) };
+    // SAFETY: every operation receives the nodes it reads as `a` and `b`, or null.
+    let (node, b_node) = unsafe { (borrow_node(ap), borrow_node(bp)) };
     match op {
         100 => {
             let query = typed(node);
@@ -128,7 +128,7 @@ fn up_ext_dispatch(
         102 => {
             let tl = read::query_target_list(planner_node(&ap)).cast::<c_void>();
             let ge = crate::plan::host::pg::sort_expression(node_ptr(b), tl.cast())?;
-            out[0] = copy_object(unsafe { ungroup_expr_impl(PgRef::from_raw(ap), PgRef::from_raw(ge))? })?;
+            out[0] = copy_object(ungroup_expr_impl(node, unsafe { PgRef::from_raw(ge) })?)?;
             out[1] = nodes::sort_group(b)[0];
         }
         103 => {
@@ -248,8 +248,7 @@ fn up_ext_dispatch(
             let rte_entry =
                 rt_fetch(c as u32, query.rtable()).ok_or_else(|| SiftError::invariant("missing CTE range entry"))?;
             let ct = nodes::cte(b);
-            let cte = unsafe { borrow_node(bp) };
-            let subquery = expressions::copy_node(crate::plan::fields::child!(cte, CommonTableExpr, ctequery))?;
+            let subquery = expressions::copy_node(crate::plan::fields::child!(b_node, CommonTableExpr, ctequery))?;
             let (_, arms) = collect_plain_arms(subquery)?;
             let s = subquery.as_ptr();
             set::cte_refs(required_node(&bp)?, ((ct[3] as i64) - 1) as u64);
@@ -263,8 +262,8 @@ fn up_ext_dispatch(
         }
         116 => {
             let (mut ct, mut ctm, mut cc) = (0u64, PgIntList::NIL, 0u64);
-            for col in list_ptrs(bp) {
-                let (et, etm, ec) = expr_type_mod_coll(unsafe { PgRef::from_raw(col) })?;
+            for col in node_list(b_node).iter() {
+                let (et, etm, ec) = expr_type_mod_coll(col)?;
                 ct = lappend_oid(ct, et)?;
                 ctm = lappend_int(ctm, etm)?;
                 cc = lappend_oid(cc, ec)?;
@@ -285,7 +284,7 @@ fn up_ext_dispatch(
             let lm = read::range_index(planner_node(
                 &list_first(planner_list(&arms.as_ptr().cast())).as_ptr().cast::<c_void>().cast(),
             )) as u32;
-            let (mut stl, mut names) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>());
+            let (mut stl, mut names) = (ptr::null_mut::<PgNode>(), None);
             let keys = node_list(keys);
             let klen = keys.len() as i32;
             let nk = klen + i32::from(de.is_some());
@@ -305,7 +304,7 @@ fn up_ext_dispatch(
                     lappend(planner_list(&stl.cast()), make_tlist_entry(v, rn, pstrdup_bytes(s.as_bytes())?, false)?)?
                         .as_ptr()
                         .cast();
-                names = lappend(planner_list(&names.cast()), make_string_node(s.as_bytes())?)?.as_ptr().cast();
+                names = lappend(crate::plan::pb::node_list(names), make_string_node(s.as_bytes())?)?;
             }
             set::target_list(required_node(&bp)?, stl.cast());
             let srt = required_node::<sys::Query>(&bp)?.rtable();
@@ -335,13 +334,12 @@ fn up_ext_dispatch(
                 }
                 if de.is_some() {
                     rn += 1;
-                    let dex = to_arm_mut(de, rti, &acols)?.as_ptr();
+                    let dex = to_arm_mut(de, rti, &acols)?;
                     let nm = pstrdup_bytes(format!("d{rn}").as_bytes())?;
-                    let te = make_tlist_entry(u64_p(dex), rn, nm, false)?;
+                    let te = make_tlist_entry(u64_p(dex.as_ptr()), rn, nm, false)?;
                     set::target_position(te, i64::from(rn) as u64, rn as u64);
                     let g = crate::plan::host::pg::make_or_copy(7, ptr::null_mut())?;
-                    let ops =
-                        catalog::sort_operators(u64::from(expr_type_mod_coll(unsafe { PgRef::from_raw(dex) })?.0), 1)?;
+                    let ops = catalog::sort_operators(u64::from(expr_type_mod_coll(dex)?.0), 1)?;
                     set::sort_operators(required_node(&g)?, rn as u64, (ops[1] & 0xFFFF_FFFF) | (ops[0] << 32));
                     set::hashable(required_node(&g)?, ops[2]);
                     atl = lappend(planner_list(&atl.cast()), te)?.as_ptr().cast();
@@ -365,12 +363,10 @@ fn up_ext_dispatch(
                 }
                 set::has_aggs(required(aq)?, 1);
                 set::subquery(arm_entry, (aq).as_ptr());
-                set::alias_columns(arm_entry, unsafe { PgListRef::from_raw(list_copy(names.cast())?.cast()) });
+                set::alias_columns(arm_entry, unsafe { PgListRef::from_raw(list_copy(names.as_ptr().cast())?.cast()) });
             }
-            let qrte =
-                rt_fetch(rti, planner_list(&read::query_rtable(planner_node(&ap)).cast())).as_ptr().cast::<c_void>();
-            unsafe {
-                set::alias_columns(live(qrte)?, PgListRef::from_raw(names.cast()));
+            if let Some(qrte) = query.and_then(|q| rt_fetch(rti, q.rtable())) {
+                set::alias_columns(qrte, crate::plan::pb::node_list(names));
             }
             set::target_list(required_node(&ap)?, node_ptr(targets));
             set::having(a, having);

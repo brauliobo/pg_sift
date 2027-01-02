@@ -429,6 +429,10 @@ fn start_ctx<'a>(
     }
     Ok(ConvCtx { cxt, keep, relid, params, input, case_arg: None, zone: None, out, has_insets: false })
 }
+fn scratch_ctx() -> Result<PgMemCtx<'static>, SiftError> {
+    // SAFETY: null parent allocates a child of `CurrentMemoryContext` owned by `PgMemCtx`.
+    Ok(PgMemCtx::small(unsafe { McxtRef::from_raw(ptr::null_mut()) }, c"sift agg vexpr nodes")?)
+}
 pub fn compile_single(
     keep: PgRef<'_, HostMemCtx>,
     expr: Option<PgRef<'_, PgNode>>,
@@ -437,7 +441,7 @@ pub fn compile_single(
     input: &mut CSiftAggInput,
     out: &mut CSiftAggVexprFull,
 ) -> Result<bool, SiftError> {
-    let scratch = PgMemCtx::small(unsafe { McxtRef::from_raw(ptr::null_mut()) }, c"sift agg vexpr nodes")?;
+    let scratch = scratch_ctx()?;
     let mut ctx = start_ctx(scratch.mcxt(), keep, relid, params, input, out)?;
     let root = ctx.conv(expr)?;
     ctx.finish(root, false)
@@ -451,45 +455,42 @@ pub fn compile_quals(
     input: &mut CSiftAggInput,
     out: &mut CSiftAggVexprFull,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `clauses` holds live PG nodes and `ctx.cxt` is owned until deleted below.
-    unsafe {
-        let scratch = PgMemCtx::small(McxtRef::from_raw(ptr::null_mut()), c"sift agg vexpr nodes")?;
-        let mut ctx = start_ctx(scratch.mcxt(), keep, relid, params, input, out)?;
-        let mut root: Option<&CSiftVexprNode> = None;
-        let loop_res = (|| -> Result<Option<bool>, SiftError> {
-            for clause in clauses.iter().flatten() {
-                let Some(cl_ref) = PgRef::from_raw(clause.as_ptr().cast()) else {
-                    continue;
-                };
-                if vx_qual_prepass(keep, cl_ref, params, ctx.out, relid, ctx.input)? {
-                    ctx.has_insets = true;
-                    continue;
-                }
-                let x = ctx.conv(Some(cl_ref))?;
-                if !ConvCtx::is_bool(x) {
-                    ctx.has_insets = false;
-                    return Ok(Some(false));
-                }
-                if root.is_none() {
-                    root = x;
-                } else {
-                    root = ctx.node_args2(SVX_AND, SVEC_BOOL, root, x)?.map(|rr| {
-                        rr.flag = true;
-                        &*rr
-                    });
-                }
+    let scratch = scratch_ctx()?;
+    let mut ctx = start_ctx(scratch.mcxt(), keep, relid, params, input, out)?;
+    let mut root: Option<&CSiftVexprNode> = None;
+    let loop_res = (|| -> Result<Option<bool>, SiftError> {
+        for clause in clauses.iter().flatten() {
+            let Some(cl_ref) = crate::pg::opt_abi(Some(clause)) else {
+                continue;
+            };
+            if vx_qual_prepass(keep, cl_ref, params, ctx.out, relid, ctx.input)? {
+                ctx.has_insets = true;
+                continue;
             }
-            Ok(None)
-        })();
-        match loop_res {
-            Err(e) => Err(e),
-            Ok(Some(false)) => ctx.finish(None, true),
-            Ok(_) => {
-                if root.is_none() && clauses.is_empty() {
-                    return Ok(true);
-                }
-                ctx.finish(root, true)
+            let x = ctx.conv(Some(cl_ref))?;
+            if !ConvCtx::is_bool(x) {
+                ctx.has_insets = false;
+                return Ok(Some(false));
             }
+            if root.is_none() {
+                root = x;
+            } else {
+                root = ctx.node_args2(SVX_AND, SVEC_BOOL, root, x)?.map(|rr| {
+                    rr.flag = true;
+                    &*rr
+                });
+            }
+        }
+        Ok(None)
+    })();
+    match loop_res {
+        Err(e) => Err(e),
+        Ok(Some(false)) => ctx.finish(None, true),
+        Ok(_) => {
+            if root.is_none() && clauses.is_empty() {
+                return Ok(true);
+            }
+            ctx.finish(root, true)
         }
     }
 }

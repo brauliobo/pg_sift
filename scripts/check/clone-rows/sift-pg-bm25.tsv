@@ -25,7 +25,7 @@
 1	const	sift_kernels_avx2_nopdep
 5	enum	Op
 5	fn	add
-7	fn	andnot_into
+5	fn	andnot_into
 17	fn	attr_get_val
 5	fn	bm25a_support_sel_try
 11	fn	c_info_to_meta
@@ -68,7 +68,7 @@
 10	fn	shared
 10	fn	sift_cur_or
 3	fn	sift_deadkeys_clear
-6	fn	sift_deadkeys_note
+4	fn	sift_deadkeys_note
 2	fn	skip
 12	fn	tail_settled
 9	fn	term_mask

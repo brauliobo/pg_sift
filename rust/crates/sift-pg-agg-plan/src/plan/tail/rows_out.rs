@@ -294,7 +294,7 @@ pub fn rows_window_aggs_impl<'pg>(expr: NodeOpt<'pg>) -> Result<crate::pg::NodeO
     let host = PtRestHost::new(&|_, a, b, c, d, _, i| rows_out_ext(None, a, b, c, d, i));
     let mut out = [0u64; 2];
     run_plan_tail_entry(28, &host, &[(expr.as_ptr()) as usize as u64], &mut out)?;
-    Ok(unsafe { PgRef::from_raw(crate::pg::node_ptr(out[0])) })
+    Ok(crate::plan::expr::analyze::nref(out[0]))
 }
 
 pub fn rows_outputs_impl(ap: &mut CAggPlan) -> Result<bool, SiftError> {
@@ -393,22 +393,18 @@ fn ph_ext(plan: NodeOpt<'_>, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64]) -> 
             };
             let mut elem_oj = 0u32;
             let mut preserved = false;
-            // SAFETY: `ap.xseed` is null or a live `CSiftAggExt` with valid `elem_stream`.
-            if !ap.elem_rel.is_null()
-                && !ap.xseed.is_null()
-                && unsafe { agg_ext_stream(&*ap.xseed, ap.elem_stream).left }
-            {
-                let erelid = (nodes::relation(ap.inputs().element)[0] & 0xFFFF) as i32;
-                let joins = ap.inputs().planner.map(|root| root.join_info_list()).unwrap_or_default();
-                for sj in joins.of::<sift_pg_sys::pg::SpecialJoinInfo>() {
-                    if sj.jointype().0 == 1 && sj.min_righthand().contains(erelid as u32) {
-                        elem_oj = sj.ojrelid();
-                        break;
+            // SAFETY: `ap.xseed` is null or a live `CSiftAggExt` with valid `elem_stream` and `ndims`.
+            if let Some(x) = unsafe { ap.xseed.as_ref() } {
+                if !ap.elem_rel.is_null() && agg_ext_stream(x, ap.elem_stream).left {
+                    let erelid = (nodes::relation(ap.inputs().element)[0] & 0xFFFF) as i32;
+                    let joins = ap.inputs().planner.map(|root| root.join_info_list()).unwrap_or_default();
+                    for sj in joins.of::<sift_pg_sys::pg::SpecialJoinInfo>() {
+                        if sj.jointype().0 == 1 && sj.min_righthand().contains(erelid as u32) {
+                            elem_oj = sj.ojrelid();
+                            break;
+                        }
                     }
                 }
-            }
-            // SAFETY: `ap.xseed` is null or a live `CSiftAggExt`.
-            if let Some(x) = unsafe { ap.xseed.as_ref() } {
                 for i in 0..x.ndims as usize {
                     preserved |= agg_star_preserves_dim(x.dim[i].mode);
                 }
@@ -464,7 +460,7 @@ pub(crate) fn below_join_strip_mut(n: NodeOpt<'_>) -> Result<NodeOpt<'_>, SiftEr
     tree::mutate(n, None, |node| {
         if ph_below_join(node) {
             let arg = nodes::placeholder(typed(node))[0];
-            return Ok(Some(below_join_strip_mut(unsafe { PgRef::from_raw(node_ptr(arg)) })?));
+            return Ok(Some(below_join_strip_mut(crate::plan::expr::analyze::nref(arg))?));
         }
         Ok(None)
     })
@@ -498,7 +494,7 @@ fn rewrite_placeholder<'pg>(
     let host = PtRestHost::new(&ext);
     let mut out = [0u64; 3];
     run_plan_tail_entry(entry, &host, &[u64_p(n.as_ptr())], &mut out)?;
-    Ok((out[0] != 0, unsafe { PgRef::from_raw(crate::pg::node_ptr(out[1])) }, out[2] != 0))
+    Ok((out[0] != 0, crate::plan::expr::analyze::nref(out[1]), out[2] != 0))
 }
 
 pub fn placeholder_values_impl(ap: NodeOpt<'_>, n: u64) -> Result<(bool, u64), SiftError> {
@@ -537,7 +533,7 @@ pub(crate) fn placeholder_unwrap_impl<'pg>(
     let host = PtRestHost::new(&|_, a, b, c, d, u, _| ph_ext(None, a, b, c, d, u));
     let mut out = [0u64; 2];
     run_plan_tail_entry(21, &host, &[(root.as_ptr()) as usize as u64, (n.as_ptr()) as usize as u64], &mut out)?;
-    Ok(unsafe { PgRef::from_raw(crate::pg::node_ptr(out[0])) })
+    Ok(crate::plan::expr::analyze::nref(out[0]))
 }
 
 pub(crate) fn placeholder_strip_strict<'pg>(n: NodeOpt<'pg>) -> Result<crate::pg::NodeOpt<'pg>, SiftError> {
@@ -554,7 +550,7 @@ pub(crate) fn placeholder_above_join(n: NodeOpt<'_>) -> Result<NodeOpt<'_>, Sift
     let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
     let mut out = [0u64; 2];
     run_plan_tail_entry(24, &host, &[n.as_ptr() as usize as u64], &mut out)?;
-    Ok(unsafe { PgRef::from_raw(crate::pg::node_ptr(out[0])) })
+    Ok(crate::plan::expr::analyze::nref(out[0]))
 }
 
 pub fn sift_agg_having_filter_push(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, sift_host::SiftError> {

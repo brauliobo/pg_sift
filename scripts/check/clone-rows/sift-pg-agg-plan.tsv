@@ -115,7 +115,7 @@
 10	fn	arm_priced_spill
 9	fn	arms_restore_rs
 8	fn	array_query_finish
-30	fn	asof_plan_path
+29	fn	asof_plan_path
 4	fn	ast_type_layout
 4	fn	attribute_layout
 5	fn	begin_contexts
@@ -149,7 +149,6 @@
 9	fn	dist_notnull_elem_inner
 4	fn	dlen
 6	fn	equivalence_class
-2	fn	eval_rows_mask
 4	fn	evaluate
 9	fn	execute
 8	fn	export_refusals_begin
@@ -193,7 +192,7 @@
 2	fn	jsonb_json_root
 11	fn	jt_has_var
 9	fn	key_slot
-3	fn	keyed_next_start
+2	fn	keyed_next_start
 8	fn	keyed_shm_find
 2	fn	lazy_loc_eq
 4	fn	lc_where_str_mask
@@ -247,7 +246,6 @@
 6	fn	route_exact_cache_get_rs
 8	fn	route_exact_cache_put_rs
 2	fn	rows_k_of_impl
-3	fn	rows_window_aggs_impl
 10	fn	rs_out
 4	fn	rte_fn_raises
 6	fn	run_pipe
@@ -274,7 +272,6 @@
 13	fn	sift_agg_bq_open_uncast
 5	fn	sift_agg_cte_lineage_rewrite
 5	fn	sift_agg_distinct_key_presence
-3	fn	sift_agg_distinct_tests
 7	fn	sift_agg_fuse_plan_may_raise
 12	fn	sift_agg_fuse_session_dependent
 3	fn	sift_agg_genkeys_hash
@@ -285,12 +282,13 @@
 10	fn	sift_agg_join_paths
 13	fn	sift_agg_make_path
 18	fn	sift_agg_null_range_of
+4	fn	sift_agg_nulled_placeholder
 8	fn	sift_agg_pgexpr_bind
 7	fn	sift_agg_pgqual_prepare
 6	fn	sift_agg_prune_grouping_sets
 2	fn	sift_agg_refuse_leave_level
 12	fn	sift_agg_star_elem_pushes
-27	fn	sift_agg_vexpr_quals
+19	fn	sift_agg_vexpr_quals
 6	fn	sift_batch_unregister
 3	fn	sift_f2_tid
 5	fn	sift_gspill_iter_end

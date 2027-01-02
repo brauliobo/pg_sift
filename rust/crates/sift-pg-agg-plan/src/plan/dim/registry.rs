@@ -10,10 +10,13 @@ sift_pg_base::pg_backend_local! {
 }
 pub(super) fn dimcache_retire_key_inner(key: &str) -> (Vec<PgRef<'_, DimEnt>>, Vec<PgRef<'_, HostMemCtx>>) {
     let (dead, drops) = DIM_CACHE.with(|c| c.borrow_mut().retire_by_key(key));
-    (
-        dead.into_iter().filter_map(|p| unsafe { PgRef::from_raw(p as *const _) }).collect(),
-        drops.into_iter().filter_map(|p| unsafe { PgRef::from_raw(p as *const _) }).collect(),
-    )
+    // SAFETY: `DIM_CACHE` stores live backend-local `DimEnt` and `HostMemCtx` pointers.
+    unsafe {
+        (
+            dead.into_iter().filter_map(|p| PgRef::from_raw(p as *const _)).collect(),
+            drops.into_iter().filter_map(|p| PgRef::from_raw(p as *const _)).collect(),
+        )
+    }
 }
 pub(super) fn dimcache_publish_inner(entry: &DimEnt) {
     let hashes = if entry.stamps.is_empty() {

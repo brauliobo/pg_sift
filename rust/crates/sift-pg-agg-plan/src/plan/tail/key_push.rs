@@ -78,7 +78,7 @@ fn build_grouped_sub(
     rti: u32,
     MarkJoin { eqs, rest, extra }: MarkJoin<NodeOpt<'_>>,
 ) -> Result<(u64, u64), SiftError> {
-    let (mut names, mut on, mut mark_col) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>(), 0u64);
+    let (mut names, mut on, mut mark_col) = (None, ptr::null_mut::<PgNode>(), 0u64);
     set::query_quals(required(g)?, if rest.is_none() { 0 } else { make_ands_explicit(rest)? });
     for eq in node_list(eqs).iter() {
         let (inner, outer, inner_left) = mark_operands(eq)?;
@@ -97,9 +97,9 @@ fn build_grouped_sub(
     }
     if let Some(MarkEquality { inner: extra_in, outer: extra_out, opno: extra_op, coll: extra_coll }) = extra {
         let q0 = read::from_quals(planner_node(&read::query_jointree(typed(g)).cast()));
-        let nq = make_and_qual(unsafe { PgRef::from_raw(q0.cast()) }, unsafe {
-            PgRef::from_raw(node_ptr(make_null_test(copy_object(extra_in)?, true, -1)?))
-        })?;
+        let nt = node_ptr(make_null_test(copy_object(extra_in)?, true, -1)?);
+        let (q0_ref, nt_ref) = unsafe { (PgRef::from_raw(q0.cast()), PgRef::from_raw(nt)) };
+        let nq = make_and_qual(q0_ref, nt_ref)?;
         set::query_quals(required(g)?, nq);
         let v = add_mark_group_key(g, rti, extra_in)?;
         on = lappend(
@@ -115,15 +115,14 @@ fn build_grouped_sub(
         let t = nodes::target_entry(crate::plan::join::pg::u64_p(te));
         let nm =
             if t[3] != 0 { node_ptr(t[3]) } else { (pstrdup_bytes(format!("c{}", t[1] as i64).as_bytes())?).as_ptr() };
-        names = lappend(planner_list(&names.cast()), throwing::make_string(unsafe { PgRef::from_raw(nm.cast()) })?)?
-            .as_ptr()
-            .cast();
+        names =
+            lappend(crate::plan::pb::node_list(names), throwing::make_string(unsafe { PgRef::from_raw(nm.cast()) })?)?;
     }
     let rte_entry = required(rte)?;
     set::rte_kind(rte_entry, RTEKind::RTE_SUBQUERY);
     set::subquery(required(rte)?, g.as_ptr());
     set::from_entry(rte_entry);
-    set::eref(required(rte)?, make_alias(b"sift_mark", unsafe { PgRef::from_raw(names.cast()) })?);
+    set::eref(required(rte)?, make_alias(b"sift_mark", names)?);
     Ok(((on) as usize as u64, mark_col))
 }
 impl<'pg> MarkHost for PgCteHost<'pg> {
@@ -302,17 +301,17 @@ fn filter_qual<'pg>(ap: &mut CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, 
     } else {
         false
     };
-    if on_elem {
-        return Ok(unsafe {
-            borrow_node(crate::plan::unnest::elements_quals::elem_qual_inner(ap, c, false)?.as_ptr())
-        });
-    }
-    let pq = presence_qual(ap, c)?;
-    if pq.is_some() {
-        return Ok(pq);
-    }
-    let jt = cols_api::plan_json_vars_or_test_rs(ap.as_node_mut(), c.as_ptr() as usize as u64, true, true)?;
-    Ok(unsafe { borrow_node(index_qual_impl(ap, jt)?.as_ptr()) })
+    let res = if on_elem {
+        crate::plan::unnest::elements_quals::elem_qual_inner(ap, c, false)?.as_ptr()
+    } else {
+        let pq = presence_qual(ap, c)?;
+        if pq.is_some() {
+            return Ok(pq);
+        }
+        let jt = cols_api::plan_json_vars_or_test_rs(ap.as_node_mut(), c.as_ptr() as usize as u64, true, true)?;
+        index_qual_impl(ap, jt)?.as_ptr()
+    };
+    Ok(unsafe { borrow_node(res) })
 }
 fn derived_qual<'pg>(ap: &mut CAggPlan, e: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     if expr_type_mod_coll(e)?.0 != BOOLOID {
@@ -338,28 +337,16 @@ fn run_filter_pt<'pg>(entry: u32, ap: &'pg mut CAggPlan, clause: u64) -> Result<
         let mut out = [0u64; 4];
         let mut ap_guard = ap_cell.borrow_mut();
         let ap: &mut CAggPlan = *ap_guard;
+        let a_node = || unsafe { PgRef::from_raw(node_ptr(a)) };
         match d {
-            2 => {
-                out[0] = filter_qual(
-                    ap,
-                    crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(&crate::pg::node_ptr(a))),
-                )?
-                .as_ptr() as usize as u64
-            }
+            2 => out[0] = filter_qual(ap, a_node())?.as_ptr() as usize as u64,
             3 => out[0] = cols_api::plan_json_vars_or_test_rs(ap.as_node_mut(), a, true, false)?,
-            4 => {
-                out[0] = unsafe { unnest_test_qual_impl(ap, PgRef::from_raw(node_ptr(a)))? }
-                    .map_or(0, |q| q.as_ptr() as usize as u64)
-            }
+            4 => out[0] = unnest_test_qual_impl(ap, a_node())?.map_or(0, |q| q.as_ptr() as usize as u64),
             5 => {
                 let rel = plan_rel_impl(ap)?;
                 let mut rest = None;
-                let quals = crate::plan::pb::join_star::tests_contains_quals_rs(
-                    ap.as_node(),
-                    unsafe { PgRef::from_raw(node_ptr(a)) },
-                    &mut rest,
-                )?
-                .map_or(ptr::null_mut(), PgRef::as_ptr);
+                let quals = crate::plan::pb::join_star::tests_contains_quals_rs(ap.as_node(), a_node(), &mut rest)?
+                    .map_or(ptr::null_mut(), PgRef::as_ptr);
                 let rest = rest.map_or(ptr::null_mut(), PgRef::as_ptr);
                 let tests = if !quals.is_null() && !rest.is_null() {
                     crate::plan::qual::contains::contains_quals(Some(&rel), planner_node(&rest))?.as_ptr()
@@ -368,13 +355,7 @@ fn run_filter_pt<'pg>(entry: u32, ap: &'pg mut CAggPlan, clause: u64) -> Result<
                 };
                 out = [(quals) as usize as u64, (rest) as usize as u64, (tests) as usize as u64, 0];
             }
-            6 => {
-                out[0] = derived_qual(
-                    ap,
-                    crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(&crate::pg::node_ptr(a))),
-                )?
-                .as_ptr() as usize as u64
-            }
+            6 => out[0] = derived_qual(ap, a_node())?.as_ptr() as usize as u64,
             7 => out[0] = (index_qual_impl(ap, a)?.as_ptr()) as usize as u64,
             8 => ap.in_filter = a != 0,
             9 => {
@@ -594,9 +575,6 @@ fn build_key_filter_rs(
                     break;
                 }
             }
-            if !dup {
-                uniq.push(unsafe { PgRef::from_raw(crate::pg::node_ptr(cp)) });
-            }
         } else {
             let h = catalog::image_hash(k[3], u64::from(bv), len)? as u32;
             let ent = buckets.entry(h).or_default();
@@ -609,8 +587,10 @@ fn build_key_filter_rs(
             }
             if !dup {
                 ent.push(uniq.len());
-                uniq.push(unsafe { PgRef::from_raw(crate::pg::node_ptr(cp)) });
             }
+        }
+        if !dup {
+            uniq.push(unsafe { PgRef::from_raw(crate::pg::node_ptr(cp)) });
         }
     }
     if uniq.is_empty() {
@@ -724,8 +704,8 @@ fn build_values_and_join_rs(
     }
     unsafe {
         set::column_types(rte_val_entry, PgOidList::from_raw(node_ptr(ct).cast()), ctm);
+        set::eref(required_node(&rte_val)?, make_alias(b"_sift_ub", PgRef::from_raw(val_names))?);
     }
-    set::eref(required_node(&rte_val)?, make_alias(b"_sift_ub", unsafe { PgRef::from_raw(val_names) })?);
     let mut refs = PgListRef::NIL;
     let _ = collect_union_arms_impl(
         q,
@@ -764,14 +744,14 @@ fn build_values_and_join_rs(
         }
         vlists = (lappend(planner_list(&vlists.cast()), (row) as usize as u64)?).as_ptr().cast();
     }
-    unsafe {
-        set::column_values(rte_val_entry, PgOidList::from_raw(node_ptr(cc).cast()), PgListRef::from_raw(vlists.cast()));
-    }
     let rte_sub = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
     let rte_sub_entry = required_node(&rte_sub)?;
     set::rte_kind(rte_sub_entry, RTEKind::RTE_SUBQUERY);
     set::subquery(required_node(&rte_sub)?, inner.as_ptr().cast());
-    set::eref(required_node(&rte_sub)?, make_alias(b"_sift_ua", unsafe { PgRef::from_raw(sub_names) })?);
+    unsafe {
+        set::column_values(rte_val_entry, PgOidList::from_raw(node_ptr(cc).cast()), PgListRef::from_raw(vlists.cast()));
+        set::eref(required_node(&rte_sub)?, make_alias(b"_sift_ua", PgRef::from_raw(sub_names))?);
+    }
     set::from_entry(rte_sub_entry);
     let rte_join = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
     let rte_join_entry = required_node(&rte_join)?;

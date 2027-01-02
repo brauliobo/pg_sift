@@ -78,7 +78,7 @@ fn deep_mutator<'pg>(
                         let rec = ((ct[2] >> 8) & 1) != 0;
                         let rc = ct[3] as i64 as i32;
                         let csub = crate::plan::fields::child!(cte, CommonTableExpr, ctequery);
-                        if cstr_eq(unsafe { PgRef::from_raw(node_ptr(ct[0])) }, unsafe { PgRef::from_raw(cname) })
+                        if unsafe { cstr_eq(PgRef::from_raw(node_ptr(ct[0])), PgRef::from_raw(cname)) }
                             && !rec
                             && (mat == 2 || (rc == 1 && mat != 1))
                             && pullable_sub(csub)?
@@ -213,8 +213,8 @@ fn lp_ext_dispatch(
 ) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     let (ap, bp) = (node_ptr(a), node_ptr(b));
-    // SAFETY: every operation receives the query or expression it rewrites as `a`, or null.
-    let node = unsafe { borrow_node(ap) };
+    // SAFETY: every operation receives the query or expression it rewrites as `a` and `b`, or null.
+    let (node, b_node) = unsafe { (borrow_node(ap), borrow_node(bp)) };
     match op {
         300 => out[0] = crate::plan::fields::child!(&ap, Query, group_clause).as_ptr() as u64,
         301 => {
@@ -252,8 +252,10 @@ fn lp_ext_dispatch(
                 PgListRef::NIL,
                 true,
             )?;
-            list_free(unsafe { PgRef::from_raw(parents.cast()) })?;
-            list_free(unsafe { PgRef::from_raw(kept.cast()) })?;
+            unsafe {
+                list_free(PgRef::from_raw(parents.cast()))?;
+                list_free(PgRef::from_raw(kept.cast()))?;
+            }
             bms_free(read)?;
             out[0] = u64::from(r1 || r2);
         }
@@ -264,7 +266,7 @@ fn lp_ext_dispatch(
         305 => {
             let mut levels = vec![node];
             let mut unsf = false;
-            let e = deep_mutator(unsafe { borrow_node(bp) }, &mut levels, &mut unsf)?;
+            let e = deep_mutator(b_node, &mut levels, &mut unsf)?;
             out[0] = if unsf { 0 } else { u64_p(e.as_ptr()) };
         }
         306 => {

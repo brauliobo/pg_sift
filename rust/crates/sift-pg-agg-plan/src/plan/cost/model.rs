@@ -219,8 +219,8 @@ struct BorrowedCardQuery<'a> {
 }
 impl<'a> BorrowedCardQuery<'a> {
     fn from_c(q: &'a SiftCardQuery) -> Self {
-        let preds = unsafe { c_slice(q.preds, q.npreds as usize) };
-        let payload_cols = unsafe { c_slice(q.payload_cols, q.npayload as usize) };
+        let (preds, payload_cols) =
+            unsafe { (c_slice(q.preds, q.npreds as usize), c_slice(q.payload_cols, q.npayload as usize)) };
         Self {
             preds,
             has_window: q.has_window,
