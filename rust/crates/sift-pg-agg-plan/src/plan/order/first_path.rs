@@ -274,12 +274,12 @@ fn make_first_path<'a>(
         Ok(Some((p, rows, ca.index1)))
     }
 }
-pub unsafe extern "C" fn sift_agg_first_upper_paths(
-    root: *mut sift_abi::HostPlannerInfo,
+pub extern "C" fn sift_agg_first_upper_paths(
+    root: Option<PgRef<'_, PlannerInfo>>,
     stage: u32,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    output_rel: *mut sift_abi::HostRelOptInfo,
-    _extra: *mut c_void,
+    input_rel: Option<PgRef<'_, RelOptInfo>>,
+    output_rel: Option<PgRef<'_, RelOptInfo>>,
+    _extra: crate::pg::NodeOpt<'_>,
 ) {
     rs_void(|| unsafe {
         if stage != UPPERREL_DISTINCT {
@@ -289,14 +289,10 @@ pub unsafe extern "C" fn sift_agg_first_upper_paths(
         if !gucs.flag0 {
             return Ok(());
         }
-        let (Some(root_r), Some(in_rel), Some(out_rel)) = (
-            PgRef::<PlannerInfo>::from_raw(root.cast()),
-            PgRef::<RelOptInfo>::from_raw(input_rel.cast()),
-            PgRef::<RelOptInfo>::from_raw(output_rel.cast()),
-        ) else {
+        let (Some(root_r), Some(in_rel), Some(out_rel)) = (root, input_rel, output_rel) else {
             return Ok(());
         };
-        let a = ca::Paths { arg0: root.cast(), arg4: input_rel.cast(), ..Default::default() }.run()?;
+        let a = ca::Paths { arg0: root_r.as_ptr().cast(), arg4: in_rel.as_ptr().cast(), ..Default::default() }.run()?;
         let Some(q) = PgRef::<Query>::from_raw(a.arg1.cast()) else {
             return Ok(());
         };

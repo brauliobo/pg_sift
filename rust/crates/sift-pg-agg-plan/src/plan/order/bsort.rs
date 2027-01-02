@@ -479,8 +479,8 @@ pub unsafe extern "C" fn sift_bsort_end(s: *mut CSiftBlockSort) {
 pub unsafe extern "C" fn sift_bsort_spilled(s: *const CSiftBlockSort) -> bool {
     unsafe { entry::run(ptr::null_mut(), || Ok(bsort_mut(PgRef::from_raw(s.cast()))?.spilled())) }
 }
-pub unsafe extern "C" fn sift_bsort_nrows(s: *const CSiftBlockSort) -> u64 {
-    unsafe { entry::run(ptr::null_mut(), || Ok(bsort_mut(PgRef::from_raw(s.cast()))?.total_rows)) }
+pub extern "C" fn sift_bsort_nrows(s: NodeOpt<'_>) -> u64 {
+    unsafe { entry::run(ptr::null_mut(), || Ok(bsort_mut(s)?.total_rows)) }
 }
 pub unsafe extern "C" fn sift_bsort_spilled_bytes(s: *const CSiftBlockSort) -> u64 {
     unsafe { entry::run(ptr::null_mut(), || Ok(bsort_mut(PgRef::from_raw(s.cast()))?.spilled_bytes)) }

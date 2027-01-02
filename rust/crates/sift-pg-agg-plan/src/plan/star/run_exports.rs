@@ -99,7 +99,7 @@ pub fn sift_agg_star_immutable(r: &CSiftAggStarRun) -> bool {
     let x = r.ext();
     (0..(x.ndims as usize)).all(|d| !star_shape_preserves_dim(x.dim[d].mode))
 }
-pub unsafe fn sift_agg_star_reusable(r: &CSiftAggStarRun) -> bool {
+pub fn sift_agg_star_reusable(r: &CSiftAggStarRun) -> bool {
     unsafe {
         s1_pg_call(false, || {
             let x = (&*r).ext();
@@ -197,20 +197,19 @@ pub unsafe extern "C" fn sift_agg_star_next_raw(r: *mut CSiftAggStarRun) -> bool
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_star_dim_ps(r: *const CSiftAggStarRun, d: c_int) -> *mut c_void {
-    if r.is_null() || d < 0 {
-        return ptr::null_mut();
+pub extern "C" fn sift_agg_star_dim_ps(r: Option<&CSiftAggStarRun>, d: c_int) -> *mut c_void {
+    let Some(rr) = r else { return ptr::null_mut() };
+    if d >= 0 && d < rr.ext().ndims {
+        rr.ps(d as usize).map_or(ptr::null_mut(), |p| p.as_ptr().cast())
+    } else {
+        ptr::null_mut()
     }
-    let rr = unsafe { &*r };
-    if d < rr.ext().ndims { rr.ps(d as usize).map_or(ptr::null_mut(), |p| p.as_ptr().cast()) } else { ptr::null_mut() }
 }
-pub unsafe extern "C" fn sift_agg_star_dim_states(r: *const CSiftAggStarRun) -> *const c_void {
-    if r.is_null() {
-        return ptr::null();
-    }
+pub extern "C" fn sift_agg_star_dim_states(r: Option<&CSiftAggStarRun>) -> *const c_void {
+    let Some(rr) = r else { return ptr::null() };
     unsafe {
         s1_pg_call(ptr::null(), || {
-            Ok(star_leaves::aggstarrun_css_fields(PgRef::from_raw(r as *mut PgNode))?.as_ptr().cast_const().cast())
+            Ok(star_leaves::aggstarrun_css_fields(rr.as_node())?.as_ptr().cast_const().cast())
         })
     }
 }

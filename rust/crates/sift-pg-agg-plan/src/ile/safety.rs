@@ -91,8 +91,8 @@ pub fn query_one_row_impl(node: Query<'_>) -> Found {
 pub fn aggref_raises_impl(call: Expr<'_>) -> Found {
     call.and_then(PgRef::cast).map_or(Ok(false), |call| outputs::aggregate_raises(call, false))
 }
-pub unsafe extern "C" fn agg_aggref_raises(call: *const PgNode) -> bool {
-    ile_pg_entry!(true, { aggref_raises_impl(crate::pg::planner_node(&call.cast_mut().cast())) })
+pub extern "C" fn agg_aggref_raises(call: Expr<'_>) -> bool {
+    ile_pg_entry!(true, { aggref_raises_impl(call) })
 }
 pub fn agg_aggref_trans_raises(call: Expr<'_>) -> Found {
     call.and_then(PgRef::cast).map_or(Ok(false), |call| outputs::aggregate_raises(call, true))

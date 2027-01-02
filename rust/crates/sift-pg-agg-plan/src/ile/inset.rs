@@ -20,8 +20,9 @@ use sift_pg_bm25::planner_maintenance::plan::path::dict_cost;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg as sys;
 /* ---- 1. Inset & array helpers ---- */
-pub unsafe extern "C" fn sift_agg_inset_index(keep: *mut sift_abi::HostMemCtx, s: *mut CSiftAggInSet) {
-    ile_pg_entry!((), { unsafe { host_result!(sift_rs_agg_inset_index(keep, s)) } })
+pub extern "C" fn sift_agg_inset_index(keep: McxtRef<'_>, s: Option<&mut CSiftAggInSet>) {
+    let Some(s) = s else { return };
+    ile_pg_entry!((), { unsafe { host_result!(sift_rs_agg_inset_index(keep.as_ptr(), s)) } })
 }
 pub(super) unsafe fn array<'p>(value: u64) -> Result<PgRef<'p, sys::ArrayType>, SiftError> {
     unsafe { planner::live(sift_pg_base::pg::guard(|| sys::pg_detoast_datum(sys::DatumGetPointer(value as usize)))?) }
@@ -237,29 +238,34 @@ pub unsafe extern "C" fn sift_agg_inset_of(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_text_cost(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
-    text: *mut c_void,
-    quals: *mut c_void,
-    arms: *mut PgList,
-    touch: *mut f64,
+pub extern "C" fn sift_agg_text_cost(
+    root: Option<PgRef<'_, sys::PlannerInfo>>,
+    rel: Option<PgRef<'_, sys::RelOptInfo>>,
+    text: crate::pg::NodeOpt<'_>,
+    quals: PgListRef<'_, sift_pg_sys::Node>,
+    arms: PgListRef<'_, sift_pg_sys::Node>,
+    touch: Option<&mut f64>,
 ) -> f64 {
     ile_pg_entry!(0.0, {
+        let Some(root) = root else { return Ok(0.0) };
+        let Some(rel) = rel else { return Ok(0.0) };
         let mut queries = PgListRef::NIL;
-        for arm in crate::plan::host::client::list_ptrs(arms.cast()).map(|p| p.cast::<PgList>()) {
-            queries = crate::ile::pg::list_concat(queries, unsafe { PgListRef::from_raw(arm.cast()) })?;
+        for arm in arms.iter().flatten() {
+            if let Some(list) = arm.list() {
+                queries = crate::ile::pg::list_concat(queries, list)?;
+            }
         }
-        let rw = native::rel_info_raw(rel as *mut _)?;
+        let rw = native::rel_info_raw(rel.as_ptr().cast())?;
         let tuples = f64::from_bits(rw[4]);
         let g = crate::ile::pg::pg_globals()?;
-        // SAFETY: the planner state and its clauses are live.
-        let sel =
-            unsafe { planner::selectivity(planner::live(root)?, PgListRef::from_raw(quals.cast()), rw[0] as u32)? };
-        let dc = dict_cost(unsafe { planner::live(text)? }, queries)?;
+        let sel = planner::selectivity(root, quals, rw[0] as u32)?;
+        let Some(text) = text else { return Ok(0.0) };
+        let dc = dict_cost(text, queries)?;
         let (cost, touched) =
             sift_agg_exec::inset::text_bridge_cost(tuples, g.granule_rows, sel, dc, g.cpu_operator_cost);
-        unsafe { sift_pg_base::guard::write_opt(touch, touched) };
+        if let Some(touch) = touch {
+            *touch = touched;
+        }
         Ok(cost)
     })
 }

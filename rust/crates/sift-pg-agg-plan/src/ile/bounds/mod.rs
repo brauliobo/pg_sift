@@ -192,20 +192,9 @@ impl<'a> Facts<'a> {
     }
 }
 
-/// # Safety
-/// `node` is null or a live node.
-pub(super) unsafe extern "C" fn agg_date_in_range(node: *mut PgNode, low: i32, high: i32) -> bool {
-    ile_pg_entry!(false, {
-        // SAFETY: the caller gives a live node.
-        let date = unsafe { PgRef::from_raw(node.cast()) };
-        Facts::NONE.has_date_in(date, Range::new(low.into(), high.into()), false)
-    })
+pub(super) extern "C" fn agg_date_in_range(node: Expr<'_>, low: i32, high: i32) -> bool {
+    ile_pg_entry!(false, { Facts::NONE.has_date_in(node, Range::new(low.into(), high.into()), false) })
 }
-/// # Safety
-/// `node` is null or a live node.
-pub(super) unsafe extern "C" fn agg_int_const_in(node: *mut PgNode, low: i64, high: i64, null_ok: bool) -> bool {
-    // SAFETY: the caller gives a live node.
-    ile_pg_entry!(false, {
-        Ok(is_constant_in(unsafe { PgRef::from_raw(node.cast()) }, Range::new(low, high), null_ok))
-    })
+pub(super) extern "C" fn agg_int_const_in(node: Expr<'_>, low: i64, high: i64, null_ok: bool) -> bool {
+    ile_pg_entry!(false, { Ok(is_constant_in(node, Range::new(low, high), null_ok)) })
 }

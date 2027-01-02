@@ -256,8 +256,9 @@ pub(crate) fn osa_hold_impl(agen: &AggGen, ga: &AggGenAgg) -> Result<(), SiftErr
     }
 }
 
-pub unsafe extern "C" fn agg_osa_hold(agen: *mut sift_abi::handles::AggGen, ga: *mut sift_abi::handles::AggGenAgg) {
-    rs_void(|| unsafe { osa_hold_impl(&*agen, &*ga) });
+pub extern "C" fn agg_osa_hold(agen: Option<&AggGen>, ga: Option<&AggGenAgg>) {
+    let (Some(agen), Some(ga)) = (agen, ga) else { return };
+    rs_void(|| osa_hold_impl(agen, ga));
 }
 
 pub fn agg_osa_put(ga: &AggGenAgg, sid: u32, out: &mut Acc, buf: &mut CSiftHugeBytes) -> Result<bool, SiftError> {
@@ -370,6 +371,7 @@ pub(crate) fn osa_release_impl(ga: &AggGenAgg) -> Result<(), SiftError> {
     }
 }
 
-pub unsafe extern "C" fn agg_osa_release(ga: *mut sift_abi::handles::AggGenAgg) {
-    rs_void(|| unsafe { osa_release_impl(&*ga) });
+pub extern "C" fn agg_osa_release(ga: Option<&AggGenAgg>) {
+    let Some(ga) = ga else { return };
+    rs_void(|| osa_release_impl(ga));
 }

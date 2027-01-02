@@ -408,10 +408,11 @@ pub(crate) fn json_cast_order_ok_impl(p: &CAggPlan) -> Result<bool, SiftError> {
     let mut h = OrderBridge(PgAstBridge, p);
     Ok(!h.plan_has_json_work(raw)? || json_cast_order_ok(&mut h, raw)?)
 }
-pub unsafe extern "C" fn sift_agg_json_cast_order_ok(p: *mut c_void) -> bool {
+pub extern "C" fn sift_agg_json_cast_order_ok(p: Option<&CAggPlan>) -> bool {
+    let Some(p) = p else { return false };
     unsafe {
         pg_global::result_out(false, |ok| {
-            *ok = json_cast_order_ok_impl(&*p.cast::<CAggPlan>())?;
+            *ok = json_cast_order_ok_impl(p)?;
             Ok(())
         })
     }

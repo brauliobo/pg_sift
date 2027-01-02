@@ -260,32 +260,39 @@ pub fn list_hash_impl(l: PgListRef<'_, Node>) -> Result<u64, SiftError> {
     Ok(h)
 }
 /* ---- jsonb/jsonpath literal leaves ---- */
-pub(super) unsafe extern "C" fn jsonb_lit(v: *const sys::JsonbValue, lit: *mut CLit) -> bool {
-    let Some(value) = jsonpath::json_literal(unsafe { &*v }) else { return false };
-    unsafe { *lit = value };
+pub(super) extern "C" fn jsonb_lit(v: Option<&sys::JsonbValue>, lit: Option<&mut CLit>) -> bool {
+    let (Some(v), Some(lit)) = (v, lit) else { return false };
+    let Some(value) = jsonpath::json_literal(v) else { return false };
+    *lit = value;
     true
 }
 
-pub(super) unsafe extern "C" fn jsonpath_lit(
-    v: *const sys::JsonPathItem,
-    vars: *mut sys::Jsonb,
-    lit: *mut CLit,
+pub(super) extern "C" fn jsonpath_lit(
+    v: Option<&sys::JsonPathItem>,
+    vars: Option<PgRef<'_, sys::Jsonb>>,
+    lit: Option<&mut CLit>,
 ) -> bool {
     ile_pg_entry!(false, {
-        let Some(value) = (unsafe { jsonpath::path_literal(&*v, PgRef::from_raw(vars))? }) else { return Ok(false) };
-        unsafe { *lit = value };
+        let (Some(v), Some(lit)) = (v, lit) else { return Ok(false) };
+        let Some(value) = jsonpath::path_literal(v, vars)? else { return Ok(false) };
+        *lit = value;
         Ok(true)
     })
 }
 
-pub(super) unsafe extern "C" fn jsonpath_key(v: *const sys::JsonPathItem) -> *mut c_char {
-    ile_pg_entry!(ptr::null_mut(), { jsonpath::path_key(unsafe { &*v }).map(PgRefOpt::as_ptr) })
+pub(super) extern "C" fn jsonpath_key(v: Option<&sys::JsonPathItem>) -> *mut c_char {
+    ile_pg_entry!(ptr::null_mut(), {
+        let Some(v) = v else { return Ok(ptr::null_mut()) };
+        jsonpath::path_key(v).map(PgRefOpt::as_ptr)
+    })
 }
 
-pub(super) unsafe extern "C" fn jsonpath_vars(vars: *const sys::Node, ok: *mut bool) -> *const sys::Jsonb {
+pub(super) extern "C" fn jsonpath_vars(vars: Option<PgRef<'_, sys::Node>>, ok: Option<&mut bool>) -> *const sys::Jsonb {
     ile_pg_entry!(ptr::null(), {
-        let object = jsonpath::variables(unsafe { PgRef::from_raw(vars) })?;
-        unsafe { *ok = object.is_some() };
+        let object = jsonpath::variables(vars)?;
+        if let Some(ok) = ok {
+            *ok = object.is_some();
+        }
         Ok(object.flatten().as_ptr().cast_const())
     })
 }
@@ -372,11 +379,11 @@ pub(crate) fn packed_expr_matches(n: Expr<'_>, volatile_only: bool) -> Result<bo
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_session_dependent(n: *mut PgNode) -> bool {
-    ile_pg_entry!(false, { packed_expr_matches(planner_node(&n), false) })
+pub extern "C" fn sift_agg_session_dependent(n: Expr<'_>) -> bool {
+    ile_pg_entry!(false, { packed_expr_matches(n, false) })
 }
-pub unsafe extern "C" fn sift_agg_packed_has_volatile(n: *mut PgNode) -> bool {
-    ile_pg_entry!(false, { packed_expr_matches(planner_node(&n), true) })
+pub extern "C" fn sift_agg_packed_has_volatile(n: Expr<'_>) -> bool {
+    ile_pg_entry!(false, { packed_expr_matches(n, true) })
 }
 pub(crate) fn order_callback<T>(
     relid: u32,
