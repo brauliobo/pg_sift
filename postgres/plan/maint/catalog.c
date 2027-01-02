@@ -157,7 +157,6 @@ SiftStatus sift_ile_atttype(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *e
 			(get_atttypetypmodcoll((Oid)arg0, (AttrNumber)arg1, &a, &m, &b), p3(out, a, (uint64)(int64)m, b));
 	); }
 
-/* `sift_ile_type_info` lives in `postgres/ast/fast.c`. */
 SiftStatus sift_ile_type_cache(uint64 arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		TypeCacheEntry *tc =
 			lookup_type_cache((Oid)arg0, TYPECACHE_BTREE_OPFAMILY | TYPECACHE_CMP_PROC | TYPECACHE_HASH_PROC |
@@ -178,7 +177,6 @@ SiftStatus sift_ile_record_types(uint64 arg0, Oid *arg1, uint64 arg2, uint64 *ou
 		out[0] = ((uint64)n);
 	); }
 
-/* `sift_ile_operators` lives in `postgres/ast/fast.c`. */
 
 SiftStatus sift_ile_populated(uint64 arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		HeapTuple t = SearchSysCache1(arg0 == 0	  ? RELOID

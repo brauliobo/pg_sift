@@ -1,26 +1,14 @@
-use crate::guard::call_host;
 use core::ffi::{CStr, c_int};
 use core::ptr;
-use sift_abi::{PgList, PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::{ast, pg_try_call, server};
 use sift_pg_base::sys::pg;
 
 const FRAMEOPTION_DEFAULTS: c_int = 0x0422;
 
-sift_pg_base::pg_status! {
-    fn sift_ast_volatile(node: *mut PgNode, out: *mut u64);
-    fn sift_ast_mutable(node: *mut PgNode, out: *mut u64);
-}
-
 unsafe extern "C" {
     fn sift_pg_node_tag_code(n: *const PgNode) -> c_int;
-}
-#[inline]
-fn ast_result(call: impl FnOnce(&mut u64, &mut SiftErrBuf) -> SiftStatus) -> Result<u64, SiftError> {
-    let mut out = 0;
-    call_host(|eb| call(&mut out, eb))?;
-    Ok(out)
 }
 
 #[inline]
@@ -76,14 +64,31 @@ macro_rules! ast_try_id2 {
     };
 }
 
-#[inline]
-pub fn volatile(node: *const PgNode) -> Result<u64, SiftError> {
-    ast_result(|out, eb| unsafe { sift_ast_volatile(node.cast_mut(), out, eb) })
-}
-
-#[inline]
-pub fn mutable(node: *const PgNode) -> Result<u64, SiftError> {
-    ast_result(|out, eb| unsafe { sift_ast_mutable(node.cast_mut(), out, eb) })
+ast_try_node! {
+    volatile(n) => {
+        if n.is_null()
+            || matches!(
+                (*n.cast::<pg::Node>()).type_,
+                pg::NodeTag::T_Var | pg::NodeTag::T_Const | pg::NodeTag::T_Param
+            )
+        {
+            0
+        } else {
+            u64::from(pg::contain_volatile_functions(n.cast_mut().cast()))
+        }
+    };
+    mutable(n) => {
+        if n.is_null()
+            || matches!(
+                (*n.cast::<pg::Node>()).type_,
+                pg::NodeTag::T_Var | pg::NodeTag::T_Const | pg::NodeTag::T_Param
+            )
+        {
+            0
+        } else {
+            u64::from(pg::contain_mutable_functions(n.cast_mut().cast()))
+        }
+    };
 }
 
 ast_read_fn! {

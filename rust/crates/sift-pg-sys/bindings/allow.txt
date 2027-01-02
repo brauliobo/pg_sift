@@ -1548,6 +1548,11 @@ get_attstatsslot
 get_atttype
 get_atttypetypmodcoll
 get_base_element_type
+get_multirange_range
+get_range_subtype
+get_typsubscript
+type_is_multirange
+type_is_range
 get_bit
 get_collation_isdeterministic
 get_commutator

@@ -4,7 +4,10 @@
 #include "access/transam.h"
 #include "catalog/pg_aggregate.h"
 #include "catalog/pg_index.h"
+#include "catalog/pg_language_d.h"
+#include "catalog/pg_namespace_d.h"
 #include "catalog/pg_proc.h"
+#include "utils/syscache.h"
 #include "optimizer/appendinfo.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/prep.h"
@@ -293,6 +296,21 @@ uint64 sift_ap_scan_order(const CustomScan *p) {
 	return (m == &sift_agg_plan_methods || m == &sift_agg_stream_plan_methods) ? 1 : (m == &sift_agg_ordered_plan_methods || m == &sift_agg_topn_plan_methods) ? 2 : m == &sift_agg_two_plan_methods ? 3 : 0;
 }
 uint64 sift_ap_struct_size(uint64 id) { return id < lengthof(ap_sizes) ? ap_sizes[id] : 0; }
+bool sift_ap_lookup_proc_row(Oid fn, uint64 *flags, uint64 *ns, uint64 *is_gs)
+{
+	HeapTuple tp = SearchSysCache1(PROCOID, ObjectIdGetDatum(fn));
+	Form_pg_proc pf = HeapTupleIsValid(tp) ? (Form_pg_proc) GETSTRUCT(tp) : NULL;
+
+	if (pf == NULL)
+		return false;
+	*flags = (pf->proisstrict ? 1ULL : 0ULL) | (pf->provolatile == PROVOLATILE_IMMUTABLE ? 2ULL : 0ULL) |
+			 (pf->prolang == SQLlanguageId ? 4ULL : 0ULL) | (pf->pronamespace == PG_CATALOG_NAMESPACE ? 8ULL : 0ULL) |
+			 (pf->proleakproof ? 16ULL : 0ULL);
+	*ns = pf->pronamespace;
+	*is_gs = strcmp(NameStr(pf->proname), "generate_series") == 0;
+	ReleaseSysCache(tp);
+	return true;
+}
 static int ap_path_cost_cmp(const ListCell *a, const ListCell *b) { return compare_path_costs((Path *) lfirst(a), (Path *) lfirst(b), TOTAL_COST); }
 static Node * ap_mut_buf_cb(Node *n, ApTreeBuf *m) {
 	if (m->apply)
@@ -348,25 +366,12 @@ AP_PG_NULL_CALL(sift_ap_ast_has_vars, (Node *n, uint64 *out, SiftErrBuf *err),
 		SIFT_HOST_CATCH(); \
 		return st; \
 	}
-extern SiftStatus sift_ast_volatile(Node *node, uint64 *out, SiftErrBuf *err);
-SiftStatus
-sift_ap_ast_volatile(Node *n, uint64 *out, SiftErrBuf *err)
-{
-	return sift_ast_volatile(n, out, err);
-}
-extern SiftStatus sift_ast_mutable(Node *node, uint64 *out, SiftErrBuf *err);
-SiftStatus
-sift_ap_ast_mutable(Node *n, uint64 *out, SiftErrBuf *err)
-{
-	return sift_ast_mutable(n, out, err);
-}
 AP_PG_LEAF0_CALL(sift_ap_ast_agg, contain_agg_clause(n))
 AP_PG_LEAF0_CALL(sift_ap_ast_window, contain_window_function(n))
 AP_PG_LEAF0_CALL(sift_ap_ast_leaked_vars, contain_leaked_vars(n))
 #undef AP_PG_LEAF0_CALL
 AP_PG_CALL(sift_ap_ast_implied, (Node *n, void *other, uint64 first, uint64 *out, SiftErrBuf *err), *out = (uint64) predicate_implied_by((List *) n, (List *) other, first != 0))
 AP_PG_CALL(sift_ap_ast_refuted, (Node *n, void *other, uint64 first, uint64 *out, SiftErrBuf *err), *out = (uint64) predicate_refuted_by((List *) n, (List *) other, first != 0))
-/* `sift_ap_ast_leader_only` lives in `postgres/ast/fast.c`. */
 #undef AP_PG_NULL_CALL
 AP_PG_CALL(sift_ap_ast_set_op, (Node *n, SiftErrBuf *err), set_opfuncid((OpExpr *) n))
 AP_PG_CALL(sift_ap_ast_varattnos, (Node * n, uint64 first, void **out, SiftErrBuf *err), Bitmapset *vars = NULL;
@@ -424,8 +429,6 @@ SiftStatus sift_ap_mutate_expr_buffer(Node *node, uint64 *buffer, size_t capacit
 	
 	);
 }
-extern bool sift_ap_walk_expr_fast(Node *node, bool (*cb) (Node *, void *), void *ctx, bool *out);
-
 SiftStatus
 sift_ap_walk_expr(Node *node, ApWalk callback, void *context, uint64 *out, SiftErrBuf *err)
 {
@@ -438,7 +441,7 @@ sift_ap_walk_expr(Node *node, ApWalk callback, void *context, uint64 *out, SiftE
 		*out = 0;
 		return SIFT_STATUS_OK;
 	}
-	if (sift_ap_walk_expr_fast(node, (bool (*) (Node *, void *)) ap_cb_walk, &cb, &hit))
+	if (!unlikely(InterruptPending) && sift_expr_visit_children(node, false, (bool (*) (Node *, void *)) ap_cb_walk, &cb, &hit))
 	{
 		*out = hit;
 		return cb.st;

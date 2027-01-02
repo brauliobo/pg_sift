@@ -317,7 +317,7 @@ impl ChildBuf<'_> {
     }
 }
 
-unsafe extern "C-unwind" fn collect_child_walker(n: *mut Node, ctx: *mut c_void) -> bool {
+unsafe extern "C-unwind" fn collect_child_walker(n: *mut Node, ctx: VoidPtr) -> bool {
     if !n.is_null() {
         // SAFETY: `ctx` points to our live `ChildBuf`.
         unsafe { (&mut *ctx.cast::<ChildBuf<'_>>()).push(n) };
@@ -487,5 +487,188 @@ pub fn pg_children_into(
             }
         })?;
         Ok(b.n)
+    }
+}
+
+type RawPgNode = *mut sift_abi::PgNode;
+type VoidPtr = *mut c_void;
+type DeepMutVisit = unsafe extern "C-unwind" fn(RawPgNode, RawPgNode, *mut RawPgNode) -> u32;
+
+#[repr(C)]
+struct DeepMutCtx {
+    visit: DeepMutVisit,
+    ctx: RawPgNode,
+    failed: bool,
+}
+
+unsafe extern "C-unwind" fn deep_mut_cb(n: *mut Node, ctx: VoidPtr) -> *mut Node {
+    // SAFETY: `ctx` points to a stack-allocated `DeepMutCtx` inside `deep_mutate`.
+    unsafe {
+        let m = &mut *ctx.cast::<DeepMutCtx>();
+        if n.is_null() || m.failed {
+            return core::ptr::null_mut();
+        }
+        let mut repl: RawPgNode = core::ptr::null_mut();
+        let ctrl = (m.visit)(n.cast(), m.ctx, &mut repl);
+        if ctrl == 1 {
+            return repl.cast();
+        }
+        if ctrl == 2 {
+            m.failed = true;
+            return core::ptr::null_mut();
+        }
+        sys::expression_tree_mutator_impl(n, Some(deep_mut_cb), ctx)
+    }
+}
+
+/// Deeply mutate an expression or query tree with a control-code visitor callback.
+pub fn deep_mutate(
+    node: RawPgNode,
+    is_query: bool,
+    flags: c_int,
+    visit: DeepMutVisit,
+    ctx: RawPgNode,
+) -> Result<RawPgNode, SiftError> {
+    if node.is_null() {
+        return Ok(core::ptr::null_mut());
+    }
+    let mut state = DeepMutCtx { visit, ctx, failed: false };
+    // SAFETY: `node` is a live PostgreSQL node; `state` lives for the call.
+    unsafe {
+        super::pg_try_call(|| {
+            let m = (&raw mut state).cast::<c_void>();
+            if is_query {
+                sys::query_tree_mutator_impl(node.cast(), Some(deep_mut_cb), m, flags).cast()
+            } else {
+                deep_mut_cb(node.cast(), m).cast()
+            }
+        })
+    }
+}
+
+unsafe extern "C-unwind" fn leader_only_fn_cb(fid: sys::Oid, _ctx: VoidPtr) -> bool {
+    // SAFETY: `fid` is a PostgreSQL function OID passed by `check_functions_in_node`.
+    unsafe { sys::func_parallel(fid) != sys::PROPARALLEL_SAFE }
+}
+
+/// Whether `node` contains a non-parallel-safe function call.
+pub fn ast_leader_only(node: Option<PgRef<'_, Node>>) -> Result<bool, SiftError> {
+    let Some(node) = node else {
+        return Ok(false);
+    };
+    if matches!(
+        node.tag(),
+        NodeTag::T_Var
+            | NodeTag::T_Const
+            | NodeTag::T_Param
+            | NodeTag::T_RelabelType
+            | NodeTag::T_NullTest
+            | NodeTag::T_BooleanTest
+            | NodeTag::T_TargetEntry
+            | NodeTag::T_BoolExpr
+    ) {
+        return Ok(false);
+    }
+    // SAFETY: `node` is a live PostgreSQL node.
+    unsafe {
+        super::pg_try_call(|| {
+            sys::check_functions_in_node(node.as_ptr(), Some(leader_only_fn_cb), core::ptr::null_mut())
+        })
+    }
+}
+
+type CVisitCb = unsafe extern "C-unwind" fn(*mut Node, VoidPtr) -> bool;
+
+/// Fast direct-child visitor for C callers (`postgres/ast/{node,walk}.c`).
+#[unsafe(no_mangle)]
+pub unsafe extern "C-unwind" fn sift_expr_visit_children(
+    node: Option<PgRef<'_, Node>>,
+    flatten_lists: bool,
+    cb: Option<CVisitCb>,
+    ctx: VoidPtr,
+    stopped: Option<&mut bool>,
+) -> bool {
+    let (Some(node), Some(cb), Some(stopped)) = (node, cb, stopped) else {
+        return false;
+    };
+    // SAFETY: `node` is a live PostgreSQL node and `cb` is a valid C callback.
+    unsafe {
+        let visit_list = |args: *mut sys::List, flat: bool| -> bool {
+            if !flat {
+                return cb(args.cast(), ctx);
+            }
+            for item in PgListRef::<Node>::from_raw(args).iter().flatten() {
+                if cb(item.as_ptr(), ctx) {
+                    return true;
+                }
+            }
+            false
+        };
+        let raw = node.as_ptr();
+        macro_rules! single {
+            ($ty:ident . $field:ident) => {{
+                *stopped = cb((*raw.cast::<sys::$ty>()).$field.cast(), ctx);
+                return true;
+            }};
+        }
+        macro_rules! multi {
+            ($ty:ident => |$v:ident| $expr:expr) => {{
+                let $v = &*raw.cast::<sys::$ty>();
+                *stopped = $expr;
+                return true;
+            }};
+        }
+        let args: *mut sys::List = match node.tag() {
+            NodeTag::T_Var
+            | NodeTag::T_Const
+            | NodeTag::T_Param
+            | NodeTag::T_RangeTblRef
+            | NodeTag::T_SortGroupClause
+            | NodeTag::T_CaseTestExpr
+            | NodeTag::T_SQLValueFunction
+            | NodeTag::T_NextValueExpr => {
+                *stopped = false;
+                return true;
+            }
+            NodeTag::T_List => {
+                *stopped = visit_list(raw.cast(), true);
+                return true;
+            }
+            NodeTag::T_OpExpr | NodeTag::T_DistinctExpr | NodeTag::T_NullIfExpr => (*raw.cast::<sys::OpExpr>()).args,
+            NodeTag::T_FuncExpr => (*raw.cast::<sys::FuncExpr>()).args,
+            NodeTag::T_BoolExpr => (*raw.cast::<sys::BoolExpr>()).args,
+            NodeTag::T_ScalarArrayOpExpr => (*raw.cast::<sys::ScalarArrayOpExpr>()).args,
+            NodeTag::T_CoalesceExpr => (*raw.cast::<sys::CoalesceExpr>()).args,
+            NodeTag::T_MinMaxExpr => (*raw.cast::<sys::MinMaxExpr>()).args,
+            NodeTag::T_RowExpr => (*raw.cast::<sys::RowExpr>()).args,
+            NodeTag::T_GroupingFunc => (*raw.cast::<sys::GroupingFunc>()).args,
+            NodeTag::T_ArrayExpr => (*raw.cast::<sys::ArrayExpr>()).elements,
+            NodeTag::T_TargetEntry => single!(TargetEntry.expr),
+            NodeTag::T_RelabelType => single!(RelabelType.arg),
+            NodeTag::T_NullTest => single!(NullTest.arg),
+            NodeTag::T_BooleanTest => single!(BooleanTest.arg),
+            NodeTag::T_CoerceViaIO => single!(CoerceViaIO.arg),
+            NodeTag::T_FieldSelect => single!(FieldSelect.arg),
+            NodeTag::T_CollateExpr => single!(CollateExpr.arg),
+            NodeTag::T_CoerceToDomain => single!(CoerceToDomain.arg),
+            NodeTag::T_PlaceHolderVar => single!(PlaceHolderVar.phexpr),
+            NodeTag::T_RestrictInfo => single!(RestrictInfo.clause),
+            NodeTag::T_CaseWhen => multi!(CaseWhen => |w| cb(w.expr.cast(), ctx) || cb(w.result.cast(), ctx)),
+            NodeTag::T_CaseExpr => {
+                multi!(CaseExpr => |c| cb(c.arg.cast(), ctx) || visit_list(c.args, flatten_lists) || cb(c.defresult.cast(), ctx))
+            }
+            NodeTag::T_FromExpr => multi!(FromExpr => |f| visit_list(f.fromlist, flatten_lists) || cb(f.quals, ctx)),
+            NodeTag::T_JoinExpr => multi!(JoinExpr => |j| cb(j.larg, ctx) || cb(j.rarg, ctx) || cb(j.quals, ctx)),
+            NodeTag::T_SubLink => multi!(SubLink => |s| cb(s.testexpr, ctx) || cb(s.subselect, ctx)),
+            NodeTag::T_Aggref => {
+                multi!(Aggref => |a| visit_list(a.aggdirectargs, flatten_lists) || visit_list(a.args, flatten_lists) || visit_list(a.aggorder, flatten_lists) || visit_list(a.aggdistinct, flatten_lists) || cb(a.aggfilter.cast(), ctx))
+            }
+            NodeTag::T_WindowFunc => {
+                multi!(WindowFunc => |w| visit_list(w.args, flatten_lists) || cb(w.aggfilter.cast(), ctx))
+            }
+            _ => return false,
+        };
+        *stopped = visit_list(args, flatten_lists);
+        true
     }
 }

@@ -360,8 +360,12 @@ pg_direct!(pub(crate) ast_vars_at_level(n: Ptr, index: i64) -> u64 => {
         else { u64::from(externs::contain_vars_of_level(n.cast(), index as c_int)) }
     }
 });
-pg_call!(ast_volatile, sift_ap_ast_volatile, (n: Ptr), u64);
-pg_call!(ast_mutable, sift_ap_ast_mutable, (n: Borrowed), u64);
+pub(crate) fn ast_volatile(n: Ptr) -> Result<u64, SiftError> {
+    sift_pg_core::sys::crt::host_cb::volatile(n.cast_const())
+}
+pub(crate) fn ast_mutable(n: NodeOpt<'_>) -> Result<u64, SiftError> {
+    sift_pg_core::sys::crt::host_cb::mutable(PgRefOpt::as_ptr(n).cast_const())
+}
 pg_direct!(pub(crate) ast_subplans(n: Ptr) -> u64 => {
     if n.is_null() { 0 } else {
         let (l, tag) = (sys::pg_layout(), sys::pg_node_tag(n.cast()));
@@ -395,7 +399,9 @@ pub(crate) fn ast_const_list(n: Ptr) -> u64 {
 }
 pg_call!(ast_implied, sift_ap_ast_implied, (n: Ptr, other: Ptr, first: u64), u64);
 pg_call!(ast_refuted, sift_ap_ast_refuted, (n: Ptr, other: Ptr, first: u64), u64);
-pg_call!(ast_leader_only, sift_ap_ast_leader_only, (n: Ptr), u64);
+pub(crate) fn ast_leader_only(n: Ptr) -> Result<u64, SiftError> {
+    Ok(u64::from(sift_pg_base::pg::tree::ast_leader_only(pg_plain_node(n.addr() as u64))?))
+}
 pg_direct!(pub(crate) ast_copy(n: Ptr) -> Ptr => if n.is_null() { ptr::null_mut() } else { ast::copy_node(n) });
 pg_direct!(pub(crate) ast_negate(n: NodeOpt<'_>) -> NodeOpt<'_> => crate::pg::borrow_node(negate_clause(n.as_ptr())));
 pg_direct!(pub(crate) ast_eval_const(n: Ptr, other: Ptr) -> Ptr => externs::eval_const_expressions(other.cast(), n.cast()).cast());
@@ -491,7 +497,15 @@ pub(crate) fn walk_expr_children(node: Ptr) -> Result<Ptr, SiftError> {
 pg_call!(walk_expr, sift_ap_walk_expr, (node: Ptr, callback: Walk, context: Ptr), u64);
 pg_call!(mutate_expr, sift_ap_mutate_expr, (node: Ptr, callback: Mutate, context: Ptr), Ptr);
 pg_call!(deep_expr_children, sift_ap_deep_expr_children, (node: Ptr, callback: Visitor, context: Ptr, skip: bool, target: u64), u64);
-pg_call!(deep_mutate, sift_ap_deep_mutate, (node: Ptr, is_query: bool, flags: i32, callback: Rewriter, context: Ptr), Ptr);
+pub(crate) fn deep_mutate(
+    node: Ptr,
+    is_query: bool,
+    flags: i32,
+    callback: Rewriter,
+    context: Ptr,
+) -> Result<Ptr, SiftError> {
+    sift_pg_base::pg::tree::deep_mutate(node, is_query, flags, callback, context)
+}
 pg_call!(walk_lookup_reads, sift_ap_walk_lookup_reads, (ps: Ptr, reads: Ptr), bool);
 pg_call!(raw_walk_expr, sift_ap_raw_walk_expr, (node: Ptr, context: Ptr), u64);
 pg_call!(mutate_query_buffer, sift_ap_mutate_query_buffer, (node: Ptr, buffer: Ptr, capacity: usize, apply: bool, flags: i32), u64);

@@ -157,7 +157,6 @@ static int32 ap_jpi_code(JsonPathItemType jt) {
 							   : 0;
 }
 
-/* `sift_ap_expression_info` and `sift_ap_lookup_procedure` live in `agg_plan_pg_ast/fast.c`. */
 
 typedef struct ApTypeLayoutCache {
 	Oid				oid;

@@ -247,11 +247,13 @@ leaf!(
     operand_bool -> bool = |out| out[0] != 0;
     operand_ptr -> Ptr = |out| out[0] as Ptr
 );
-leaf!(
-    sift_ile_operators(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64), err;
-    operators -> u64 = |out| out[0];
-    operators_raw -> LeafOutput = |out| out
-);
+pub(crate) fn operators(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64) -> Result<u64, SiftError> {
+    Ok(crate::ast_pg::fast::ile_operators(arg0, arg1, arg2, arg3, arg4)?[0])
+}
+pub(crate) fn operators_raw(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64) -> Result<LeafOutput, SiftError> {
+    let r = crate::ast_pg::fast::ile_operators(arg0, arg1, arg2, arg3, arg4)?;
+    Ok([r[0], r[1], r[2], r[3], 0, 0, 0, 0])
+}
 leaf!(
     sift_ile_opfamily_member(arg0: u64, arg1: u64, arg2: u64, arg3: u64), err;
     opfamily_member -> u64 = |out| out[0]
@@ -469,11 +471,12 @@ leaf!(
 leaf!(sift_ile_subtransaction(arg0: Ptr, arg1: Ptr), err; subtransaction_bool -> bool = |out| out[0] != 0);
 leaf!(sift_ile_superset(arg0: u64, arg1: Ptr, arg2: Ptr), err; superset -> u64 = |out| out[0]);
 leaf!(sift_ile_type_cache(arg0: u64), err; type_cache_raw -> LeafOutput = |out| out);
-leaf!(
-    sift_ile_type_info(arg0: u64, arg1: u64), err;
-    type_info -> u64 = |out| out[0];
-    type_info_bool -> bool = |out| out[0] != 0
-);
+pub(crate) fn type_info(arg0: u64, arg1: u64) -> Result<u64, SiftError> {
+    crate::ast_pg::fast::ile_type_info(arg0, arg1)
+}
+pub(crate) fn type_info_bool(arg0: u64, arg1: u64) -> Result<bool, SiftError> {
+    Ok(crate::ast_pg::fast::ile_type_info(arg0, arg1)? != 0)
+}
 leaf!(
     sift_ile_unpack(arg0: u64, arg1: Ptr, arg2: Ptr, arg3: u64), err;
     unpack -> u64 = |out| out[0];

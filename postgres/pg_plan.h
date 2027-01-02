@@ -179,7 +179,6 @@ typedef struct ApStoreFeatures
 {
 	uint64 zone, order, json, scope;
 } ApStoreFeatures;
-extern ApStoreFeatures sift_ap_features(const SiftStoreOps *p);
 typedef struct ApInterval
 {
 	uint64 infinite, month, day, time;
@@ -191,6 +190,7 @@ extern uint64 sift_ap_agg_path(const CustomPath *p);
 extern uint64 sift_ap_method_flags(const CustomScan *p);
 extern uint64 sift_ap_scan_order(const CustomScan *p);
 extern uint64 sift_ap_struct_size(uint64 id);
+extern bool sift_ap_lookup_proc_row(Oid fn, uint64 *flags, uint64 *ns, uint64 *is_gs);
 extern uint64 sift_ap_opaque_node_layout(uint64 kind, uint32 *tag);
 extern void sift_ap_set_explain_refusals(bool value);
 extern void sift_ap_set_hashjoin(bool value);
@@ -225,14 +225,11 @@ typedef struct ApExpandedRte
 	List *columns;
 } ApExpandedRte;
 extern SiftStatus sift_ap_ast_has_vars(Node *n, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_ast_volatile(Node *n, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_ast_mutable(Node *n, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_ast_agg(Node *n, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_ast_window(Node *n, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_ast_leaked_vars(Node *n, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_ast_implied(Node *n, void *other, uint64 first, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_ast_refuted(Node *n, void *other, uint64 first, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_ast_leader_only(Node *n, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_ast_set_op(Node *n, SiftErrBuf *err);
 extern SiftStatus sift_ap_ast_varattnos(Node *n, uint64 first, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_ast_combine_tables(Query *query, const Query *source, SiftErrBuf *err);
@@ -260,7 +257,6 @@ typedef void *(*ApMutate) (void *, void *, SiftStatus *, SiftErrBuf *);
 extern SiftStatus sift_ap_walk_expr(Node *node, ApWalk callback, void *context, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_mutate_expr(Node *node, ApMutate callback, void *context, Node **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_deep_expr_children(Node *node, uint32 (*callback) (Node *, void *), void *context, bool skip, uint64 target, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_deep_mutate(Node *node, bool is_query, int flags, uint32 (*callback) (Node *, void *, Node **), void *context, Node **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_raw_walk_expr(Node *node, void *context, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_mutate_query_buffer(Query *node, uint64 *buffer, size_t capacity, bool apply, int flags, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_walk_query(Query *node, ApWalk callback, void *context, int flags, uint64 *out, SiftErrBuf *err);
@@ -296,7 +292,6 @@ typedef struct ApExpressionInfo
 	uint64 input_collation;
 	int64 typmod;
 } ApExpressionInfo;
-extern SiftStatus sift_ap_expression_info(const Node *node, ApExpressionInfo *out, SiftErrBuf *err);
 typedef struct ApTypeLayout
 {
 	uint64 byval;
@@ -409,7 +404,6 @@ typedef struct ApProcedure
 	uint64 json_builder;
 	uint64 series;
 } ApProcedure;
-extern SiftStatus sift_ap_lookup_procedure(uint64 oid, ApProcedure *out, SiftErrBuf *err);
 typedef struct ApAggregate
 {
 	uint64 found;

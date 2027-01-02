@@ -1,15 +1,14 @@
 use super::*;
+pub(crate) use crate::ast_pg::fast::expression_info;
 use crate::pg::NodeOpt;
 use core::ffi::c_void;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 pub(crate) use sift_plan_ir::pg_ext_types::{
     ApAggregate, ApAttrType, ApClass, ApColumnStats, ApConstant, ApConstraint, ApDisabled, ApDouble,
-    ApEqualityOperator, ApEvalValue, ApExpressionInfo, ApHashOperators, ApIndex, ApInteger, ApJoinSupport, ApJsonSizes,
-    ApNumericKey, ApPageCosts, ApPathArgs, ApPathNext, ApPathPrefix, ApProcedure, ApQualCost, ApRangeBounds,
-    ApRangeDates, ApRecordValue, ApRestrictionStats, ApSortCost, ApSortOperators, ApTimestampBounds, ApTransaction,
-    ApTypeLayout, ApVariableRange,
+    ApEqualityOperator, ApEvalValue, ApHashOperators, ApIndex, ApInteger, ApJoinSupport, ApJsonSizes, ApNumericKey,
+    ApPageCosts, ApPathArgs, ApPathNext, ApPathPrefix, ApQualCost, ApRangeBounds, ApRangeDates, ApRecordValue,
+    ApRestrictionStats, ApSortCost, ApSortOperators, ApTimestampBounds, ApTransaction, ApTypeLayout, ApVariableRange,
 };
-pg_call!(expression_info, sift_ap_expression_info, (node: Ptr), ApExpressionInfo);
 pg_call!(type_layout, sift_ap_type_layout, (oid:u32), ApTypeLayout);
 pg_direct!(pub(crate) type_base(oid: u32) -> u64 => u64::from(sift_pg_agg_abi::externs::getBaseType(oid)));
 pg_direct!(pub(crate) type_element(oid: u32) -> u64 => u64::from(sift_pg_sys::pg::get_element_type(oid)));
@@ -99,7 +98,7 @@ pg_call!(relation_indexes, sift_ap_relation_indexes, (rel:Ptr), Ptr);
 pg_call!(index_predicate, sift_ap_index_predicate, (rel:Ptr), Ptr);
 pg_call!(column_default, sift_ap_column_default, (rel:Ptr, attno:i64), Ptr);
 pg_direct!(pub(crate) attribute_number(oid: u64, name: NodeOpt<'_>) -> u64 => i64::from(sift_pg_sys::pg::get_attnum(oid as u32, name.as_ptr().cast())) as u64);
-pg_call!(lookup_procedure, sift_ap_lookup_procedure, (oid:u64), ApProcedure);
+pub(crate) use crate::ast_pg::fast::lookup_procedure;
 pg_call!(lookup_aggregate, sift_ap_lookup_aggregate, (oid:u64, root:Ptr), ApAggregate);
 pg_call!(lookup_class, sift_ap_lookup_class, (oid:u64), ApClass);
 pg_call!(lookup_index, sift_ap_lookup_index, (oid:u64, att:i64), ApIndex);

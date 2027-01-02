@@ -8552,6 +8552,11 @@ unsafe extern "C-unwind" {
     pub fn get_element_type(typid: Oid) -> Oid;
     pub fn get_array_type(typid: Oid) -> Oid;
     pub fn get_base_element_type(typid: Oid) -> Oid;
+    pub fn get_multirange_range(multirangeOid: Oid) -> Oid;
+    pub fn get_range_subtype(rangeOid: Oid) -> Oid;
+    pub fn get_typsubscript(typid: Oid, typelemp: *mut Oid) -> RegProcedure;
+    pub fn type_is_multirange(typid: Oid) -> bool;
+    pub fn type_is_range(typid: Oid) -> bool;
     pub fn getTypeInputInfo(type_: Oid, typInput: *mut Oid, typIOParam: *mut Oid);
     pub fn getTypeOutputInfo(type_: Oid, typOutput: *mut Oid, typIsVarlena: *mut bool);
     pub fn get_typcollation(typid: Oid) -> Oid;

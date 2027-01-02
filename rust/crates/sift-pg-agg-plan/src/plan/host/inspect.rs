@@ -26,9 +26,8 @@ unsafe extern "C" {
     #[link_name = "sift_ap_part_count"]
     pub(crate) safe fn part_count(p: PgRef<'_, sys::RelOptInfo>) -> u64;
 }
-pub(crate) use sift_plan_ir::host_inspect_records::{
-    ApIndexRelation, ApInterval, ApPartKey, ApRelation, ApStoreFeatures, Attribute,
-};
+pub(crate) use crate::ast_pg::fast::features;
+pub(crate) use sift_plan_ir::host_inspect_records::{ApIndexRelation, ApInterval, ApPartKey, ApRelation, Attribute};
 unsafe extern "C" {
     #[link_name = "sift_ap_part_key"]
     pub(crate) safe fn part_key(p: PgRef<'_, sys::RelOptInfo>, idx: i64) -> ApPartKey;
@@ -36,8 +35,6 @@ unsafe extern "C" {
     pub(crate) safe fn index_relation(rel: PgRef<'_, sys::RelationData>) -> ApIndexRelation;
     #[link_name = "sift_ap_relation_info"]
     pub(crate) safe fn relation_info(p: PgRef<'_, sys::RelationData>) -> ApRelation;
-    #[link_name = "sift_ap_features"]
-    pub(crate) safe fn features(p: Option<&sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>) -> ApStoreFeatures;
     #[link_name = "sift_ap_interval"]
     pub(crate) safe fn interval(p: PgRef<'_, sys::Const>) -> ApInterval;
     #[link_name = "sift_ap_tid"]
