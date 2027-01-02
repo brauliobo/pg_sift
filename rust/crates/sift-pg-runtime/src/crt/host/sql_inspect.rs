@@ -324,7 +324,7 @@ pub unsafe extern "C" fn sift_fsm_struct_reuse_redo(r: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_page_init(page: *mut c_char, ptype: c_int, gen_id: u64) {
     unsafe {
-        crate::crt::host::pg_syms::sift_page_init_data(page.cast(), ptype as u16, gen_id);
+        crate::crt::host::pg_syms::sift_page_init_data(&mut *page.cast(), ptype as u16, gen_id);
     }
 }
 #[unsafe(no_mangle)]

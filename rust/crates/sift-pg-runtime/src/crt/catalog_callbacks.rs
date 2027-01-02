@@ -220,7 +220,8 @@ pub extern "C" fn sift_options_fields(opts: Option<&CSiftOptions>) -> *const c_c
     if off != 0 { unsafe { ptr::from_ref(opts).cast::<c_char>().offset(off as isize) } } else { c"".as_ptr() }
 }
 #[cfg(feature = "testing")]
-unsafe fn test_reloptions_run(fcinfo: *mut sift_abi::HostCallInfo) {
+fn test_reloptions_run(fcinfo: &mut sift_abi::HostCallInfo) {
+    let fcinfo = ptr::from_mut(fcinfo);
     unsafe {
         let ams: [&CStr; 5] = [c"sift", c"sift_col", c"sift_proj", c"sift_preagg", c"sift_scope"];
         let mut r0 = EntryResultSet::default();
@@ -679,7 +680,9 @@ pub unsafe fn core_callback(host: &'static crate::RuntimeHost, id: u32, a: *mut 
             }
             #[cfg(feature = "testing")]
             Some(CoreCallback::TestRelationOptions) => {
-                test_reloptions_run(a.cast());
+                if let Some(fc) = a.cast::<sift_abi::HostCallInfo>().as_mut() {
+                    test_reloptions_run(fc);
+                }
                 0
             }
             #[cfg(feature = "testing")]

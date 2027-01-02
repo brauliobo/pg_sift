@@ -57,7 +57,9 @@ pub unsafe extern "C" fn sift_mem_allocset_create(
     parent: *mut HostMemCtx,
     name: *const c_char,
 ) -> *mut sift_abi::HostMemCtx {
-    unsafe { super::create_context(parent, name, |p, n| pg::sift_crt_pg_create_allocset(p, n)) }
+    super::create_context(unsafe { parent.as_ref() }, unsafe { crate::csys::sql_api::opt_cstr(name) }, |p, n| unsafe {
+        pg::sift_crt_pg_create_allocset(p, n)
+    })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_allocset_exact_create(
@@ -67,7 +69,11 @@ pub unsafe extern "C" fn sift_mem_allocset_exact_create(
     unsafe { pg_global::call_out(ptr::null_mut(), |out, eb| sift_r3_host_alloc_exact_cx(parent, name, out, eb)) }
 }
 pub unsafe extern "C" fn sift_mem_generation_create(parent: *mut HostMemCtx, name: *const c_char) -> *mut HostMemCtx {
-    unsafe { super::create_context(parent, name, |p, n| pg::sift_crt_pg_create_generation(p, n.cast_mut())) }
+    unsafe {
+        pg_global::result_out(ptr::null_mut(), |out| {
+            Ok(*out = pg::sift_crt_pg_create_generation(parent, name.cast_mut())?)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_mem_init(
     t: *mut CMemTracker,

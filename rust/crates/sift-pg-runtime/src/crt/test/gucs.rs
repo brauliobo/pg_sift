@@ -48,14 +48,14 @@ pub(crate) unsafe fn crash_point_check_cb(newval: *mut *mut c_char, extra: *mut 
         true
     }
 }
-pub(crate) unsafe fn guc_assign_cb(which: u32, extra: *const c_void) {
+pub(crate) fn guc_assign_cb(which: u32, extra_id: Option<i32>) {
     unsafe {
         match which {
             0 => sift_core_test_guc_var(120).cast::<i32>().write_unaligned(0),
             1 => sift_core_test_guc_var(121).cast::<i32>().write_unaligned(0),
             2 => {
-                if !extra.is_null() {
-                    ARMED_CRASH_POINT.store(core::ptr::read_unaligned(extra.cast::<i32>()), Ordering::Relaxed);
+                if let Some(id) = extra_id {
+                    ARMED_CRASH_POINT.store(id, Ordering::Relaxed);
                 }
             }
             _ => {}

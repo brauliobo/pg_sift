@@ -377,7 +377,17 @@ pub(crate) unsafe extern "C" fn sift_crt_limits_parse(
     eh: *mut c_char,
     ehc: usize,
 ) -> bool {
-    unsafe { sift_rs_r3_limits_parse(nv, rows, defs, n, ov, em, emc, eh, ehc) }
+    use sift_pg_base::guard::{cstr_or_empty, opt_slice, opt_slice_mut};
+    unsafe {
+        sift_rs_r3_limits_parse(
+            cstr_or_empty(nv),
+            opt_slice(rows, n),
+            opt_slice(defs, n),
+            opt_slice_mut(ov, n),
+            opt_slice_mut(em, emc),
+            opt_slice_mut(eh, ehc),
+        )
+    }
 }
 #[cfg(feature = "testing")]
 pub(crate) fn sift_crt_limits_assign(ov: &[i64], defs: &[i64], eff: &mut [i64]) {

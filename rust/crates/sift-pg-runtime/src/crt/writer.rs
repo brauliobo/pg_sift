@@ -170,7 +170,7 @@ fn sw_flush(sw: &mut CStreamWriter) -> Result<(), SiftError> {
     }
     let (page, blk) = (sw.page, sw.blk);
     unsafe {
-        sift_page_set_used(page, sw.used as u16);
+        sift_page_set_used(&mut *page.cast(), sw.used as u16);
         if target(sw).is_bulk() {
             target(sw).put_bulk(page, blk)?;
         } else {
@@ -204,7 +204,7 @@ fn sw_start_page(sw: &mut CStreamWriter) -> Result<(), SiftError> {
     unsafe {
         pg::sift_crt_pg_extent_add((&raw mut sw.ext).cast(), u64::from(sw.blk))?;
         sw.page = target(sw).page_or(local)?;
-        sift_page_init_data(sw.page, SIFT_PT_DATA as u16, sw.gen_id);
+        sift_page_init_data(&mut *sw.page.cast(), SIFT_PT_DATA as u16, sw.gen_id);
     }
     sw.used = 0;
     Ok(())

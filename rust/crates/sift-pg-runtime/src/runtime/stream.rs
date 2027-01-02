@@ -40,7 +40,7 @@ fn page_init_seghdr(page: &mut AlignedPage, gen_id: u64) {
     #[cfg(feature = "host-pg")]
     // SAFETY: initializes `SIFT_PT_SEGHEADER` page header on 8 KiB buffer.
     unsafe {
-        crate::crt::host::pg_syms::sift_page_init_data(ptr.cast(), SIFT_PT_SEGHEADER, gen_id);
+        crate::crt::host::pg_syms::sift_page_init_data(&mut *ptr.cast(), SIFT_PT_SEGHEADER, gen_id);
     }
     #[cfg(not(feature = "host-pg"))]
     // SAFETY: initializes `SIFT_PT_SEGHEADER` page header via embedded host leaf.

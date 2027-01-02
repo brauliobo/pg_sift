@@ -35,14 +35,11 @@ enum Extents {
 fn wt_fill_layout_pages(wt: &CSiftWriteTarget, meta: &mut Page, dir: &mut Page) {
     let extended = wt.meta[64..].iter().any(|&b| b != 0);
     let used = if extended { wt.meta.len() } else { 64 };
-    // SAFETY: both are whole pages.
-    unsafe {
-        sift_page_init_data(meta.as_mut_ptr(), 1, 0);
-        meta[24..24 + used].copy_from_slice(&wt.meta[..used]);
-        sift_page_set_used(meta.as_mut_ptr(), used as u16);
-        sift_page_init_data(dir.as_mut_ptr(), 2, 0);
-        sift_page_set_used(dir.as_mut_ptr(), 8);
-    }
+    sift_page_init_data(meta, 1, 0);
+    meta[24..24 + used].copy_from_slice(&wt.meta[..used]);
+    sift_page_set_used(meta, used as u16);
+    sift_page_init_data(dir, 2, 0);
+    sift_page_set_used(dir, 8);
 }
 /// A page of a relation.
 pub(crate) type Page = [u8; BLCKSZ];
@@ -296,14 +293,14 @@ impl CSiftWriteTarget {
             let next_blk = if blk + 1 < first + npages { blk + 1 } else { u32::MAX };
             let page = self.bulk_page()?;
             unsafe {
-                sift_page_init_data(page.cast(), 8, 0); // SIFT_PT_FREELIST=8
+                sift_page_init_data(&mut *page.cast(), 8, 0); // SIFT_PT_FREELIST=8
                 page.add(24).cast::<[u32; 2]>().write_unaligned([next_blk, part.len() as u32]);
                 for (j, e) in part.iter().enumerate() {
                     let free_since_ever = [0u32; 2];
                     let record = [[e.start, e.nblocks], free_since_ever];
                     page.add(32 + j * 16).cast::<[[u32; 2]; 2]>().write_unaligned(record);
                 }
-                sift_page_set_used(page.cast(), (8 + part.len() * 16) as u16);
+                sift_page_set_used(&mut *page.cast(), (8 + part.len() * 16) as u16);
                 self.put_bulk(page, blk)?;
             }
         }

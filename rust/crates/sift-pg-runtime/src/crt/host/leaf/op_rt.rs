@@ -47,7 +47,7 @@ unsafe extern "C" fn part_stripes_init(ptr: *mut c_void, _arg: *mut c_void) {
     }
 }
 unsafe extern "C" fn mc_apply_batch(ctx: *mut c_void, batch: *const *mut combiner::CCombHdr, n: u32) {
-    unsafe { manifest_combiner::publish_batch(ctx.cast(), batch, n) }
+    unsafe { manifest_combiner::publish_batch(&*ctx.cast(), crate::guard::opt_slice(batch, n as usize)) }
 }
 /// Writes to the WAL that the first blocks of `extents` are used again.
 pub(crate) fn fsm_reuse_log(rel: &HostRel, extents: &[wire::SiftFsmExtent]) -> Result<(), SiftError> {

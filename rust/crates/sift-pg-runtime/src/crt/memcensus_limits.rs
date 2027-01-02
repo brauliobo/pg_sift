@@ -53,94 +53,69 @@ const MUST_BE_POSITIVE: [&str; 37] = [
     "drop_events",
 ];
 
-pub(crate) unsafe fn sift_rs_r3_limits_parse(
-    newval: *const c_char,
-    rows: *const CLimitRow,
-    defaults: *const i64,
-    count: usize,
-    ov: *mut i64,
-    err_msg: *mut c_char,
-    err_msg_cap: usize,
-    err_hint: *mut c_char,
-    err_hint_cap: usize,
+pub(crate) fn sift_rs_r3_limits_parse(
+    input: &str,
+    rows: &[CLimitRow],
+    defaults: &[i64],
+    ov: &mut [i64],
+    err_msg: &mut [c_char],
+    err_hint: &mut [c_char],
 ) -> bool {
-    unsafe {
-        let rows = sift_pg_base::guard::opt_slice(rows, count);
-        let defaults = sift_pg_base::guard::opt_slice(defaults, count);
-        let ov = sift_pg_base::guard::opt_slice_mut(ov, count);
-        ov.fill(-1);
-        let set_fail = |msg: &str, hint: Option<&str>| {
-            if !err_msg.is_null() && err_msg_cap > 0 {
-                copy_cstr(sift_pg_base::guard::opt_slice_mut(err_msg, err_msg_cap), msg);
-            }
-            if !err_hint.is_null() && err_hint_cap > 0 {
-                let sl = sift_pg_base::guard::opt_slice_mut(err_hint, err_hint_cap);
-                match hint {
-                    Some(h) => {
-                        copy_cstr(sl, h);
-                    }
-                    None => {
-                        sl[0] = 0;
-                    }
-                }
-            }
-            false
-        };
-        let input = cstr_or_empty(newval);
-        for raw_item in input.split(',') {
-            if raw_item.is_empty() {
-                continue;
-            }
-            let item = raw_item.trim_start_matches(' ');
-            let Some((raw_k, raw_v)) = item.split_once('=') else {
-                return set_fail(
-                    &format!("invalid item \"{item}\" in sift.test_limits"),
-                    Some("Use id=value, separated by commas."),
-                );
-            };
-            if raw_k.is_empty() {
-                return set_fail(
-                    &format!("invalid item \"{item}\" in sift.test_limits"),
-                    Some("Use id=value, separated by commas."),
-                );
-            }
-            let key = raw_k.trim_end_matches(' ');
-            let found = rows.iter().position(|row| cstr_or_empty(row.id) == key);
-            let Some(idx) = found else {
-                return set_fail(
-                    &format!("unknown limit \"{key}\" in sift.test_limits"),
-                    Some("The ids are the first column of SIFT_LIMITS in src/core/limits.h."),
-                );
-            };
-            let (hooked, def) = (rows[idx].hooked, defaults[idx]);
-            if !hooked {
-                return set_fail(
-                    &format!(
-                        "limit \"{key}\" cannot be lowered by sift.test_limits: no code reads it through sift_limit() yet"
-                    ),
-                    Some("Wire the site and set hooked to 1 in its row of src/core/limits.h."),
-                );
-            }
-            let v_trimmed = raw_v.trim();
-            let Ok(v) = v_trimmed.parse::<i64>() else {
-                return set_fail(
-                    &format!("invalid value \"{raw_v}\" for limit \"{key}\""),
-                    Some(&format!("A value is a number from 0 to the default, {def}.")),
-                );
-            };
-            if v < 0 || v > def {
-                return set_fail(
-                    &format!("invalid value \"{raw_v}\" for limit \"{key}\""),
-                    Some(&format!("A value is a number from 0 to the default, {def}.")),
-                );
-            }
-            if v == 0 && MUST_BE_POSITIVE.contains(&key) {
-                return set_fail(&format!("limit \"{key}\" must be positive"), None);
-            }
-            ov[idx] = v;
+    ov.fill(-1);
+    let mut set_fail = |msg: &str, hint: Option<&str>| {
+        if !err_msg.is_empty() {
+            copy_cstr(err_msg, msg);
         }
-        true
+        if !err_hint.is_empty() {
+            match hint {
+                Some(h) => {
+                    copy_cstr(err_hint, h);
+                }
+                None => err_hint[0] = 0,
+            }
+        }
+        false
+    };
+    for raw_item in input.split(',') {
+        if raw_item.is_empty() {
+            continue;
+        }
+        let item = raw_item.trim_start_matches(' ');
+        let Some((raw_k, raw_v)) = item.split_once('=').filter(|(k, _)| !k.is_empty()) else {
+            return set_fail(
+                &format!("invalid item \"{item}\" in sift.test_limits"),
+                Some("Use id=value, separated by commas."),
+            );
+        };
+        let key = raw_k.trim_end_matches(' ');
+        let found = rows.iter().position(|row| unsafe { cstr_or_empty(row.id) } == key);
+        let Some(idx) = found else {
+            return set_fail(
+                &format!("unknown limit \"{key}\" in sift.test_limits"),
+                Some("The ids are the first column of SIFT_LIMITS in src/core/limits.h."),
+            );
+        };
+        let (hooked, def) = (rows[idx].hooked, defaults[idx]);
+        if !hooked {
+            return set_fail(
+                &format!(
+                    "limit \"{key}\" cannot be lowered by sift.test_limits: no code reads it through sift_limit() yet"
+                ),
+                Some("Wire the site and set hooked to 1 in its row of src/core/limits.h."),
+            );
+        }
+        let Some(v) = raw_v.trim().parse::<i64>().ok().filter(|&v| (0..=def).contains(&v)) else {
+            return set_fail(
+                &format!("invalid value \"{raw_v}\" for limit \"{key}\""),
+                Some(&format!("A value is a number from 0 to the default, {def}.")),
+            );
+        };
+        if v == 0 && MUST_BE_POSITIVE.contains(&key) {
+            return set_fail(&format!("limit \"{key}\" must be positive"), None);
+        }
+        ov[idx] = v;
     }
+    true
 }
 pub(crate) fn sift_rs_r3_limits_assign(overrides: &[i64], defaults: &[i64], effective: &mut [i64]) {
     for ((slot, &v), &default) in effective.iter_mut().zip(overrides).zip(defaults) {

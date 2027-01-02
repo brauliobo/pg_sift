@@ -336,7 +336,9 @@ pub(crate) fn sift_r3_host_prog_gate_check_build(key: i32) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_create_context_in(parent: *mut HostMemCtx, name: *const c_char) -> *mut HostMemCtx {
-    unsafe { super::create_context(parent, name, |p, n| pg::sift_crt_pg_create_cache_child(p, n)) }
+    super::create_context(unsafe { parent.as_ref() }, unsafe { crate::csys::sql_api::opt_cstr(name) }, |p, n| unsafe {
+        pg::sift_crt_pg_create_cache_child(p, n)
+    })
 }
 pub fn sift_cache_root_context() -> *mut HostMemCtx {
     unsafe {

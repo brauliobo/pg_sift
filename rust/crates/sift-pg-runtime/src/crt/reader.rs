@@ -352,7 +352,7 @@ pub(crate) fn sift_rs_r3_sr_prefetch(
         }
         sr.ahead = Some(sr_no_more);
         sr.pf_limit = sr.npages;
-        write_res(err, op_io::sr_stream_begin(sr, p_first, p_last + 1, true))
+        write_res(Some(err), op_io::sr_stream_begin(sr, p_first, p_last + 1, true))
     }
 }
 #[unsafe(no_mangle)]
@@ -413,7 +413,7 @@ pub(crate) fn sift_rs_r3_sr_prefetch_multi(
             if blks.len() >= max_blks {
                 blks.sort_unstable();
                 blks.dedup();
-                let st = unsafe { write_res(err, op_io::sr_multi_wave(sr, &blks)) };
+                let st = write_res(Some(err), op_io::sr_multi_wave(sr, &blks));
                 if !st.is_ok() {
                     return st;
                 }
@@ -426,7 +426,7 @@ pub(crate) fn sift_rs_r3_sr_prefetch_multi(
     {
         blks.sort_unstable();
         blks.dedup();
-        let st = unsafe { write_res(err, op_io::sr_multi_wave(&*first.sr, &blks)) };
+        let st = write_res(Some(err), op_io::sr_multi_wave(unsafe { &*first.sr }, &blks));
         if !st.is_ok() {
             return st;
         }

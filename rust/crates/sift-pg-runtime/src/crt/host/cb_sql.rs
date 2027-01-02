@@ -99,8 +99,7 @@ pub(crate) extern "C" fn sift_crt_rescan_relation(
     if derived && let Some(flag) = is_derived {
         *flag = true;
     }
-    let err_ptr = err.map_or(core::ptr::null_mut(), core::ptr::from_mut);
-    unsafe { super::write_res(err_ptr, res) }
+    super::write_res(err, res)
 }
 pub(crate) unsafe extern "C" fn sift_crt_status_candidate(
     candidate: *mut c_void,

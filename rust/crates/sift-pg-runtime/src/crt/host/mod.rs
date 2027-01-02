@@ -57,10 +57,10 @@ pub(crate) fn pg_err(sqlstate: u32, msg: &str, detail: Option<&str>, hint: Optio
     SiftError::host_sqlstate(sqlstate, msg).with_detail(detail.unwrap_or("")).with_hint(hint.unwrap_or(""))
 }
 #[inline]
-pub(crate) unsafe fn write_res(err: *mut SiftErrBuf, res: Result<(), SiftError>) -> SiftStatus {
+pub(crate) fn write_res(err: Option<&mut SiftErrBuf>, res: Result<(), SiftError>) -> SiftStatus {
     match res {
         Ok(()) => SiftStatus::Ok,
-        Err(e) => unsafe { sift_pg_base::guard::write_error(err, &e) },
+        Err(e) => unsafe { sift_pg_base::guard::write_error(err.map_or(ptr::null_mut(), ptr::from_mut), &e) },
     }
 }
 #[inline]
@@ -91,17 +91,14 @@ pub(crate) fn open_table(relid: u32, lock: LockMode) -> Result<OpenRel, SiftErro
         OpenRel::from_raw(rel.cast(), lock).ok_or_else(|| SiftError::invariant("an opened table"))
     }
 }
-unsafe fn create_context(
-    parent: *mut HostMemCtx,
-    name: *const c_char,
+fn create_context(
+    parent: Option<&HostMemCtx>,
+    name: Option<&core::ffi::CStr>,
     create: impl FnOnce(*mut HostMemCtx, *const c_char) -> Result<*mut HostMemCtx, SiftError>,
 ) -> *mut HostMemCtx {
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |out| {
-            *out = create(parent, name)?;
-            Ok(())
-        })
-    }
+    let (parent, name) =
+        (parent.map_or(ptr::null_mut(), HostMemCtx::as_ptr), name.map_or(ptr::null(), core::ffi::CStr::as_ptr));
+    unsafe { pg_global::result_out(ptr::null_mut(), |out| Ok(*out = create(parent, name)?)) }
 }
 pub(crate) fn crt_put_srf_row(
     rsi: &mut sift_pg_sys::pg::ReturnSetInfo,

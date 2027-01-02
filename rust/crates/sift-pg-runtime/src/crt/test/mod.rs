@@ -296,7 +296,8 @@ pub unsafe extern "C" fn sift_rs_core_test_guc_check(newval: *mut *mut c_char, e
     unsafe { test::gucs::crash_point_check_cb(newval, extra) }
 }
 pub unsafe extern "C" fn sift_rs_core_test_guc_assign(which: u32, _newval: i32, extra: *const c_void) {
-    unsafe { test::gucs::guc_assign_cb(which, extra) };
+    let id = (!extra.is_null()).then(|| unsafe { core::ptr::read_unaligned(extra.cast::<i32>()) });
+    test::gucs::guc_assign_cb(which, id);
 }
 #[repr(C)]
 #[derive(Debug)]

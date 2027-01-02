@@ -60,16 +60,16 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_mc_same_relation(lead: *const CCombHd
         a.locator == b.locator
     }
 }
-pub(crate) unsafe fn publish_batch(adapter: *const CMcAdapter, batch: *const *mut CCombHdr, n: u32) {
+pub(crate) fn publish_batch(adapter: &CMcAdapter, batch: &[*mut CCombHdr]) {
     unsafe {
         let CMcAdapter { publish, ctx } = *adapter;
-        let count = (n as usize).min(SIFT_MC_MAX_BATCH);
+        let count = batch.len().min(SIFT_MC_MAX_BATCH);
         let mut deltas = [core::ptr::null(); SIFT_MC_MAX_BATCH];
-        for (dst, &hdr) in deltas.iter_mut().zip(crate::guard::opt_slice(batch, count)) {
+        for (dst, &hdr) in deltas.iter_mut().zip(&batch[..count]) {
             *dst = &raw const (*hdr.cast::<CMcSlot>()).delta;
         }
         let version = publish(ctx, deltas.as_ptr(), count as u32);
-        for &hdr in crate::guard::opt_slice(batch, count) {
+        for &hdr in &batch[..count] {
             let hdr = &mut *hdr;
             hdr.result = 0;
             hdr.out = version;
