@@ -50,7 +50,7 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::{
 // Minimal C-ABI host stubs for standalone Rust FFI integration tests
 // ============================================================================
 
-#[cfg(feature = "testing")]
+#[cfg(all(feature = "testing", not(feature = "host-pg")))]
 #[unsafe(no_mangle)]
 static sift_preagg_refresh_stats: [core::sync::atomic::AtomicI64; 24] =
     [const { core::sync::atomic::AtomicI64::new(0) }; 24];

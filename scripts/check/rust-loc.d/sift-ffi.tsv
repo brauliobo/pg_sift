@@ -1,4 +1,4 @@
-7839
+7918
 +19	bug fix: a panic in a callback that yields rows fails the query
 +55	bug fix: a panic of a pool worker stops the job and becomes an error
 +14	bug fix: a panic of a pool worker stops the job and becomes an error
@@ -12,3 +12,4 @@
 +10	lint: fix CI red lint gates (conflict-markers, limits, locks, capacity, hygiene, dedup, const-dup, exit-borrow, null-ref, ffi-safety, c-raises, pg-own, portable, selftest)
 +9	storage: buf_page_pg: port and delete postgres/buf/page/pin.c
 +7	postgres: am/text: port build.c to Rust pg_am and delete C file
++79	postgres: buf/derived: port and delete deps.c into Rust

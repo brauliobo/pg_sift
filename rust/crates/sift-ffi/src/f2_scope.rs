@@ -172,6 +172,21 @@ static TABLE: F2ScopeHost = F2ScopeHost {
     sift_xid_horizon_init: sift_pg_runtime::crt::xid_cache::sift_xid_horizon_init,
     sift_xid_horizon_status: sift_pg_runtime::crt::xid_cache::sift_xid_horizon_status,
     vqual_compile_inner: crate::f2::agg::preagg::core::pred_vqual::sift_agg_preagg_vqual_compile,
+    sift_col_values_datum: sift_pg_runtime::root::col::types::sift_col_values_datum,
+    sift_inspect_maintain_table_acl: sift_pg_runtime::crt::host::sql::sift_inspect_maintain_table_acl,
+    sift_refuse_partitioned_index: sift_pg_runtime::crt::host::sql_inspect::sift_refuse_partitioned_index,
+    sift_inspect_require_ready: sift_pg_runtime::crt::host::sql_inspect::sift_inspect_require_ready,
+    sift_errctx_push_diagnostic: sift_pg_runtime::crt::errctx_extlock::sift_errctx_push_diagnostic,
+    sift_check_step: |ck, seg, step, arg| unsafe {
+        sift_pg_runtime::crt::host::memory_transactions::sift_check_step(ck.cast(), seg, step, arg)
+    },
+    sift_api_ratio: sift_pg_runtime::crt::host::sql::sift_api_ratio,
+    sift_api_percent: sift_pg_runtime::crt::host::sql::sift_api_percent,
+    sift_par_enter: sift_pg_runtime::crt::host::worker_par::sift_par_enter,
+    sift_par_setup: sift_pg_runtime::crt::host::worker_par::sift_par_setup,
+    sift_par_launch: sift_pg_runtime::crt::host::worker_par::sift_par_launch,
+    #[cfg(feature = "testing")]
+    sift_crash_point: sift_pg_runtime::crt::test::root::sift_crash_point,
 };
 pub(crate) fn register() {
     register_host(&TABLE);

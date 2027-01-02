@@ -3,6 +3,7 @@ pub mod adopt_api;
 pub mod batch_api;
 pub mod compact_api;
 pub mod drop_api;
+pub mod f2cv_deps_pg;
 pub mod f2cv_op;
 pub mod f2cv_vac_op;
 pub mod hybrid;

@@ -48,6 +48,7 @@ pub(super) const MAINT_HOST: MaintHost = MaintHost {
     sift_quarantine_skips: sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_skips,
     sift_maint_workers_disabled: sift_pg_agg_plan_cold::plan::maint::scheduler::sift_maint_workers_disabled,
     sift_maint_clear_job_err: sift_pg_runtime::maint::table::sift_maint_clear_job_err,
+    sift_maint_ring_open: crate::sys::maint::pacer::sift_maint_ring_open,
     #[cfg(feature = "testing")]
     sift_f2_build_set_stats: sift_pg_f2_storage_maint::storage::test_sql::stats::sift_f2_build_set_stats,
     #[cfg(feature = "testing")]

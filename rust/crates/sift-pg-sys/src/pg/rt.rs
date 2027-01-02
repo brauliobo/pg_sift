@@ -1,9 +1,10 @@
 use super::{
-    AclMode, AclResult, ArrayType, AttrNumber, BackendState, BlockNumber, Buffer, BufferUsage, BulkWriteBuffer,
-    BulkWriteState, Datum, ExplainState, ForkNumber, HeapTuple, HeapTupleHeader, JsonbContainer, JsonbValue, LOCKMODE,
-    LOCKTAG, LWLockPadded, List, ListCell, LockData, NodeTag, Numeric, Oid, PGPROC, ParallelTableScanDesc, ProcNumber,
-    ReadBufferMode, RelFileLocator, Relation, SMgrRelation, ScanDirection, ScanKeyData, SharedInvalidationMessage,
-    Sharedsort, Size, Snapshot, TableScanDesc, Trigger, WalUsage, XLogRecPtr, XactCallback, dsm_handle, dsm_segment,
+    AclMode, AclResult, ArrayType, AttrNumber, BackendState, BlockNumber, BufFile, Buffer, BufferUsage,
+    BulkWriteBuffer, BulkWriteState, Datum, ExplainState, ForkNumber, FunctionCallInfo, HeapTuple, HeapTupleHeader,
+    JsonbContainer, JsonbValue, LOCKMODE, LOCKTAG, LWLockPadded, List, ListCell, LockData, NodeTag, Numeric, Oid,
+    PGPROC, ParallelTableScanDesc, ProcNumber, ReadBufferMode, RelFileLocator, Relation, SMgrRelation, ScanDirection,
+    ScanKeyData, SharedInvalidationMessage, Sharedsort, Size, Snapshot, TableScanDesc, Trigger, TupleDesc, WalUsage,
+    XLogRecPtr, XactCallback, dsm_handle, dsm_segment,
 };
 use core::cell::UnsafeCell;
 use core::ffi::{c_char, c_int};
@@ -39,6 +40,8 @@ pub const TRIGGER_EVENT_UPDATE: u32 = 0x2;
 pub const TRIGGER_EVENT_OPMASK: u32 = 0x3;
 pub const TRIGGER_EVENT_ROW: u32 = 0x4;
 pub const HEAP_ONLY_TUPLE: u16 = 0x8000;
+pub const TYPEFUNC_COMPOSITE: c_int = 1;
+pub const VISIBILITYMAP_FORKNUM: ForkNumber = ForkNumber(2);
 
 #[repr(C)]
 pub struct TriggerData {
@@ -167,4 +170,25 @@ unsafe extern "C-unwind" {
     pub fn log_newpage_buffer(buffer: Buffer, page_std: bool) -> XLogRecPtr;
     pub fn smgr_bulk_start_smgr(smgr: SMgrRelation, forknum: ForkNumber, use_wal: bool) -> *mut BulkWriteState;
     pub fn RelationOpenSmgr(relation: Relation);
+    pub fn get_func_leakproof(funcid: Oid) -> bool;
+    pub fn BufFileSize(file: *mut BufFile) -> i64;
+    pub fn get_call_result_type(
+        fcinfo: FunctionCallInfo,
+        resultTypeId: *mut Oid,
+        resultTupleDesc: *mut TupleDesc,
+    ) -> c_int;
+}
+
+/// # Safety
+/// `rel` must be a live PostgreSQL `Relation`.
+#[inline]
+pub unsafe fn RelationGetSmgr(rel: Relation) -> SMgrRelation {
+    unsafe {
+        if (*rel).rd_smgr.is_null() {
+            let smgr = smgropen((*rel).rd_locator, (*rel).rd_backend);
+            smgrpin(smgr);
+            (*rel).rd_smgr = smgr;
+        }
+        (*rel).rd_smgr
+    }
 }

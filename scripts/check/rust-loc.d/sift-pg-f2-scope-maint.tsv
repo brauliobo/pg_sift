@@ -1,4 +1,4 @@
-144050
+144768
 +131	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +17	ScopeSectionSlcSource range-read adapter for SLC1/SLPF/SLCD
 +3	bug fix: a panic of a pool worker stops the job and becomes an error
@@ -22,3 +22,4 @@
 +169	scope: perf: skip entity_month on route open, eliminate stack memset in sparse dim decode, optimize sdim/group merge
 +1	storage: buf_page_pg: port and delete postgres/buf/page/pin.c
 +5	scope-cube, pg-base, storage: fix f2granule fuzz UB on empty leaf slice and missing Rust/C exports
++718	postgres: buf/derived: port and delete deps.c into Rust

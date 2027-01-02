@@ -6,13 +6,11 @@ use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-use sift_abi::handles::{SiftPreaggDecl, SiftPreaggPart};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::externs::sift_dead_rewrite_pct;
 #[cfg(feature = "testing")]
 use sift_pg_base::zero::FromZeros;
-use sift_pg_sys::pg::BufferAccessStrategyData;
 use std::sync::OnceLock;
 unsafe extern "C" {
     #[cfg(feature = "testing")]
@@ -39,34 +37,12 @@ fn sift_f2v_wal_usage(wal: &mut u64, fpi: &mut i64) {
         *fpi = sift_pg_base::pg::externs::pgWalUsage.wal_fpi;
     }
 }
-/// The vacuum ring as the strategy of maintenance reads. Dropping it puts the previous strategy back.
-#[repr(transparent)]
-#[derive(Debug)]
-pub struct MaintRing(*mut BufferAccessStrategyData);
-unsafe extern "C" {
-    safe fn sift_f2v_maint_ring_open() -> MaintRing;
-    safe fn sift_f2v_maint_ring_restore(previous: &MaintRing);
-}
-impl MaintRing {
-    pub fn open() -> Self {
-        sift_f2v_maint_ring_open()
-    }
-}
-impl Drop for MaintRing {
-    fn drop(&mut self) {
-        sift_f2v_maint_ring_restore(self);
-    }
-}
+pub use crate::storage::compact::runner::f2cv_deps_pg::{
+    MaintRing, sift_f2c_hyb_copy_preagg_plan, sift_f2v_drop_dsm_wide_fail, sift_f2v_index_delta_fold,
+    sift_f2v_limits_cd_fold, sift_f2v_req_check, sift_f2v_stat_add, sift_f2v_vm_bounds, sift_vac_drop_clock_horizon,
+};
 sift_pg_base::pg_extern! {
-    pub(crate) fn sift_f2c_hyb_copy_preagg_plan(pa: *mut u8, pp0: *const SiftPreaggPart, decl: *const SiftPreaggDecl, nc: c_int, extrema: bool);
-    pub fn sift_f2v_vm_bounds(heap: *mut HostRel, nb: *mut u32, nvm: *mut u32) -> bool;
     pub fn sift_f2v_vm_read_page(heap: *mut HostRel, blk: u32, words: *mut u64);
-    pub(crate) fn sift_f2v_stat_add(stat: c_int, delta: i64);
-    pub(crate) fn sift_f2v_drop_dsm_wide_fail();
-    pub(crate) fn sift_f2v_req_check(rel: *mut HostRel, kind: c_int) -> c_int;
-    pub(crate) fn sift_f2v_index_delta_fold(mode: c_int) -> c_int;
-    pub fn sift_f2v_limits_cd_fold(mp: *mut u32, fb: *mut u64, lm: *mut u32);
-    pub(crate) fn sift_vac_drop_clock_horizon(rel: *mut HostRel, store: *const CSiftF2Store, slot: c_int, cutoff: i64, clock_out: *mut i64, horizon_out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn VacuumUpdateCosts();
 }
 #[cfg(feature = "testing")]

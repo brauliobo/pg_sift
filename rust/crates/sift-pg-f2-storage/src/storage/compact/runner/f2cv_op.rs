@@ -1,9 +1,13 @@
 use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::compact::exec::CSiftCompactResult;
+pub use crate::storage::compact::runner::f2cv_deps_pg::{
+    sift_f2c_index_am, sift_f2c_needs_dicts, sift_f2c_par_dsm_fail, sift_f2c_par_read_wide, sift_f2c_preagg_am,
+    sift_f2c_preagg_heap, sift_f2v_par_leader_ptrs, sift_f2v_policy_index, sift_f2v_report_vacuum,
+};
 pub use crate::storage::compact::runner::f2cv_vac_op::*;
 #[cfg(feature = "testing")]
 use core::cell::Cell;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::c_int;
 use sift_abi::handles::MaintQueue;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::RelFields as _;
@@ -64,15 +68,6 @@ unsafe extern "C" {
         n: c_int,
         err: *mut sift_abi::SiftErrBuf,
     ) -> sift_abi::SiftStatus;
-    pub fn sift_f2c_par_read_wide(
-        fs: *mut sift_abi::PgSharedFileSet,
-        share: u32,
-        n: u32,
-        dst: *mut CExtent,
-        err: *mut sift_abi::SiftErrBuf,
-    ) -> sift_abi::SiftStatus;
-    pub fn sift_f2c_par_dsm_fail(tag: *const c_char, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
-    pub fn sift_f2v_par_leader_ptrs(ldr: *mut sift_abi::HostParallelLeader, sh: *mut *mut c_void, pt: *mut *mut c_void);
     pub fn sift_f2v_par_queue_init(q: *mut MaintQueue, is_index: bool, relid: u32, slice_kb: c_int);
     pub fn sift_f2v_par_drain_begin(
         rel: *mut HostRel,
@@ -82,16 +77,6 @@ unsafe extern "C" {
         err: *mut sift_abi::SiftErrBuf,
     ) -> sift_abi::SiftStatus;
     pub fn sift_f2v_par_drain_end(rel: *mut HostRel, mode: c_int, prev: *mut LWLock);
-    pub safe fn sift_f2c_preagg_am() -> u32;
-    pub fn sift_f2c_preagg_heap(
-        rel: *mut HostRel,
-        out: *mut *mut sift_abi::HostRel,
-        err: *mut sift_abi::SiftErrBuf,
-    ) -> sift_abi::SiftStatus;
-    pub safe fn sift_f2c_index_am(oid: u32) -> u32;
-    pub fn sift_f2c_needs_dicts(idx: *mut sift_abi::HostRel) -> bool;
-    pub safe fn sift_f2v_report_vacuum(rel: &HostRel, live: u64, dead: u64);
-    pub safe fn sift_f2v_policy_index(rel: &HostRel, l0: &mut c_int, sc: &mut f64);
     pub(crate) fn LockPage(rel: *mut HostRel, blkno: u32, lockmode: c_int);
 }
 use crate::pg::externs::ConditionalLockPage;

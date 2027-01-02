@@ -62,22 +62,20 @@ use crate::f2::storage::compact::runner::vac::maint_api::sift_manifest_read_part
 use crate::storage::compact::runner::rust_deps::sift_plan_cache_directory;
 use crate::storage::compact::runner::vac::pg_leaves::{sift_f2v_meta_version, sift_f2v_read_col_delta_anchor};
 pub(crate) fn vac_maint_enq_one_try(req: &mut CMaintReq, is_prepare: bool) -> Result<(), SiftError> {
-    unsafe {
-        pg_try_void(move || {
-            let (kind, db) = (req.kind as i32, req.db);
-            if kind == SIFT_MK_TAIL_SHRINK && (crate::host::bindings().maint.sift_maint_standby_blocks_tail)() {
-                (crate::host::bindings().maint.sift_maint_note_tail_deferred)(db);
-            } else {
-                if is_prepare {
-                    req.prepared_xid = GetTopTransactionIdIfAny();
-                }
-                let res = (crate::host::bindings().maint.sift_maint_enqueue_here)(Some(req)) as i32;
-                if res == REQUEST_QUEUED || res == REQUEST_UPGRADED || res == REQUEST_EVICTED {
-                    sift_f2v_stat_add(MAINT_REQUEST_STAT, 1);
-                }
+    pg_try_void(move || {
+        let (kind, db) = (req.kind as i32, req.db);
+        if kind == SIFT_MK_TAIL_SHRINK && (crate::host::bindings().maint.sift_maint_standby_blocks_tail)() {
+            (crate::host::bindings().maint.sift_maint_note_tail_deferred)(db);
+        } else {
+            if is_prepare {
+                req.prepared_xid = GetTopTransactionIdIfAny();
             }
-        })
-    }
+            let res = (crate::host::bindings().maint.sift_maint_enqueue_here)(Some(req)) as i32;
+            if res == REQUEST_QUEUED || res == REQUEST_UPGRADED || res == REQUEST_EVICTED {
+                sift_f2v_stat_add(MAINT_REQUEST_STAT, 1);
+            }
+        }
+    })
 }
 unsafe extern "C" fn ask_queue_cb(event: c_int, _arg: *mut c_void) {
     let mode = match event {

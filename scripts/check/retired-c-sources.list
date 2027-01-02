@@ -3417,3 +3417,4 @@ postgres/test/damage.c
 postgres/exec/agg/fast.c
 postgres/exec/agg/unnest.c
 postgres/exec/scan/explain.c
+postgres/buf/derived/deps.c

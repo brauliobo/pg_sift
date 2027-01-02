@@ -48,10 +48,7 @@ pub(crate) use sift_maint_objects as sift_pg_maint_objects;
 pub(crate) use sift_part_write_cost as sift_pg_part_write_cost;
 #[cfg(feature = "testing")]
 pub(crate) fn reset_directory_loads() {
-    unsafe extern "C" {
-        fn sift_pdl_reset_loads() -> u64;
-    }
-    unsafe { sift_pdl_reset_loads() };
+    crate::preagg::pdl::deps_pg_test::sift_pdl_reset_loads();
 }
 #[cfg(feature = "testing")]
 pub(crate) fn report_participant(label: &str, granules: u64, mem: &sift_pg_base::abi::engine::CMemTracker) {

@@ -70,9 +70,6 @@ postgres/buf/store/agg.c	allocate	sift_f2agg_context_huge sift_f2agg_resize
 postgres/buf/store/agg.c	loop	leaf_a_phase_visit leaf_a_strip_relabel
 postgres/buf/derived/rel.c	callback	pdl_aminsert
 postgres/buf/tier/gbuf.c	callback	st_same_shard
-postgres/buf/derived/deps.c	loop	sift_f2c_hyb_copy_preagg_plan sift_f2c_needs_dicts
-postgres/buf/derived/deps.c	read	sift_f2c_par_read_wide
-postgres/buf/derived/deps.c	sql	sift_clear_tier_policy sift_tier_status
 postgres/buf/wal/tail.c		sift_f2s3_tail_visit
 postgres/buf/wal/tail.c	loop	chk_heap_flush_recheck f2r_seal_state sift_f2s3_chk_par_run_try
 postgres/buf/page/pin.c		f2r_visit_admit_directory f2r_visit_fingerprint f2r_visit_load f2r_visit_plan_scope_map_get f2r_visit_plan_scope_map_put

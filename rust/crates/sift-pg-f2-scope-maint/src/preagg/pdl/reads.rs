@@ -172,32 +172,6 @@ pub(super) const fn sift_pdl_scan_key_size() -> usize {
 read!(sift_pdl_cache_size() -> usize);
 read!(sift_pdl_integer_type(p0: usize) -> u64);
 read!(sift_pdl_list_lookup(p0: *const c_void) -> c_int);
-#[cfg(feature = "testing")]
-read!(sift_pdl_dependency_stats(p0: *mut u64, p1: *const c_void) -> u64);
-#[cfg(feature = "testing")]
-read!(sift_pdl_dependency_hit() -> u64);
-#[cfg(feature = "testing")]
-read!(sift_pdl_dependency_scan() -> u64);
-#[cfg(feature = "testing")]
-read!(sift_pdl_note_reads(p0: usize, p1: usize) -> u64);
-#[cfg(feature = "testing")]
-read!(sift_pdl_read_stats(p0: *mut u64) -> u64);
-#[cfg(feature = "testing")]
-read!(sift_pdl_cancel() -> u64);
-#[cfg(feature = "testing")]
-read!(sift_pdl_entity_batches() -> u32);
-#[cfg(feature = "testing")]
-read!(sift_pdl_note_batches(p0: usize) -> u64);
-#[cfg(feature = "testing")]
-read!(sift_pdl_arguments(p0: *const sift_abi::HostCallInfo, p1: *mut u64) -> u64);
-#[cfg(feature = "testing")]
-read!(sift_pdl_date_month(p0: usize) -> i32);
-#[cfg(feature = "testing")]
-read!(sift_pdl_first_key(p0: *const HostRel) -> i32);
-#[cfg(feature = "testing")]
-read!(sift_pdl_compact_globals(p0: *mut u64) -> u64);
-#[cfg(feature = "testing")]
-read!(sift_pdl_request_keys() -> *mut u64);
 pg_read_fn!(strip_relabel_const(node: Option<&PgNode>) -> *const PgNode =>
     sift_pg_agg_exec::abi::inline::sift_strip_relabel(node.map_or(core::ptr::null_mut(), PgNode::as_ptr)).cast_const());
 read!(sift_pdl_pg_is_notclause(p0: *const PgNode) -> u64);

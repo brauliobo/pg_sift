@@ -33,6 +33,9 @@ macro_rules! pg_read_fn {
         }
     };
 }
+pub(crate) mod deps_pg;
+#[cfg(feature = "testing")]
+pub(crate) mod deps_pg_test;
 pub(crate) mod pg_access;
 mod pg_derived;
 mod pg_lookup;

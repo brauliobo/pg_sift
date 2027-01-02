@@ -478,4 +478,17 @@ c_unsafe fn sift_xid_cache_init(c: *mut CXidCache, snap: *mut HostSnap);
 c_unsafe fn sift_xid_horizon_init(c: *mut CXidHorizonCache, horizon: sift_pg_core::sys::common::CFullTransactionId);
 c_unsafe fn sift_xid_horizon_status(c: *mut CXidHorizonCache, xid: u32) -> i32;
 rs_unsafe fn vqual_compile_inner(spec: &CSiftAggSpec, o: &GranuleOffer<'_>) -> Result<Option<core::ptr::NonNull<CSiftPreaggVqual>>, sift_host::SiftError>;
+c_unsafe fn sift_col_values_datum(def: *const sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef, typid: u32, typlen: i16, typbyval: bool, v: *const sift_pg_f2_storage::storage::l0::zone_verdict::SiftColValue, cx: *mut HostMemCtx) -> usize;
+c_safe fn sift_inspect_maintain_table_acl(rel: Option<&HostRel>);
+c_unsafe fn sift_refuse_partitioned_index(partitioned: bool, name: *const c_char);
+c_unsafe fn sift_inspect_require_ready(index: *mut HostRel);
+c_unsafe fn sift_errctx_push_diagnostic(ctx: *mut sift_pg_base::abi::engine::CErrCtx, relid: u32);
+rs_unsafe fn sift_check_step(ck: *mut c_void, segment: u64, step: unsafe extern "C" fn(*mut c_void), arg: *mut c_void) -> bool;
+c_safe fn sift_api_ratio(num: u64, den: u64) -> usize;
+c_safe fn sift_api_percent(part: u64, whole: u64) -> usize;
+c_safe fn sift_par_enter(concurrent: bool) -> *mut HostParallelLeader;
+c_unsafe fn sift_par_setup(ldr: *mut HostParallelLeader, worker: *const c_char, nworkers: c_int, shared_size: usize, parts_size: usize, snapshot: *mut HostSnap) -> bool;
+c_unsafe fn sift_par_launch(ldr: *mut HostParallelLeader, what: *const c_char, index: *mut HostRel, nworkers: c_int, phase: *mut sift_pg_base::abi::engine::CParMember) -> bool;
+#[cfg(feature = "testing")]
+c_safe fn sift_crash_point(cp: i32);
 }

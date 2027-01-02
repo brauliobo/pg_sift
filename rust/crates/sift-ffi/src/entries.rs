@@ -213,3 +213,67 @@ pub fn sift_build_worker(
 ) -> Result<(), PgError> {
     Ok(build::build_worker_entry(seg, toc)?)
 }
+
+#[pg_entry(sql)]
+pub fn sift_clear_tier_policy(call: SqlCall<'_>) -> Result<bool, PgError> {
+    Ok(sift_pg_f2_storage_maint::storage::tier::policy::sql::sift_rs_tier_sql_clear_policy(call.value::<u32>(0)))
+}
+#[pg_entry(sql)]
+pub fn sift_tier_status(call: SqlCall<'_>) -> Result<(), PgError> {
+    let mut rows = call.rows()?;
+    sift_pg_f2_storage_maint::storage::tier::policy::sql::sift_rs_tier_sql_status(unsafe { rows.as_ptr().as_mut() });
+    Ok(())
+}
+#[cfg(feature = "testing")]
+#[pg_entry(sql)]
+pub fn sift_test_maint_ring(_call: SqlCall<'_>) -> Result<bool, PgError> {
+    Ok(sift_pg_f2_storage::storage::compact::runner::f2cv_deps_pg::test_maint_ring())
+}
+#[cfg(feature = "testing")]
+macro_rules! pdl_sql_tramps {
+    ($($name:ident => $id:literal,)*) => {$(
+        #[pg_entry(sql)]
+        pub fn $name(call: SqlCall<'_>) -> Result<u64, PgError> {
+            Ok(unsafe { sift_pg_f2_scope::preagg::pdl::test_sql::sift_rs_pdl_sql(call.host().as_ptr(), $id) })
+        }
+    )*};
+}
+#[cfg(feature = "testing")]
+pdl_sql_tramps! {
+    sift_test_derived_deps_stats => 0,
+    sift_test_refresh_bounds => 1,
+    sift_test_derived_diag_work => 2,
+    sift_test_ledger_work => 3,
+    sift_test_derived_v4_state => 4,
+    sift_test_derived_v3_state => 5,
+    sift_test_derived_baseline => 6,
+    sift_test_derived_format => 7,
+    sift_test_derived_scope_key_rows => 8,
+    sift_test_derived_requests => 9,
+    sift_test_derived_list => 10,
+    sift_test_derived_list_cubes => 11,
+    sift_test_derived_list_payloads => 12,
+    sift_test_entity_batches => 13,
+    sift_test_f2_preagg_refresh_stats => 14,
+    sift_test_f2_preagg_build_stats => 15,
+    sift_test_f2_preagg_dir_stats => 16,
+    sift_test_f2_preagg_contrib_stats => 17,
+    sift_test_f2_preagg_storage_breakdown => 18,
+    sift_test_f2_preagg_soa_stats => 19,
+    sift_test_f2_preagg_soa_info => 20,
+    sift_test_f2_lookup_plan_stats => 21,
+    sift_test_f2_preagg_contrib_tree_state => 22,
+    sift_test_f2_derived_granule_coverage => 23,
+    sift_test_preagg_v2_check => 24,
+    sift_test_f2_preagg => 25,
+    sift_test_f2_preagg_index => 26,
+    sift_test_f2_preagg_excl => 27,
+    sift_test_f2_candidates => 28,
+    sift_test_f2_compact => 29,
+    sift_test_f2_compact_racing => 30,
+    sift_test_f2_plan => 31,
+    sift_test_f2_tstride => 32,
+    sift_test_f2_part_bytes => 33,
+    sift_test_f2_part_digest => 34,
+    sift_test_f2_order => 35,
+}

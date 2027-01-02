@@ -195,23 +195,7 @@ impl<'a> VacuumRel<'a> {
 
     /// Tells the statistics collector that the VACUUM that began at `started` is done.
     pub fn report(self, live: u64, dead: u64, started: i64) -> Result<(), PgError> {
-        let (live, dead) = (live as i64, dead as i64);
-        // SAFETY: the table is open.
-        guard(|| unsafe {
-            #[cfg(feature = "pg19")]
-            pg::pgstat_report_vacuum(self.rel, live, dead, started);
-            #[cfg(not(feature = "pg19"))]
-            {
-                let shared = (*(*self.rel).rd_rel).relisshared;
-                #[cfg(not(feature = "pg17"))]
-                pg::pgstat_report_vacuum(RelationGetRelid(self.rel), shared, live, dead, started);
-                #[cfg(feature = "pg17")]
-                {
-                    let _ = started;
-                    pg::pgstat_report_vacuum(RelationGetRelid(self.rel), shared, live, dead);
-                }
-            }
-        })
+        guard(|| unsafe { report_vacuum_raw(self.rel, live, dead, started) })
     }
 
     /// Whether `mxid` is newer than the `relminmxid` of the table.
@@ -446,4 +430,30 @@ impl VacuumProgress {
 fn set(field: c_int, value: i64) {
     // SAFETY: writes one number to the status entry of this backend.
     unsafe { pg::pgstat_progress_update_param(field, value) };
+}
+
+/// # Safety
+/// `rel` must be an open PostgreSQL relation.
+pub unsafe fn report_vacuum_raw(rel: pg::Relation, live: u64, dead: u64, started: i64) {
+    let (live, dead) = (live as i64, dead as i64);
+    unsafe {
+        #[cfg(feature = "pg19")]
+        pg::pgstat_report_vacuum(rel, live, dead, started);
+        #[cfg(not(feature = "pg19"))]
+        {
+            let shared = (*(*rel).rd_rel).relisshared;
+            #[cfg(not(feature = "pg17"))]
+            pg::pgstat_report_vacuum(RelationGetRelid(rel), shared, live, dead, started);
+            #[cfg(feature = "pg17")]
+            {
+                let _ = started;
+                pg::pgstat_report_vacuum(RelationGetRelid(rel), shared, live, dead);
+            }
+        }
+    }
+}
+
+/// Reports vacuum statistics for an open relation across PG 17/18/19.
+pub fn report_vacuum(rel: &sift_abi::HostRel, live: u64, dead: u64, started: i64) {
+    unsafe { report_vacuum_raw(rel.as_ptr().cast(), live, dead, started) }
 }

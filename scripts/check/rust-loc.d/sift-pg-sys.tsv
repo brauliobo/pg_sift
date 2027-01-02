@@ -1,4 +1,4 @@
-2598
+2619
 +1	build fix: the position of a versioned datum is compared with the headers that have it
 +4	the archive names the PostgreSQL major it was built for
 +13	planner: check CTE query and subplan types before accessing their fields
@@ -8,3 +8,4 @@
 +91	postgres: ast: port json and equal leaves to Rust and delete C files
 +4	storage: buf_page_pg: port and delete postgres/buf/page/pin.c
 +125	postgres: am/text: port build.c to Rust pg_am and delete C file
++21	postgres: buf/derived: port and delete deps.c into Rust

@@ -54,6 +54,7 @@ mod compact;
 mod delta_staging;
 mod engine;
 mod f2;
+pub use f2::sift_am_oid_is_derived;
 mod l0;
 mod manifest;
 mod root;

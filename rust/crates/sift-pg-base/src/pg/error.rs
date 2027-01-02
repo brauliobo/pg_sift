@@ -46,3 +46,34 @@ pub fn callback_result<T: Copy + Default>(result: Result<T, SiftError>) -> T {
         T::default()
     })
 }
+
+/// Raises or logs a PostgreSQL report with the given level, SQLSTATE, message, and optional hint.
+#[cfg(feature = "host-pg")]
+pub fn pg_ereport(elevel: core::ffi::c_int, sqlstate: sift_host::SqlState, msg: &str, hint: Option<&str>) {
+    use sift_pg_sys::pg;
+    let cmsg = crate::cstr::cstring_lossy(msg);
+    let chint = hint.map(crate::cstr::cstring_lossy);
+    unsafe {
+        if pg::errstart(elevel, core::ptr::null()) {
+            let _ = pg::errcode(sqlstate.0 as core::ffi::c_int);
+            let _ = pg::errmsg_internal(c"%s".as_ptr(), cmsg.as_ptr());
+            if let Some(h) = &chint {
+                let _ = pg::errhint(c"%s".as_ptr(), h.as_ptr());
+            }
+            pg::errfinish(core::ptr::null(), 0, core::ptr::null());
+        }
+    }
+}
+
+/// Logs a PostgreSQL message at the given `elevel` (e.g. `DEBUG1 = 14`).
+#[cfg(feature = "host-pg")]
+pub fn pg_log(elevel: core::ffi::c_int, msg: &str) {
+    use sift_pg_sys::pg;
+    let cmsg = crate::cstr::cstring_lossy(msg);
+    unsafe {
+        if pg::errstart(elevel, core::ptr::null()) {
+            let _ = pg::errmsg_internal(c"%s".as_ptr(), cmsg.as_ptr());
+            pg::errfinish(core::ptr::null(), 0, core::ptr::null());
+        }
+    }
+}

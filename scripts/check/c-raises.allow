@@ -1,5 +1,3 @@
-BufFileCreateFileSet
-BufFileOpenFileSet
 BuildIndexInfo
 CreateExecutorState
 CreateStandaloneExprContext
@@ -16,12 +14,9 @@ MakeSingleTupleTableSlot
 MemoryContextAlloc
 MemoryContextDelete
 MemoryContextReset
-ReadNextFullTransactionId
 RegisterSnapshot
 RelationGetIndexPredicate
 ScanKeyEntryInitialize
-SharedFileSetAttach
-SharedFileSetInit
 SplitIdentifierString
 SysCacheGetAttr
 attribute_info
@@ -30,7 +25,6 @@ bm25_pg_start_xact_cmd
 bm25_run_with_agg_force
 cm_rel_info
 construct_array
-construct_array_builtin
 contain_agg_clause
 contain_leaked_vars
 contain_var_clause
@@ -293,10 +287,8 @@ sift_f2c_gate_parallel
 sift_f2c_gate_release
 sift_f2c_gate_rows
 sift_f2c_gate_vacuum
-sift_f2c_index_am
 sift_f2c_par_fileset_init
 sift_f2c_par_finish_workers
-sift_f2c_preagg_am
 sift_f2c_test_delete_aborted_subxact
 sift_f2d_arena_try_call
 sift_f2d_gran_cc_min_max
@@ -345,14 +337,8 @@ sift_f2s_pg_xact_callback_bridge_register_cbs
 sift_f2s_pg_xact_callback_unnamed_register
 sift_f2s_pg_xact_touch_unnamed_xact_touch
 sift_f2s_pg_xact_touch_w6a_bridge_register_xact
-sift_f2v_drop_dsm_wide_fail
-sift_f2v_index_delta_fold
 sift_f2v_par_queue_init
-sift_f2v_policy_index
-sift_f2v_report_vacuum
-sift_f2v_req_check
 sift_f2v_tail_tier
-sift_f2v_vm_bounds
 sift_f2v_vm_read_page
 sift_ffi_frame_run
 sift_flip7_types_classify_extra
