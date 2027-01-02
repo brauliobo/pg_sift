@@ -49,7 +49,7 @@ pub fn sift_two_drop_fold(st_ptr: super::abi::TwoState<'_>) -> Result<(), SiftEr
     unsafe {
         let st = state_tail(st_ptr);
         if !st.group.is_null() {
-            super::ops::free_group(st.group)?;
+            super::ops::free_group(&mut *st.group.cast())?;
             st.group = ptr::null_mut();
         }
         Ok(())
@@ -77,7 +77,7 @@ unsafe fn drain_inner_group_inner(
     fold: &mut TwoFold,
 ) -> Result<(), SiftError> {
     unsafe {
-        super::ops::finish_group(igroup)?;
+        super::ops::finish_group(&mut *igroup.cast())?;
         loop {
             let mut has_row = false;
             let mut out_slot = core::ptr::null_mut();
@@ -184,13 +184,15 @@ fn two_reset(st_ptr: super::abi::TwoState<'_>) {
         }
         for &g in sift_pg_base::guard::opt_slice(st.arm_groups, st.n_arm_groups.max(0) as usize) {
             if !g.is_null() {
-                let _ = super::ops::free_group(g).map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
+                let _ =
+                    super::ops::free_group(&mut *g.cast()).map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
             }
         }
         st.n_arm_groups = 0;
         st.arm_group_at = 0;
         if !st.group.is_null() {
-            let _ = super::ops::free_group(st.group).map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
+            let _ = super::ops::free_group(&mut *st.group.cast())
+                .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
         }
         if !st.gcx.is_null() {
             mcxt_delete(st.gcx.cast());

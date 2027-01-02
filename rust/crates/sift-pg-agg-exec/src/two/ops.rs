@@ -115,25 +115,29 @@ pub(super) unsafe fn append_oid(list: *mut PgList, oid: u32) -> Result<*mut PgLi
 pub(super) unsafe fn list_contains(list: *mut PgList, item: *mut c_void) -> Result<bool, SiftError> {
     unsafe { c_try(|| list_member(list, item)) }
 }
-pub(super) unsafe fn contains_vars(expr: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    unsafe { Ok(!c_try(|| pull_var_clause(expr.cast(), pg_layout().pvc_recurse_placeholders))?.is_null()) }
+pub(super) fn contains_vars(expr: Option<&sift_abi::PgNode>) -> Result<bool, SiftError> {
+    let Some(expr) = expr else { return Ok(false) };
+    unsafe {
+        Ok(!c_try(|| pull_var_clause(ptr::from_ref(expr).cast_mut().cast(), pg_layout().pvc_recurse_placeholders))?
+            .is_null())
+    }
 }
-pub(super) unsafe fn spine_expr_ok(
+pub(super) fn spine_expr_ok(
     sp: &CSiftAggSpec,
     key_index: i64,
-    expr: *mut sift_abi::PgNode,
+    expr: Option<&sift_abi::PgNode>,
 ) -> Result<bool, SiftError> {
+    let Some(expr) = expr else { return Ok(false) };
+    let e = ptr::from_ref(expr).cast_mut();
     unsafe {
         use crate::abi::pg_leaves::node_fields;
         unsafe extern "C" {
             fn contain_agg_clause(clause: *mut sift_abi::PgNode) -> bool;
             fn contain_window_function(clause: *mut sift_abi::PgNode) -> bool;
         }
-        let e = expr;
-
         let k = key_index as c_int;
         let has_bin = (0..(sp.nbins as usize)).any(|b| sp.bin[b].key == k);
-        let mut ok = !e.is_null() && !has_bin;
+        let mut ok = !has_bin;
         if ok {
             let vars = c_try(|| {
                 pull_var_clause(
@@ -273,27 +277,27 @@ pub(super) unsafe fn cheapest_cost(
         Ok((c, g))
     }
 }
-pub(super) unsafe fn drop_slot(slot: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
+pub(super) fn drop_slot(slot: &mut sift_abi::HostSlot) -> Result<(), SiftError> {
     unsafe {
         c_try(|| ExecDropSingleTupleTableSlot(slot))?;
         Ok(())
     }
 }
-pub(super) unsafe fn clear_slot(slot: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
+pub(super) fn clear_slot(slot: &mut sift_abi::HostSlot) -> Result<(), SiftError> {
     unsafe {
         let _ = c_try(|| ExecStoreAllNullTuple(slot))?;
         Ok(())
     }
 }
-pub(super) unsafe fn free_group(group: *mut c_void) -> Result<(), SiftError> {
+pub(super) fn free_group(group: &mut crate::group::abi::CSiftAggGroup) -> Result<(), SiftError> {
     unsafe {
-        c_try(|| sift_agg_group_free(group.cast()))?;
+        c_try(|| sift_agg_group_free(group))?;
         Ok(())
     }
 }
-pub(super) unsafe fn finish_group(group: *mut c_void) -> Result<(), SiftError> {
+pub(super) fn finish_group(group: &mut crate::group::abi::CSiftAggGroup) -> Result<(), SiftError> {
     unsafe {
-        c_try(|| sift_agg_group_finish(group.cast()))?;
+        c_try(|| sift_agg_group_finish(group))?;
         Ok(())
     }
 }

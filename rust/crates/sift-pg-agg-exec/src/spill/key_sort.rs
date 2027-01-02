@@ -81,15 +81,11 @@ impl SpillKeySort {
     }
     fn fetch(&mut self) -> Result<Option<(u64, *const [u8])>, SiftError> {
         let (state, mut value, mut is_null) = (self.state, 0, false);
-        // SAFETY: the sort is open. Reading it before it is sorted is an error of PostgreSQL.
-        let more = guard(|| unsafe {
-            tuplesort_getdatum(state, true, false, &mut value, &mut is_null, core::ptr::null_mut())
-        })?;
-        if !more {
-            return Ok(None);
-        }
-        // SAFETY: the value is a record of `put`.
+        // SAFETY: the sort is open and `value` is a record written by `put`.
         let record = unsafe {
+            if !guard(|| tuplesort_getdatum(state, true, false, &mut value, &mut is_null, core::ptr::null_mut()))? {
+                return Ok(None);
+            }
             let value = DatumGetPointer::<c_void>(value).cast_const();
             opt_slice(VARDATA_ANY(value).cast::<u8>(), VARSIZE_ANY_EXHDR(value))
         };

@@ -135,9 +135,10 @@ pub fn sift_r3_first_copy_min_tup(
     cx: &HostMemCtx,
     slot: &HostSlot,
 ) -> Result<NonNull<sift_pg_base::sys::pg::MinimalTupleData>, sift_host::SiftError> {
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
-    let res = unsafe { crate::abi::pg_leaves::c_try(|| crate::abi::pg_leaves::sift_pwt_minimal(slot.as_ptr())) };
-    drop(_old_mcxt);
+    let res = unsafe {
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
+        crate::abi::pg_leaves::c_try(|| crate::abi::pg_leaves::sift_pwt_minimal(slot.as_ptr()))
+    };
     NonNull::new(res?).ok_or_else(|| sift_host::SiftError::invariant("missing minimal tuple"))
 }
 pub fn sift_r3_first_over_budget(pass_cx: &HostMemCtx, slot: &HostSlot, cap: u32, budget: u64) -> bool {
@@ -215,8 +216,8 @@ pub fn sift_r3_first_tstore_get(
                 eb,
             )
         })?;
+        Ok(if has_row != 0 { tuple_slot.as_ref() } else { None })
     }
-    Ok(if has_row != 0 { unsafe { tuple_slot.as_ref() } } else { None })
 }
 pub fn sift_r3_first_tstore_end(tstore: NonNull<sift_pg_base::sys::pg::Tuplestorestate>) {
     unsafe { crate::shared::externs::tuplestore_end(tstore.as_ptr()) };
@@ -346,9 +347,10 @@ pub(crate) fn create_allocset<'a>(
     parent: McxtRef<'a>,
     name: &'static core::ffi::CStr,
 ) -> Result<PgMemCtx<'a>, sift_host::SiftError> {
-    let cx =
-        sift_pg_base::pg::guard(|| unsafe { crate::host::sift_mem_allocset_create(parent.as_ptr(), name.as_ptr()) })?;
-    unsafe { PgMemCtx::from_owned(cx) }.ok_or_else(|| sift_host::SiftError::invariant("missing window context"))
+    unsafe {
+        let cx = sift_pg_base::pg::guard(|| crate::host::sift_mem_allocset_create(parent.as_ptr(), name.as_ptr()))?;
+        PgMemCtx::from_owned(cx).ok_or_else(|| sift_host::SiftError::invariant("missing window context"))
+    }
 }
 pub fn sift_r3_get_typlenbyval(typid: u32) -> Result<(i16, bool), sift_host::SiftError> {
     unsafe {
@@ -386,26 +388,29 @@ pub fn sift_r3_win_var_write(
         Some(file) => file,
         none => none.insert(SpillFile::for_query()?),
     };
-    let (buf, len) = super::direct::try_pg(|| unsafe {
-        if is_str {
-            let p: *mut u8 = core::ptr::with_exposed_provenance_mut(d as usize);
-            (p, crate::abi::pg_sys::datumGetSize(d, false, -1))
-        } else {
-            let (tl, bv) = (i32::from(typlen), typbyval);
-            let est = crate::abi::pg_sys::datumEstimateSpace(d, false, bv, tl);
-            let b = crate::abi::pg_sys::MemoryContextAlloc(crate::pg::externs::CurrentMemoryContext, est);
-            let mut at = b.cast::<core::ffi::c_char>();
-            crate::abi::pg_sys::datumSerialize(d, false, bv, tl, &raw mut at);
-            (b, at.cast::<u8>().offset_from_unsigned(b))
+    let len = unsafe {
+        let (buf, len) = super::direct::try_pg(|| {
+            if is_str {
+                let p: *mut u8 = core::ptr::with_exposed_provenance_mut(d as usize);
+                (p, crate::abi::pg_sys::datumGetSize(d, false, -1))
+            } else {
+                let (tl, bv) = (i32::from(typlen), typbyval);
+                let est = crate::abi::pg_sys::datumEstimateSpace(d, false, bv, tl);
+                let b = crate::abi::pg_sys::MemoryContextAlloc(crate::pg::externs::CurrentMemoryContext, est);
+                let mut at = b.cast::<core::ffi::c_char>();
+                crate::abi::pg_sys::datumSerialize(d, false, bv, tl, &raw mut at);
+                (b, at.cast::<u8>().offset_from_unsigned(b))
+            }
+        })?;
+        if seek {
+            file.seek(SpillPos::after(*var_off as u64))?;
         }
-    })?;
-    if seek {
-        file.seek(SpillPos::after(*var_off as u64))?;
-    }
-    file.write(unsafe { crate::guard::opt_slice(buf, len) })?;
-    if !is_str {
-        super::direct::try_pg(|| unsafe { crate::pg::externs::pfree(buf) })?;
-    }
+        file.write(crate::guard::opt_slice(buf, len))?;
+        if !is_str {
+            super::direct::try_pg(|| crate::pg::externs::pfree(buf))?;
+        }
+        len
+    };
     let off = *var_off;
     *var_off += len as i64;
     Ok(CSiftWinVarLoc { off, len: len as u32 })
@@ -417,21 +422,23 @@ pub fn sift_r3_win_var_read(
     tmp_cx: McxtRef<'_>,
 ) -> Result<u64, sift_host::SiftError> {
     let file = var_spill.ok_or_else(|| sift_host::SiftError::invariant("spilled frame values have no file"))?;
-    let buf = unsafe { crate::common::pg_alloc_bytes(tmp_cx.as_ptr(), loc.len as usize, 0, true) }?;
-    file.seek(SpillPos::after(loc.off as u64))?;
-    file.read(unsafe { crate::guard::opt_slice_mut(buf, loc.len as usize) })?;
-    if is_str {
-        return Ok(buf as usize as u64);
-    }
-    tmp_cx.switch(|| unsafe {
-        crate::abi::pg_leaves::c_try(|| {
-            let mut p = buf.cast::<core::ffi::c_char>();
-            let mut is_null = false;
-            let value = crate::abi::pg_sys::datumRestore(&raw mut p, &raw mut is_null);
-            crate::pg::externs::pfree(buf);
-            value
+    unsafe {
+        let buf = crate::common::pg_alloc_bytes(tmp_cx.as_ptr(), loc.len as usize, 0, true)?;
+        file.seek(SpillPos::after(loc.off as u64))?;
+        file.read(crate::guard::opt_slice_mut(buf, loc.len as usize))?;
+        if is_str {
+            return Ok(buf as usize as u64);
+        }
+        tmp_cx.switch(|| {
+            crate::abi::pg_leaves::c_try(|| {
+                let mut p = buf.cast::<core::ffi::c_char>();
+                let mut is_null = false;
+                let value = crate::abi::pg_sys::datumRestore(&raw mut p, &raw mut is_null);
+                crate::pg::externs::pfree(buf);
+                value
+            })
         })
-    })
+    }
 }
 pub fn sift_r3_cstring_to_text_in(cx: McxtRef<'_>, bytes: &[u8]) -> Result<u64, sift_host::SiftError> {
     cx.switch(|| unsafe {

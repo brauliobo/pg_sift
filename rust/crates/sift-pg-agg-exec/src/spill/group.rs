@@ -326,11 +326,11 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let put: unsafe extern "C" fn(*mut c_void, u64, *const c_void, u32) =
-        unsafe { crate::abi::pg_leaves::fn_ptr(put_fn.cast()) };
-    let ht = ht.cast::<CSiftSaltedHT>();
-    let res = (|| -> Result<(), SiftError> {
-        unsafe {
+    unsafe {
+        let put: unsafe extern "C" fn(*mut c_void, u64, *const c_void, u32) =
+            crate::abi::pg_leaves::fn_ptr(put_fn.cast());
+        let ht = ht.cast::<CSiftSaltedHT>();
+        let res = (|| -> Result<(), SiftError> {
             let set = &*set_from_shape(sh);
             let owner = set.owner;
             let owner_r = &*owner;
@@ -396,9 +396,9 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
                 c_try(|| put(arg, hash, out_r.buf.cast(), len32))?;
             }
             c_try(|| crate::abi::inline::sift_hbytes_free(out_r))
-        }
-    })();
-    unsafe { crate::common::status(res, err) }
+        })();
+        crate::common::status(res, err)
+    }
 }
 pub unsafe extern "C" fn sift_rs_group_own_merge(
     sh: *const c_void,
@@ -406,8 +406,8 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
     rec: *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        unsafe {
+    unsafe {
+        let res = (|| -> Result<(), SiftError> {
             let set = &*set_from_shape(sh);
             let owner = set.owner;
             let owner_r = &*owner;
@@ -473,9 +473,9 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
                 }
             }
             sift_rs_group_mem_check(&mut *owner, false)
-        }
-    })();
-    unsafe { crate::common::status(res, err) }
+        })();
+        crate::common::status(res, err)
+    }
 }
 pub(crate) fn recycle_sets(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
     unsafe {

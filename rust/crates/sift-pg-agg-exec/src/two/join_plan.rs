@@ -85,7 +85,7 @@ pub fn two_fold_unmatched(
                 break;
             }
         }
-        let _ = super::ops::drop_slot(none.cast()).map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
+        let _ = super::ops::drop_slot(&mut *none.cast()).map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
         res
     }
 }
@@ -261,7 +261,7 @@ pub fn two_fold_arms(st_ptr: super::abi::TwoState<'_>, fold: &mut TwoFold) -> Re
                     &mut *fold
                 };
 
-                super::ops::clear_slot(st.dim_slot.cast())?;
+                super::ops::clear_slot(&mut *st.dim_slot.cast())?;
                 while let Some(probe_slot) = pg_exec_proc_node(arm)? {
                     probe_dims(st_ptr, afold, &mut hashes, probe_slot.cast(), 0)?;
                 }
@@ -280,7 +280,7 @@ pub fn two_fold_arms(st_ptr: super::abi::TwoState<'_>, fold: &mut TwoFold) -> Re
                 let null_slot = super::abi::output(|slot, eb| pg::sift_two_pg_null_slot(arm0.cast(), slot, eb))?;
                 none = null_slot.cast();
 
-                super::ops::clear_slot(st.dim_slot.cast())?;
+                super::ops::clear_slot(&mut *st.dim_slot.cast())?;
                 loop {
                     let sp = sift_two_hash_unmatched(hashes[0]);
                     if sp.is_null() {
@@ -293,7 +293,8 @@ pub fn two_fold_arms(st_ptr: super::abi::TwoState<'_>, fold: &mut TwoFold) -> Re
             Ok(())
         })();
         if !none.is_null() {
-            let _ = super::ops::drop_slot(none.cast()).map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
+            let _ =
+                super::ops::drop_slot(&mut *none.cast()).map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
         }
         for h in hashes {
             sift_two_hash_close(h);

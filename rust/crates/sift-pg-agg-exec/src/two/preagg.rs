@@ -106,7 +106,7 @@ fn two_spine_unique_for_outer(st: &CTwoStateTail, hash: &mut CTwoHash) -> Result
                 continue;
             }
             let e = list_nth_ptr(st.inputs.cast::<PgList>().as_ref(), c_int::from(key.attno) - 1);
-            let usable = super::ops::spine_expr_ok(&*st.spec, i64::from(k), e.cast())?;
+            let usable = super::ops::spine_expr_ok(&*st.spec, i64::from(k), e.cast::<sift_abi::PgNode>().as_ref())?;
             if !usable {
                 continue;
             }
@@ -543,7 +543,7 @@ pub unsafe fn two_run_preagg<'a>(
                             }
                             state_tail(st_ptr).group = ptr::null_mut();
 
-                            super::ops::free_group(active_grp.cast())?;
+                            super::ops::free_group(&mut *active_grp.cast())?;
                         }
                         if run_preagg && multi {
                             super::fold::sift_rs_two_fold_finish(&mut *afold)?;
@@ -627,8 +627,8 @@ pub unsafe fn two_run_preagg<'a>(
             Ok(())
         })();
         if !active_grp.is_null() && active_grp != state_tail(st_ptr).group {
-            let _ =
-                super::ops::free_group(active_grp.cast()).map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
+            let _ = super::ops::free_group(&mut *active_grp.cast())
+                .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
         }
         if !hash.is_null() {
             sift_two_hash_close(&mut *hash);

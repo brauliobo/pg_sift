@@ -122,8 +122,8 @@ unsafe fn dim_pair(
         if ls < 0 || rs < 0 || ls == rs {
             return Ok(false);
         }
-        let left_has_vars = super::ops::contains_vars(l.cast())?;
-        let right_has_vars = super::ops::contains_vars(r.cast())?;
+        let left_has_vars = super::ops::contains_vars(l.cast::<sift_abi::PgNode>().as_ref())?;
+        let right_has_vars = super::ops::contains_vars(r.cast::<sift_abi::PgNode>().as_ref())?;
         if !left_has_vars || !right_has_vars {
             return Ok(false);
         }
