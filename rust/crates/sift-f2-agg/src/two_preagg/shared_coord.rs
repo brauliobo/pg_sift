@@ -229,13 +229,7 @@ impl<S, C, D, V> TwoSharedCacheState<S, C, D, V> {
 /// Matches `sift_two_cov_hash` in `src/agg/two/ffi.h`.
 #[inline]
 pub(crate) fn cov_hash(part_gen: u64, granule: u32) -> u32 {
-    let mut x = part_gen ^ u64::from(granule).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-    x ^= x >> 30;
-    x = x.wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    x ^= x >> 27;
-    x = x.wrapping_mul(0x94d0_49bb_1331_11eb);
-    x ^= x >> 31;
-    x as u32
+    sift_abi::hash::splitmix64_mix(part_gen ^ u64::from(granule).wrapping_mul(sift_abi::hash::SIFT_FIB64)) as u32
 }
 
 /// Computes new hash-table capacity when growing `SiftTwoCoverage.ht`.
@@ -245,18 +239,7 @@ pub fn cov_ht_next_cap(nentries: usize) -> usize {
 
 /// Rehashes `entries` (`(part_gen, granule)`) into a fresh zeroed `ht` slice (`1`-based indices).
 pub fn cov_rehash(entries: &[(u64, u32)], ht: &mut [u32]) {
-    ht.fill(0);
-    if ht.is_empty() || !ht.len().is_power_of_two() {
-        return;
-    }
-    let mask = ht.len() - 1;
-    for (k, &(pg, g)) in entries.iter().enumerate() {
-        let mut pos = (cov_hash(pg, g) as usize) & mask;
-        while ht[pos] != 0 {
-            pos = (pos + 1) & mask;
-        }
-        ht[pos] = (k + 1) as u32;
-    }
+    crate::f2_root::cache_plan::build_index_ht(entries, ht, |&(pg, g)| u64::from(cov_hash(pg, g)));
 }
 
 /// Inserts one `1`-based entry index into `ht` for `(part_gen, granule)`.

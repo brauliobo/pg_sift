@@ -105,6 +105,23 @@ macro_rules! impl_seq_wire_codec {
             }
         }
     };
+    (vec_encode_into $ty:ident, $size:expr, { $($body:tt)* }) => {
+        impl $ty {
+            pub const WIRE_SIZE: usize = $size;
+
+            pub fn encode_into(&self, out: &mut Vec<u8>) {
+                let start = out.len();
+                out.resize(start + Self::WIRE_SIZE, 0);
+                let mut w = $crate::le::WireWriter::raw(&mut out[start..]);
+                $crate::impl_seq_wire_codec!(@write self, w; $($body)*);
+            }
+
+            pub fn decode(bytes: &[u8]) -> Result<Self, sift_host::SiftError> {
+                let mut r = $crate::le::WireReader::new_data(bytes, Self::WIRE_SIZE, stringify!($ty))?;
+                $crate::impl_seq_wire_codec!(@read r, []; $($body)*)
+            }
+        }
+    };
     (vec_encode $ty:ident, $size:expr, { $($body:tt)* }) => {
         impl $ty {
             pub fn encode(&self, out: &mut Vec<u8>) {

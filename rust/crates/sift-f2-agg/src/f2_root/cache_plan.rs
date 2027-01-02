@@ -53,20 +53,25 @@ pub const fn part_id_table_len(n: usize) -> usize {
     target.next_power_of_two()
 }
 
-/// Builds a 1-based open-addressing `part_id -> index + 1` hash table into `ht` (power-of-two len).
-pub fn build_part_id_table(part_ids: &[u64], ht: &mut [u32]) {
+/// Builds a 1-based open-addressing hash table into a power-of-two `ht` slice.
+pub(crate) fn build_index_ht<T>(items: &[T], ht: &mut [u32], mut hash: impl FnMut(&T) -> u64) {
     ht.fill(0);
     if ht.is_empty() || !ht.len().is_power_of_two() {
         return;
     }
-    let mask = (ht.len() as u32) - 1;
-    for (i, &pid) in part_ids.iter().enumerate() {
-        let mut h = (sift_fmix64(pid) as u32) & mask;
-        while ht[h as usize] != 0 {
+    let mask = ht.len() - 1;
+    for (i, item) in items.iter().enumerate() {
+        let mut h = (hash(item) as usize) & mask;
+        while ht[h] != 0 {
             h = (h + 1) & mask;
         }
-        ht[h as usize] = (i as u32) + 1;
+        ht[h] = (i + 1) as u32;
     }
+}
+
+/// Builds a 1-based open-addressing `part_id -> index + 1` hash table into `ht` (power-of-two len).
+pub fn build_part_id_table(part_ids: &[u64], ht: &mut [u32]) {
+    build_index_ht(part_ids, ht, |&pid| sift_fmix64(pid));
 }
 
 /// Probes a `part_id` hash table built by [`build_part_id_table`], returning the 0-based index.

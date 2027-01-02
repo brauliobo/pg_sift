@@ -202,6 +202,16 @@ pub fn enum_cube_ready(cd_flags: u8, cd_bin_meas: u8, nn_col: i32, nn_meas: i32)
     Some(false)
 }
 
+/// Bin bitmask for `(LT, LE, EQ, NE, GT, GE)` against cut `ci` (`0` or `1`).
+const BIN_CMP_MASKS: [[u8; 2]; 6] =
+    [[0x01, 0x07], [0x03, 0x0F], [0x02, 0x08], [0x1D, 0x17], [0x1C, 0x10], [0x1E, 0x18]];
+
+/// Returns the 6-bit bin mask for a comparison against cut `ci` (`0` or `1`).
+#[inline]
+pub(crate) const fn bin_cmp_mask(idx: usize, ci: usize) -> u8 {
+    BIN_CMP_MASKS[idx][ci]
+}
+
 /// Computes the 6-bit bin mask for a `FILTER` / `WHERE` predicate (`map_preagg_bind.c:bin_pred_mask`).
 pub fn bin_pred_mask(
     op: u32,
@@ -236,52 +246,16 @@ pub fn bin_pred_mask(
     } else {
         return None;
     };
-    let mask = match op {
-        SPO_LT => {
-            if ci == 0 {
-                0x01
-            } else {
-                0x07
-            }
-        }
-        SPO_LE => {
-            if ci == 0 {
-                0x03
-            } else {
-                0x0F
-            }
-        }
-        SPO_EQ => {
-            if ci == 0 {
-                0x02
-            } else {
-                0x08
-            }
-        }
-        SPO_NE => {
-            if ci == 0 {
-                0x1D
-            } else {
-                0x17
-            }
-        }
-        SPO_GT => {
-            if ci == 0 {
-                0x1C
-            } else {
-                0x10
-            }
-        }
-        SPO_GE => {
-            if ci == 0 {
-                0x1E
-            } else {
-                0x18
-            }
-        }
+    let idx = match op {
+        SPO_LT => 0,
+        SPO_LE => 1,
+        SPO_EQ => 2,
+        SPO_NE => 3,
+        SPO_GT => 4,
+        SPO_GE => 5,
         _ => return None,
     };
-    Some(mask)
+    Some(bin_cmp_mask(idx, ci))
 }
 
 /// Validates bin-eligible aggregates and maps `COUNT(bin_meas)` -> `MAP_BIN_COUNT` (`bin_aggs`).

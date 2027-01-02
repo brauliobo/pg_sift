@@ -291,34 +291,15 @@ pub struct PreaggSecHdr {
     pub dist_off: u64,
 }
 
-impl PreaggSecHdr {
-    pub const WIRE_SIZE: usize = 32;
-
-    pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
-        if bytes.len() < Self::WIRE_SIZE {
-            return Err(corrupt("truncated PAG2 header"));
-        }
-        let mut sp = ByteReader::new(bytes);
-        let magic = sp.read::<u32>().ok_or_else(|| corrupt("header"))?;
-        let version = sp.read::<u16>().ok_or_else(|| corrupt("header"))?;
-        let ncubes = sp.read::<u16>().ok_or_else(|| corrupt("header"))?;
-        let ngranules = sp.read::<u32>().ok_or_else(|| corrupt("header"))?;
-        let flags = sp.read::<u32>().ok_or_else(|| corrupt("header"))?;
-        let cubes_off = sp.read::<u64>().ok_or_else(|| corrupt("header"))?;
-        let dist_off = sp.read::<u64>().ok_or_else(|| corrupt("header"))?;
-        Ok(Self { magic, version, ncubes, ngranules, flags, cubes_off, dist_off })
-    }
-
-    pub fn encode_into(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.magic.to_le_bytes());
-        out.extend_from_slice(&self.version.to_le_bytes());
-        out.extend_from_slice(&self.ncubes.to_le_bytes());
-        out.extend_from_slice(&self.ngranules.to_le_bytes());
-        out.extend_from_slice(&self.flags.to_le_bytes());
-        out.extend_from_slice(&self.cubes_off.to_le_bytes());
-        out.extend_from_slice(&self.dist_off.to_le_bytes());
-    }
-}
+sift_f2_wire::impl_seq_wire_codec!(vec_encode_into PreaggSecHdr, 32, {
+    magic,
+    version,
+    ncubes,
+    ngranules,
+    flags,
+    cubes_off,
+    dist_off,
+});
 
 /// 8-byte per-granule dimension NULL pattern summary (`SiftPreaggGranNulls`).
 #[repr(C)]
@@ -366,26 +347,9 @@ pub struct PreaggSketchSpec {
     pub pad: u16,
 }
 
+sift_f2_wire::impl_seq_wire_codec!(vec_encode_into PreaggSketchSpec, 8, { leaf, kind, k, pad });
+
 impl PreaggSketchSpec {
-    pub const WIRE_SIZE: usize = 8;
-
-    pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
-        let mut sp = ByteReader::new(bytes);
-        Ok(Self {
-            leaf: sp.read::<u16>().ok_or_else(|| corrupt("sketch spec"))?,
-            kind: sp.read::<u16>().ok_or_else(|| corrupt("sketch spec"))?,
-            k: sp.read::<u16>().ok_or_else(|| corrupt("sketch spec"))?,
-            pad: sp.read::<u16>().ok_or_else(|| corrupt("sketch spec"))?,
-        })
-    }
-
-    pub fn encode_into(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.leaf.to_le_bytes());
-        out.extend_from_slice(&self.kind.to_le_bytes());
-        out.extend_from_slice(&self.k.to_le_bytes());
-        out.extend_from_slice(&self.pad.to_le_bytes());
-    }
-
     pub fn is_valid(&self, ncols: usize) -> bool {
         if usize::from(self.leaf) >= ncols {
             return false;
@@ -409,22 +373,7 @@ pub struct PreaggSketchRef {
     pub len: u32,
 }
 
-impl PreaggSketchRef {
-    pub const WIRE_SIZE: usize = 8;
-
-    pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
-        let mut sp = ByteReader::new(bytes);
-        Ok(Self {
-            off: sp.read::<u32>().ok_or_else(|| corrupt("sketch ref"))?,
-            len: sp.read::<u32>().ok_or_else(|| corrupt("sketch ref"))?,
-        })
-    }
-
-    pub fn encode_into(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.off.to_le_bytes());
-        out.extend_from_slice(&self.len.to_le_bytes());
-    }
-}
+sift_f2_wire::impl_seq_wire_codec!(vec_encode_into PreaggSketchRef, 8, { off, len });
 
 /// 8-byte distinct set reference (`SiftPreaggDistRef`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -435,26 +384,9 @@ pub struct PreaggDistRef {
     pub count: u8,
 }
 
+sift_f2_wire::impl_seq_wire_codec!(vec_encode_into PreaggDistRef, 8, { off, len, mode, count });
+
 impl PreaggDistRef {
-    pub const WIRE_SIZE: usize = 8;
-
-    pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
-        let mut sp = ByteReader::new(bytes);
-        Ok(Self {
-            off: sp.read::<u32>().ok_or_else(|| corrupt("dist ref"))?,
-            len: sp.read::<u16>().ok_or_else(|| corrupt("dist ref"))?,
-            mode: sp.read::<u8>().ok_or_else(|| corrupt("dist ref"))?,
-            count: sp.read::<u8>().ok_or_else(|| corrupt("dist ref"))?,
-        })
-    }
-
-    pub fn encode_into(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.off.to_le_bytes());
-        out.extend_from_slice(&self.len.to_le_bytes());
-        out.push(self.mode);
-        out.push(self.count);
-    }
-
     #[inline]
     pub(crate) const fn base_mode(&self) -> u8 {
         self.mode & SIFT_PDIST_MODE_MASK
@@ -468,26 +400,9 @@ pub struct PreaggBins {
     pub pad: u32,
 }
 
+sift_f2_wire::impl_seq_wire_codec!(vec_encode_into PreaggBins, 24, { n, pad });
+
 impl PreaggBins {
-    pub const WIRE_SIZE: usize = 24;
-
-    pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
-        let mut sp = ByteReader::new(bytes);
-        let mut n = [0u32; SIFT_PAG_NBINS];
-        for slot in &mut n {
-            *slot = sp.read::<u32>().ok_or_else(|| corrupt("bins"))?;
-        }
-        let pad = sp.read::<u32>().ok_or_else(|| corrupt("bins"))?;
-        Ok(Self { n, pad })
-    }
-
-    pub fn encode_into(&self, out: &mut Vec<u8>) {
-        for &v in &self.n {
-            out.extend_from_slice(&v.to_le_bytes());
-        }
-        out.extend_from_slice(&self.pad.to_le_bytes());
-    }
-
     #[inline]
     pub(crate) fn is_nonzero(&self) -> bool {
         self.n.iter().any(|&v| v != 0)

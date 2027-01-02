@@ -39,13 +39,8 @@ pub const fn route_v2_valid_nshards(nshards: u16) -> bool {
 /// Deterministic shard assignment for an `LKRT` v2 RDEP key `(domain, binding_id, key_hash)`.
 #[inline]
 pub const fn route_v2_shard_for_key(domain: u8, binding_id: u64, key_hash: u64, nshards: u16) -> usize {
-    let mut h = key_hash ^ binding_id.rotate_left(17) ^ (domain as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    h ^= h >> 30;
-    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    h ^= h >> 27;
-    h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
-    h ^= h >> 31;
-    (h as usize) & ((nshards as usize) - 1)
+    let h = key_hash ^ binding_id.rotate_left(17) ^ (domain as u64).wrapping_mul(sift_abi::hash::SIFT_FIB64);
+    (sift_abi::hash::splitmix64_mix(h) as usize) & ((nshards as usize) - 1)
 }
 
 /// Identity fields checked against `SiftDerivedListBuildView` (`route_hdr_matches_view`).
@@ -430,6 +425,15 @@ pub fn plan_route_finish(
     RouteFinishPlan { live_gens, live_rec_idx, owner, ordinal, prior_fold, prior_live, new_leaf_gens }
 }
 
+fn init_route_leaf_buf(total_len: usize, hdr: RouteLeafHdr, payload_gens: &[u64]) -> Vec<u8> {
+    let mut out = vec![0u8; total_len];
+    hdr.encode(&mut out[..SIFT_LOOKUP_ROUTE_HDR_BYTES]);
+    for (i, &g) in payload_gens.iter().enumerate() {
+        le::put_u64_at(&mut out, SIFT_LOOKUP_ROUTE_HDR_BYTES + i * 8, g);
+    }
+    out
+}
+
 /// Serializes an `LKRT` v1 leaf section from `payload_gens` and an optional monolithic `RDEP` blob.
 pub fn encode_flat_leaf(id: RouteHdrIdentity, payload_gens: &[u64], rdep_buf: Option<&[u8]>) -> Vec<u8> {
     let n = payload_gens.len() as u32;
@@ -437,7 +441,6 @@ pub fn encode_flat_leaf(id: RouteHdrIdentity, payload_gens: &[u64], rdep_buf: Op
     let gens_end = (SIFT_LOOKUP_ROUTE_HDR_BYTES as u64) + u64::from(n) * 8;
     let rdep_off = if rdep_len > 0 { rup8_u64(gens_end) } else { 0 };
     let total_len = if rdep_len > 0 { rdep_off + rdep_len } else { gens_end };
-    let mut out = vec![0u8; total_len as usize];
     let hdr = RouteLeafHdr {
         version: SIFT_LOOKUP_ROUTE_VERSION,
         flags: 0,
@@ -447,10 +450,7 @@ pub fn encode_flat_leaf(id: RouteHdrIdentity, payload_gens: &[u64], rdep_buf: Op
         rdep_len: rdep_len as u32,
         id,
     };
-    hdr.encode(&mut out[..SIFT_LOOKUP_ROUTE_HDR_BYTES]);
-    for (i, &g) in payload_gens.iter().enumerate() {
-        le::put_u64_at(&mut out, SIFT_LOOKUP_ROUTE_HDR_BYTES + i * 8, g);
-    }
+    let mut out = init_route_leaf_buf(total_len as usize, hdr, payload_gens);
     if let Some(rb_bytes) = rdep_buf {
         let ro = rdep_off as usize;
         out[ro..ro + rb_bytes.len()].copy_from_slice(rb_bytes);
@@ -474,7 +474,6 @@ pub fn encode_v2_leaf(
     let gens_end = (SIFT_LOOKUP_ROUTE_HDR_BYTES as u64) + u64::from(n) * 8;
     let flags = nshards | if has_candidate_only { SIFT_LOOKUP_ROUTE_V2_F_HAS_CAND_ONLY } else { 0 };
     if !has_any {
-        let mut out = vec![0u8; gens_end as usize];
         let hdr = RouteLeafHdr {
             version: SIFT_LOOKUP_ROUTE_VERSION_V2,
             flags,
@@ -484,11 +483,7 @@ pub fn encode_v2_leaf(
             rdep_len: 0,
             id,
         };
-        hdr.encode(&mut out[..SIFT_LOOKUP_ROUTE_HDR_BYTES]);
-        for (i, &g) in payload_gens.iter().enumerate() {
-            le::put_u64_at(&mut out, SIFT_LOOKUP_ROUTE_HDR_BYTES + i * 8, g);
-        }
-        return Some(out);
+        return Some(init_route_leaf_buf(gens_end as usize, hdr, payload_gens));
     }
 
     let dir_bytes = (nshards as u64) * 8;
@@ -509,7 +504,6 @@ pub fn encode_v2_leaf(
     let rdep_off = rup8_u64(gens_end);
     let rdep_len = u32::try_from(cursor).ok()?;
     let total_len = usize::try_from(rdep_off + u64::from(rdep_len)).ok()?;
-    let mut out = vec![0u8; total_len];
     let hdr = RouteLeafHdr {
         version: SIFT_LOOKUP_ROUTE_VERSION_V2,
         flags,
@@ -519,10 +513,7 @@ pub fn encode_v2_leaf(
         rdep_len,
         id,
     };
-    hdr.encode(&mut out[..SIFT_LOOKUP_ROUTE_HDR_BYTES]);
-    for (i, &g) in payload_gens.iter().enumerate() {
-        le::put_u64_at(&mut out, SIFT_LOOKUP_ROUTE_HDR_BYTES + i * 8, g);
-    }
+    let mut out = init_route_leaf_buf(total_len, hdr, payload_gens);
     let ro = rdep_off as usize;
     for (s, &(off, len)) in dir_entries.iter().enumerate() {
         le::put_u32_at(&mut out, ro + s * 8, off);

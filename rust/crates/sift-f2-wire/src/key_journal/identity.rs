@@ -35,23 +35,30 @@ pub enum JournalIdStatus {
     Conflict = 4,
 }
 
+fn peek_page_payload(page: &[u8; BLCKSZ], expected_type: SiftPageType) -> Option<&[u8]> {
+    let hdr = PgPageHeader::decode(page);
+    if hdr.pd_upper == 0 || !page_layout_ok(page) {
+        return None;
+    }
+    let opaque = SiftPageOpaque::decode(page);
+    if opaque.page_type != expected_type as u16 {
+        return None;
+    }
+    let used = usize::from(hdr.pd_lower).saturating_sub(SIFT_PAGE_DATA_OFFSET);
+    Some(&page[SIFT_PAGE_DATA_OFFSET..SIFT_PAGE_DATA_OFFSET + used])
+}
+
 /// Non-quarantining peek of `jrnl_blk` from block 0 (`peek_bound_att` step 1).
 /// Returns `u32::MAX` (`InvalidBlockNumber`) if the metapage is new, damaged,
 /// wrong format, or points outside `[0, min(high_water, nblocks))`.
 pub fn peek_meta_jrnl_blk(page: &[u8; BLCKSZ], nblocks: u32) -> u32 {
-    let hdr = PgPageHeader::decode(page);
-    if hdr.pd_upper == 0 || !page_layout_ok(page) {
+    let Some(data) = peek_page_payload(page, SiftPageType::Meta) else {
         return INVALID_BLK;
-    }
-    let opaque = SiftPageOpaque::decode(page);
-    if opaque.page_type != SiftPageType::Meta as u16 {
-        return INVALID_BLK;
-    }
-    let used = usize::from(hdr.pd_lower).saturating_sub(SIFT_PAGE_DATA_OFFSET);
+    };
+    let used = data.len();
     if used < META_STRUCT_SIZE {
         return INVALID_BLK;
     }
-    let data = &page[SIFT_PAGE_DATA_OFFSET..SIFT_PAGE_DATA_OFFSET + used];
     let magic = u32_at(data, 0);
     let major = u16_at(data, 4);
     let struct_size = usize::from(u16_at(data, 10));
@@ -74,19 +81,13 @@ pub fn peek_meta_jrnl_blk(page: &[u8; BLCKSZ], nblocks: u32) -> u32 {
 /// `SIFT_PT_KEYJRNL` header page (`peek_bound_att` step 2).
 /// Returns `0` (`InvalidAttrNumber`) if the page is new, damaged, or empty.
 pub fn peek_jrnl_bound_att(page: &[u8; BLCKSZ]) -> i16 {
-    let hdr = PgPageHeader::decode(page);
-    if hdr.pd_upper == 0 || !page_layout_ok(page) {
+    let Some(data) = peek_page_payload(page, SiftPageType::KeyJrnl) else {
         return INVALID_ATT;
-    }
-    let opaque = SiftPageOpaque::decode(page);
-    if opaque.page_type != SiftPageType::KeyJrnl as u16 {
-        return INVALID_ATT;
-    }
-    let used = usize::from(hdr.pd_lower).saturating_sub(SIFT_PAGE_DATA_OFFSET);
+    };
+    let used = data.len();
     if used != KJ_HEADER_SIZE {
         return INVALID_ATT;
     }
-    let data = &page[SIFT_PAGE_DATA_OFFSET..SIFT_PAGE_DATA_OFFSET + used];
     let magic = u32_at(data, 0);
     if magic != KJ_MAGIC {
         return INVALID_ATT;

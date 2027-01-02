@@ -496,51 +496,16 @@ pub fn compute_bin_mask(cut: [f64; 2], ops: &[u8], vals: &[f64], is_or: bool, ke
             } else {
                 return None;
             };
-            match op {
-                STWO_PRED_LT => {
-                    if ci == 0 {
-                        0x01
-                    } else {
-                        0x07
-                    }
-                }
-                STWO_PRED_LE => {
-                    if ci == 0 {
-                        0x03
-                    } else {
-                        0x0F
-                    }
-                }
-                STWO_PRED_EQ => {
-                    if ci == 0 {
-                        0x02
-                    } else {
-                        0x08
-                    }
-                }
-                STWO_PRED_GE => {
-                    if ci == 0 {
-                        0x1E
-                    } else {
-                        0x18
-                    }
-                }
-                STWO_PRED_GT => {
-                    if ci == 0 {
-                        0x1C
-                    } else {
-                        0x10
-                    }
-                }
-                STWO_PRED_NE => {
-                    if ci == 0 {
-                        0x1D
-                    } else {
-                        0x17
-                    }
-                }
+            let idx = match op {
+                STWO_PRED_LT => 0,
+                STWO_PRED_LE => 1,
+                STWO_PRED_EQ => 2,
+                STWO_PRED_NE => 3,
+                STWO_PRED_GT => 4,
+                STWO_PRED_GE => 5,
                 _ => return None,
-            }
+            };
+            crate::map_preagg::contract_emit::bin_cmp_mask(idx, ci)
         };
         acc = if is_or { acc | m } else { acc & m };
     }
