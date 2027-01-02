@@ -1,4 +1,4 @@
-51508
+53223
 +7	bug fix: the SQLite facets read their values through the dictionary scan again, the extension did not build
 +4	bug fix: check stack depth on nested query conversion
 +4	bug fix: check stack depth on nested query conversion
@@ -15,3 +15,4 @@
 +131	bug fix: keep posting and stream buffers alive while their slices are in use
 +2	sift-pg: propagate dropped PostgreSQL errors in table, agg, and bm25
 +9	postgres: ast: port json and equal leaves to Rust and delete C files
++653	lint: fix CI red lint gates (conflict-markers, limits, locks, capacity, hygiene, dedup, const-dup, exit-borrow, null-ref, ffi-safety, c-raises, pg-own, portable, selftest)

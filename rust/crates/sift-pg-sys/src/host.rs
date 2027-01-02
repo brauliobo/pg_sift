@@ -27,7 +27,7 @@ macro_rules! setter {
 include!(concat!(env!("OUT_DIR"), "/layout.rs"));
 
 unsafe extern "C" {
-    static sift_pg_layout: SiftPgLayout;
+    pub static sift_pg_layout: SiftPgLayout;
 }
 
 #[inline(always)]

@@ -1,7 +1,6 @@
 use core::ffi::{c_char, c_void};
 use sift_abi::{HostCallInfo, HostMemCtx, HostRel, HostSlot, HostSnap, PgExecutorState, SiftErrBuf, SiftStatus};
 mod order_pg;
-pub use order_pg::install_f2_ord_plan;
 pub(crate) use order_pg::sift_f2_index_choices;
 pub(super) use order_pg::{
     f2r_add_path, f2r_array_values, f2r_auto_paths, f2r_candidates, f2r_card_range, f2r_close_parent,
@@ -13,6 +12,7 @@ pub(super) use order_pg::{
     f2r_scan_open, f2r_scan_range, f2r_set_key_order, f2r_swap_origin, f2r_unhold, f2r_visit_stored,
     f2r_withhold_order,
 };
+pub use order_pg::{install_f2_ord_plan, sift_pg_f1_col_set_option};
 mod outputs;
 pub(super) use crate::buf_page_pg::track::{
     f2r_begin_memo, f2r_chain_tid, f2r_copy_target, f2r_diff_context, f2r_extract_key, f2r_flush_delete,

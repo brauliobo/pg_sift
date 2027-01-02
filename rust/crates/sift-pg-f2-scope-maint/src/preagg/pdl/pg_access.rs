@@ -24,12 +24,6 @@ unsafe extern "C" {
     fn LockRelation(rel: *mut HostRel, lockmode: c_int);
     fn get_partition_ancestors(relid: u32) -> *mut PgList;
     fn sift_index_ident(index: *mut HostRel) -> *const c_char;
-    fn sift_pg_f1_col_set_option(
-        index: *mut HostRel,
-        name: *const c_char,
-        value: *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     fn free_attrmap(map: *mut u8);
     fn predicate_implied_by(predicate_list: *mut PgList, clause_list: *mut PgList, weak: bool) -> bool;
     fn sift_xact_touch();
@@ -87,7 +81,7 @@ pg_try_fn!(sift_pdl_pg_quote_identifier(p0: *const c_char) -> *const c_char => a
 pg_try_fn!(sift_pdl_pg_index_ident(p0: *mut HostRel) -> *const c_char => sift_index_ident(p0));
 crate::scope::store::pg::pg_safe_fns! {
     #[inline]
-    pub(super) sift_pdl_pg_col_set_option(p0: &HostRel, p1: *const c_char, p2: *const c_char) -> Result<(), SiftError> => { { sift_pg_base::host_result!(sift_pg_f1_col_set_option(p0.as_ptr(), p1, p2)) } };
+    pub(super) sift_pdl_pg_col_set_option(p0: &HostRel, p1: *const c_char, p2: *const c_char) -> Result<(), SiftError> => { { sift_pg_base::host_result!(sift_pg_f2_storage::storage::root::leaf::sift_pg_f1_col_set_option(p0.as_ptr(), p1, p2)) } };
 }
 pg_try_fn!(sift_pdl_pg_split_identifier_string(p0: *const c_char, u0: u64) -> (*mut PgList, u64) => {
     let mut out_p1 = core::ptr::null_mut();

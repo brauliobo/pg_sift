@@ -515,7 +515,7 @@
 	  "partition locks held on one sift_table before escalating to a relation lock", "the transaction locks the whole relation", "-", 1) \
 	X(rowlock_staged, "SIFT_ROWLOCK_STAGED_CAP", "rust/crates/sift-pg-table/src/lock/tier1_settle.rs", 4096, "rows", \
 	  "staged row lock entries held by one transaction in shared memory", "falls back to coarse partition/relation locks", "-", 1) \
-	X(agg_pattern_bytes, "-", "postgres/exec/agg/fast.c", 4096, "bytes", \
+	X(agg_pattern_bytes, "-", "postgres/plan/maint/catalog.c", 4096, "bytes", \
 	  "regular expression pattern length assumed safe against compilation failure", "treated as potentially raising; normal plan when required", "-", 1) \
 	X(cscan_limit_hint, "LIMIT_HINT_MAX", "rust/crates/sift-pg-bm25/src/index_access/custom_scan.rs", 1048576, "rows", \
 	  "LIMIT + OFFSET row hint accepted by BM25 custom scan plans", "clamped to the cap or planned without bounded hint", "-", 1) \

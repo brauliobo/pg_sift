@@ -1,5 +1,4 @@
 core/cachebudget.h	loop	sift_bound_ceil_log
-core/cachebudget.h	loop	sift_cache_kind_evict_all
 core/compat.h	loop	eclass_member_iterator_next sift_strip_relabel sift_strip_relabel_const
 core/compat.h	read	sift_read_stream_next_block
 core/f1/lane.h	read	new_locked read_share_locked
@@ -20,7 +19,6 @@ core/span.h	loop	sift_span_try_read_varint
 core/span.h	loop	sift_tidbridge_intersect_pages
 postgres/am/col/predicates.c	allocate	sift_cm_option_pairs sift_cm_register_reset
 postgres/am/col/predicates.c	loop	sift_r3_th_swap_pre_commit_one
-postgres/am/col/jitter.c	allocate	sift_pg_f1_tuplesort_begin_datum
 postgres/am/col/granule.c		sift_cm_gp_phase_visit sift_cm_gpw_phase_visit
 postgres/am/col/granule.c	allocate	sift_cm_dc_pin_register sift_cm_jsonb_shred_ensure sift_cm_shape_fmgr_init
 postgres/am/col/granule.c	allocate loop	sift_r3_recheck_init_fmgr
@@ -163,12 +161,10 @@ postgres/exec/store/loc.c		f2e_loc_begin sift_f2s3_loc_visit_build sift_f2s3_par
 postgres/exec/store/loc.c	allocate	sift_agg_correction_view
 postgres/exec/store/loc.c	loop	sift_f2_agg_strip_relabel_node
 postgres/exec/store/sections.c	allocate	f2e_worker_state
-postgres/exec/store/sections.c	loop	check_partitions f2e_check_relation f2e_emit
+postgres/exec/store/sections.c	loop	check_partitions f2e_check_relation
 postgres/exec/store/sections.c	sql	sift_col_granules sift_index_size_breakdown sift_shrink_detail
-postgres/exec/sql/spi.c	allocate	sift_sql_pg_hash_init
 postgres/exec/sql/spi.c	allocate loop	sift_sql_pg_cost sift_sql_pg_open
 postgres/exec/sql/spi.c	loop	shard_sum
-postgres/exec/agg/fast.c	loop	sift_agg_node_list
 postgres/rt/text_host.c		BM25_RUNTIME_LEAF
 postgres/rt/text_host.c	allocate	sift_bm25_alloc_aligned
 postgres/rt/text_host.c	allocate*2	sift_bm25_repalloc
@@ -179,8 +175,6 @@ postgres/rt/err.c	allocate*2	sift_host_alloc
 postgres/rt/hooks.c	loop	adjust_indexes sift_entry_pg_catalog sift_entry_pg_quarantine_worker
 postgres/rt/hooks.c	loop*3 read	sift_vis_host_heap_filter_page
 postgres/rt/hooks.c	read	sift_vis_host_read_vm_buf sift_vis_host_stream_next_buf
-postgres/exec/buffile.c	read	sift_host_buffile_read_exact
-postgres/exec/buffile.c	write	sift_host_buffile_write
 postgres/rt/util.c	allocate	sift_util_alloc_huge_aligned sift_util_mcxt_register_cb
 postgres/rt/util.c	loop	sift_util_raise
 postgres/plan/cost/stats.c	loop	ap_scan_constraint ap_stat_nan

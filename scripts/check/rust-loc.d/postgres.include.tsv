@@ -1,10 +1,4 @@
-<<<<<<< HEAD
-24648
-||||||| parent of 7df67062322 (postgres: plan: port bm25 custom path and verify leaves to Rust and delete path/custom.c)
-24649
-=======
-24621
->>>>>>> 7df67062322 (postgres: plan: port bm25 custom path and verify leaves to Rust and delete path/custom.c)
+24599
 +2	per-member SLC1 v2 list-cube section flag and field
 +1	bug fix: lost error propagation
 +8	Declare typed hybrid callbacks so the compiler checks their argument and result types

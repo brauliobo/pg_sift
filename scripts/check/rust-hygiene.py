@@ -106,7 +106,7 @@ CFG_TEST_RE = re.compile(r"^#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]$")
 FORBID_UNSAFE_RE = re.compile(r"^#!\s*\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]$")
 REPR_C_RE = re.compile(r"^#\s*\[\s*repr\s*\(\s*C\b")
 NO_MANGLE_RE = re.compile(r"^#\s*\[\s*(?:unsafe\s*\(\s*)?no_mangle\s*\)?\s*\]$")
-EXPORT_NAME_RE = re.compile(r'^#\s*\[\s*(?:unsafe\s*\(\s*)?export_name\s*=\s*"([^"]+)"\s*\)?\s*\]$')
+EXPORT_NAME_RE = re.compile(r'^#\s*\[\s*(?:cfg_attr\s*\(.+,\s*)?(?:unsafe\s*\(\s*)?export_name\s*=\s*"([^"]+)"\s*\)?\s*\)?\s*\]$')
 ZERO_EXTENDED_RE = re.compile(r"\bas i(?:16|32)\)* as u(?:16|32)\)* as (?:u64|usize|Datum)\b")
 IGNORED_RES = (
     (re.compile(r"\blet _ = (?:unsafe \{\s*)?(?:\w+::)*si_(?:append|pad)\(|\bsi_(?:append|pad)\([^;]*\)\.(?:ok|is_ok|is_err)\(\);"), "the bytes are lost when the buffer is full or memory is short: return the error of the append to the caller"),

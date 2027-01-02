@@ -39,7 +39,6 @@
 10	fn	sift_conn_parents
 6	fn	sift_f2_kll_type_ok
 6	fn	sift_granule_exc_payload_in
-6	fn	sift_part_read_tids
 14	fn	sift_part_write_rows
 6	fn	sift_r3_rel_create_cache_memo_try
 10	fn	sift_rs_scope_take

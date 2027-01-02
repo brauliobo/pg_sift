@@ -1,10 +1,4 @@
-<<<<<<< HEAD
-52609
-||||||| parent of 7df67062322 (postgres: plan: port bm25 custom path and verify leaves to Rust and delete path/custom.c)
-52645
-=======
-52612
->>>>>>> 7df67062322 (postgres: plan: port bm25 custom path and verify leaves to Rust and delete path/custom.c)
+52650
 +176	bug fix: VACUUM reads the oldest transaction id a table still needs, and sift.check reports one that was passed
 +3	bug fix: free the buffers of a scan that a damaged page stops
 +75	bug fix: VACUUM keeps a deleted row until no index has its entry
@@ -25,3 +19,4 @@
 +1	table: delete: find a row that waits in a slab without reading the slabs of other partitions
 +11	sift-pg: propagate dropped PostgreSQL errors in table, agg, and bm25
 +4	sift-pg: propagate dropped PG and corruption errors across preagg, col, table, agg, and runtime
++36	lint: fix CI red lint gates (conflict-markers, limits, locks, capacity, hygiene, dedup, const-dup, exit-borrow, null-ref, ffi-safety, c-raises, pg-own, portable, selftest)

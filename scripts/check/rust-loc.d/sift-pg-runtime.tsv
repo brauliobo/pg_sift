@@ -1,4 +1,4 @@
-34856
+34830
 +19	bug fix: a panic in a callback that yields rows fails the query
 +1	bug fix: test builds stop a pool worker that uses state of the backend thread
 +4	bug fix: a panic of a pool worker stops the job and becomes an error
@@ -14,3 +14,5 @@
 +13	postgres: rt: port standby.c and inval.c to Rust and delete C files
 +280	postgres: ast: port json and equal leaves to Rust and delete C files
 +2	postgres: test: port and delete phase.c and scope.c into Rust
++11	lint: fix CI red lint gates (conflict-markers, limits, locks, capacity, hygiene, dedup, const-dup, exit-borrow, null-ref, ffi-safety, c-raises, pg-own, portable, selftest)
++7	lint: fix CI red lint gates (conflict-markers, limits, locks, capacity, hygiene, dedup, const-dup, exit-borrow, null-ref, ffi-safety, c-raises, pg-own, portable, selftest)

@@ -68,7 +68,7 @@ pg_safe_fns! {
     pub(crate) fn group_having_qual<'pg>(extra: NodeOpt<'pg>) -> Option<PgRef<'pg, sift_pg_sys::Node>> =>
         PgRef::from_raw((*extra?.as_ptr().cast::<CGroupPathExtraData>()).having_qual.cast());
     pub(crate) fn index_clause_rinfo<'pg>(clause: PgRef<'pg, sift_pg_sys::pg::Node>) -> NodeOpt<'pg> =>
-        PgRef::from_raw((*clause.as_ptr().cast::<CIndexClause>()).rinfo);
+        PgRef::from_raw((*clause.as_ptr().cast::<sift_pg_sys::pg::IndexClause>()).rinfo.cast());
     pub(crate) fn cte_scan_planstate<'pg>(state: NodeOpt<'pg>) -> NodeOpt<'pg> =>
         PgRef::from_raw((*state?.as_ptr().cast::<CCteScanState>()).cteplanstate.cast());
     pub(crate) fn append_state_fields(state: NodeOpt<'_>) -> [u64; 4] => {
@@ -206,12 +206,6 @@ struct CGroupPathExtraData {
 }
 
 #[repr(C)]
-struct CIndexClause {
-    r#type: sift_pg_sys::pg::NodeTag,
-    rinfo: *mut sift_abi::PgNode,
-}
-
-#[repr(C)]
 struct CCteScanState {
     ss: sift_pg_sys::pg::ScanState,
     eflags: core::ffi::c_int,
@@ -267,7 +261,7 @@ struct CBitmapPlansState {
 const _: () = {
     use core::mem::offset_of;
     assert!(offset_of!(CGroupPathExtraData, having_qual) == 96);
-    assert!(offset_of!(CIndexClause, rinfo) == 8);
+    assert!(offset_of!(sift_pg_sys::pg::IndexClause, rinfo) == 8);
     assert!(offset_of!(CCteScanState, cteplanstate) == size_of::<sift_pg_sys::pg::ScanState>() + 8);
     assert!(offset_of!(CBitmapPlansState, bitmapplans) == size_of::<sift_pg_sys::pg::PlanState>());
     assert!(offset_of!(CBitmapPlansState, nplans) == size_of::<sift_pg_sys::pg::PlanState>() + 8);

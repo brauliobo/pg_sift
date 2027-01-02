@@ -181,8 +181,11 @@ pub extern "C" fn sift_errctx_name(relid: u32) -> *mut c_char {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_index_ident(index: *mut HostRel) -> *const c_char {
     unsafe {
+        let Some(idx) = index.as_ref() else {
+            return ptr::null();
+        };
         pg_result_out(index, ptr::null(), |out| {
-            *out = pg::sift_crt_pg_quote_ident(&*index)?.as_ptr().cast_const();
+            *out = pg::sift_crt_pg_quote_ident(idx)?.as_ptr().cast_const();
             Ok(())
         })
     }

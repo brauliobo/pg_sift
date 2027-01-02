@@ -40,7 +40,20 @@ use sift_pg_sys::pg::{
 use sift_pg_table::types::CSiftF2Rel;
 
 sift_pg_base::pg_extern! {
-    fn sift_col_set_option(index: *mut HostRel, name: *const c_char, value: *const c_char);
+    pub fn sift_pg_f1_col_set_option(
+        index: *mut HostRel,
+        name: *const c_char,
+        value: *const c_char,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+}
+
+macro_rules! set_col_option {
+    ($index:expr, $name:expr, $value:expr) => {{
+        if let Err(e) = sift_pg_base::host_result!(sift_pg_f1_col_set_option($index, $name, $value)) {
+            crate::storage::common::raise_sift_err(e);
+        }
+    }};
 }
 
 thread_local! {
@@ -666,7 +679,7 @@ f2r_try!(f2r_parent_index(rel: *mut HostRel, oid: u32, att: i16, enable_tracking
     if enable_tracking {
         if !(crate::host::bindings().f1.sift_col_track_on)(pi.cast()) {
             let name = pg::get_attname((*(*rel.cast::<pg::RelationData>()).rd_rel).oid, att, false);
-            sift_col_set_option(pi.cast(), c"track_changes".as_ptr(), name);
+            set_col_option!(pi.cast(), c"track_changes".as_ptr(), name);
         }
         pg::index_close(pi, NoLock);
     } else {
@@ -814,7 +827,7 @@ f2r_try!(f2r_copy_sample(rel: *mut HostRel, s: *mut CSiftColSample, budget: usiz
 
 f2r_try!(f2r_auto_paths(rel: *mut HostRel, idx: *mut HostRel, sample: *const CSiftColSample, out: *mut RootAutoPaths) => {
     if !pg::IsBinaryUpgrade && sift_pg_base::cstr::cstr_bytes(sift_col_options_row_key(idx)) == b"auto" && !sift_col_track_deaf(rel.as_ref()).is_null() {
-        sift_col_set_option(idx, c"track_changes".as_ptr(), c"off".as_ptr());
+        set_col_option!(idx, c"track_changes".as_ptr(), c"off".as_ptr());
     }
     if sift_col_paths_redecide(idx) {
         agg!(sift_col_auto_paths)(rel, idx, sample.cast());
@@ -826,7 +839,7 @@ f2r_try!(f2r_auto_paths(rel: *mut HostRel, idx: *mut HostRel, sample: *const CSi
     if *order == 0 || (*out).pending {
         let scope = sift_f2_scope_key_order(&*idx, sift_col_rel(idx).cast::<sift_abi::handles::SiftColRel>().as_ref());
         if !scope.is_null() {
-            sift_col_set_option(idx, c"key_order".as_ptr(), pg::psprintf(c"auto: %s".as_ptr(), scope));
+            set_col_option!(idx, c"key_order".as_ptr(), pg::psprintf(c"auto: %s".as_ptr(), scope));
             (*out).pending = false;
         }
     }
@@ -886,5 +899,5 @@ f2r_try!(f2r_set_key_order(rel: *mut HostRel, idx: *mut HostRel, entity: i16, ti
         let name = if !first.is_null() { first } else if !second.is_null() { second } else { c"".as_ptr() };
         pg::psprintf(c"auto: %s".as_ptr(), name)
     };
-    sift_col_set_option(idx, c"key_order".as_ptr(), opt);
+    set_col_option!(idx, c"key_order".as_ptr(), opt);
 });

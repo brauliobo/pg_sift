@@ -190,7 +190,7 @@ extern uint64 sift_ap_agg_path(const CustomPath *p);
 extern uint64 sift_ap_method_flags(const CustomScan *p);
 extern uint64 sift_ap_scan_order(const CustomScan *p);
 extern uint64 sift_ap_struct_size(uint64 id);
-extern bool sift_ap_lookup_proc_row(Oid fn, uint64 *flags, uint64 *ns, uint64 *is_gs);
+extern SiftStatus sift_ap_lookup_proc_row(Oid fn, uint64 *flags, uint64 *ns, uint64 *is_gs, bool *found, SiftErrBuf *err);
 extern uint64 sift_ap_opaque_node_layout(uint64 kind, uint32 *tag);
 extern void sift_ap_set_explain_refusals(bool value);
 extern void sift_ap_set_hashjoin(bool value);

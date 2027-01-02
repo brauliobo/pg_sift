@@ -452,8 +452,11 @@ pub(crate) fn sift_r3_host_worker_nap_io(ms: i64) {
 }
 pub unsafe fn sift_worker_subject(index: *mut HostRel) -> *mut c_char {
     unsafe {
+        let Some(idx) = index.as_ref() else {
+            return ptr::null_mut();
+        };
         pg_result_out(index, ptr::null_mut(), |out| {
-            *out = pg::sift_crt_pg_quote_ident(&*index)?.as_ptr();
+            *out = pg::sift_crt_pg_quote_ident(idx)?.as_ptr();
             Ok(())
         })
     }

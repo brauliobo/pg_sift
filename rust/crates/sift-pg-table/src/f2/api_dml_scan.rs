@@ -81,7 +81,7 @@ dml_tramp! { val
     sift_tbl_f2_index_build_range_scan(tbl: *mut sift_abi::HostRel, idx: *mut sift_abi::HostRel, info: *mut sift_abi::PgIndexInfo, allow_sync: bool, _anyvisible: bool, progress: bool, start_blk: u32, numblks: u32, cb: *const c_void, cb_state: *mut c_void, scan: *mut sift_abi::HostScan) [rel = tbl.cast()] -> f64 =>
         crate::leaf::am::am_index_build_try(
             (&*tbl, &*idx, PgRef::from_raw(info).ok_or_else(|| sift_host::SiftError::invariant("missing index metadata"))?),
-            (allow_sync, progress), (start_blk, numblks), crate::common::cast_fn_ptr(cb.cast()), cb_state.cast(), PgRef::from_raw(scan));
+            (allow_sync, progress), (start_blk, numblks), crate::common::cast_fn_ptr(cb.cast()), core::ptr::NonNull::new(cb_state.cast()), PgRef::from_raw(scan));
     #[unsafe(no_mangle)]
     sift_tbl_f2_parallelscan_initialize(rel: *mut sift_abi::HostRel, pscan: *mut ParallelTableScanDescData) [rel = rel] -> usize =>
         crate::leaf::scan::sc_par_init_try(&*rel, PgRef::from_raw(pscan.cast()).ok_or_else(|| sift_host::SiftError::invariant("missing parallel descriptor"))?);

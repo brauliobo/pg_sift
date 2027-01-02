@@ -17,8 +17,15 @@ use sift_plan_ir::pg_ext_types::{ApExpressionInfo, ApProcedure};
 
 type Ptr = *mut PgNode;
 
-unsafe extern "C-unwind" {
-    fn sift_ap_lookup_proc_row(oid: u32, flags: &mut u64, namespace: &mut u64, is_gen_series: &mut u64) -> bool;
+unsafe extern "C" {
+    fn sift_ap_lookup_proc_row(
+        oid: u32,
+        flags: &mut u64,
+        namespace: &mut u64,
+        is_gen_series: &mut u64,
+        found: &mut bool,
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
 }
 
 const fn is_polymorphic_type(oid: u32) -> bool {
@@ -86,8 +93,11 @@ pg_direct!(pub(crate) lookup_procedure(oid: u64) -> ApProcedure => {
     if fn_oid == 0 {
         return ApProcedure { found: 0, flags: 0, namespace: 0, json_builder: json_build, series: 0 };
     }
-    let (mut flags, mut ns, mut is_gs) = (0u64, 0u64, 0u64);
-    if !sift_ap_lookup_proc_row(fn_oid, &mut flags, &mut ns, &mut is_gs) {
+    let (mut flags, mut ns, mut is_gs, mut found) = (0u64, 0u64, 0u64, false);
+    sift_pg_base::pg::frame::global::result(|| {
+        sift_pg_base::host_result!(sift_ap_lookup_proc_row(fn_oid, &mut flags, &mut ns, &mut is_gs, &mut found))
+    });
+    if !found {
         return ApProcedure { found: 0, flags: 0, namespace: 0, json_builder: json_build, series: 0 };
     }
     if !sift_agg_jsonb_srf_want_type(fn_oid).is_null() {

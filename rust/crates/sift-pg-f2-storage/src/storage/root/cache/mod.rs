@@ -573,8 +573,11 @@ pub unsafe extern "C" fn sift_plan_cache_get(
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *const CSiftPlanSnapshot {
     unsafe {
-        let meta = sift_f2_manifest_meta(&*rel);
-        sift_plan_cache_get_meta(&*rel, &meta, McxtRef::from_raw(mcxt)).map_or(ptr::null(), ptr::from_ref)
+        let Some(rel) = rel.as_ref() else {
+            return ptr::null();
+        };
+        let meta = sift_f2_manifest_meta(rel);
+        sift_plan_cache_get_meta(rel, &meta, McxtRef::from_raw(mcxt)).map_or(ptr::null(), ptr::from_ref)
     }
 }
 pub fn sift_plan_cache_get_plan<'a>(rel: &HostRel) -> Option<&'a CSiftPlanSnapshot> {

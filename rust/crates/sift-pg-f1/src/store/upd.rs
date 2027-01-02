@@ -50,8 +50,7 @@ static DIR_BOOKS_PENDING: AtomicBool = AtomicBool::new(false);
 static DIR_WAIT_PENDING: AtomicBool = AtomicBool::new(false);
 unsafe extern "C" {
     #[cfg(feature = "testing")]
-    #[cfg(feature = "testing")]
-    fn sift_test_wait(gate: i32);
+    pub(crate) fn sift_test_wait(gate: i32);
 }
 pub(crate) fn check_dir_result(
     index: &HostRel,
@@ -132,11 +131,15 @@ fn dir_fault_here(after: bool) -> bool {
     dir_fault_match(after) && (after || !sift_test_crash_chain.load(Ordering::Relaxed))
 }
 #[cfg(feature = "testing")]
+fn test_wait(gate: i32) {
+    unsafe { sift_test_wait(gate) };
+}
+#[cfg(feature = "testing")]
 fn dir_wait() {
     if crate::host::sift_extension_any_held() {
         DIR_WAIT_PENDING.store(true, Ordering::Relaxed);
     } else {
-        unsafe { sift_test_wait(13) };
+        test_wait(13);
     }
 }
 #[unsafe(no_mangle)]
@@ -151,7 +154,7 @@ pub fn sift_store_dir_test_unlocked() {
     if !DIR_WAIT_PENDING.swap(false, Ordering::Relaxed) {
         return;
     }
-    unsafe { sift_test_wait(13) };
+    test_wait(13);
 }
 #[unsafe(no_mangle)]
 #[cfg(feature = "testing")]

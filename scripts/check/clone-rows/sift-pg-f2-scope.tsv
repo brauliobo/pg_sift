@@ -46,7 +46,7 @@
 15	fn	u_pg_emit_late
 8	fn	u_pg_un_setup
 6	fn	u_pg_vet_begin
-11	fn	u_pg_zone_tests
+12	fn	u_pg_zone_tests
 9	fn	vec_type_of_oid
 5	fn	xdim_key_col
 5	struct	BqCbArg

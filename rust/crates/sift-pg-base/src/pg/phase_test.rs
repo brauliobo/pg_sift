@@ -4,7 +4,7 @@ use core::ffi::c_int;
 
 unsafe extern "C" {
     static sift_test_phase_gate: c_int;
-    fn sift_test_hold(key: i64);
+    fn sift_test_hold_try(key: i64, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
 }
 
 /// Waits at a test phase gate when `sift.test_phase_gate > 0`.
@@ -20,7 +20,7 @@ pub fn test_phase_wait(phase: c_int) -> Result<(), crate::pg::PgError> {
         if phase == SIFT_F2_GATE_COMPACT_ROWS {
             let _ = crate::pg::externs::malloc_trim(0);
         }
-        crate::pg::guard(|| sift_test_hold(i64::from(sift_test_phase_gate) + i64::from(phase)))?;
+        crate::host_result!(sift_test_hold_try(i64::from(sift_test_phase_gate) + i64::from(phase)))?;
     }
     Ok(())
 }

@@ -408,7 +408,7 @@ pub(crate) fn u_pg_where_estate(u: &CUnRun) -> *mut sift_abi::PgExecutorState {
 }
 pub(crate) fn u_pg_elem_pushes<D>(
     x: &CSiftAggExt,
-    star: &mut c_void,
+    star: Option<&mut c_void>,
     eqs_out: &mut *const c_void,
     elem: &mut [c_int],
     dim: &mut [*const D],
@@ -419,7 +419,7 @@ pub(crate) fn u_pg_elem_pushes<D>(
     let a = {
         host_call!(leaf::custom_scan::AggStarElemPushes::new(
             ref_raw(x),
-            mut_raw(star),
+            star.map_or(ptr::null_mut(), mut_raw),
             elem.as_mut_ptr().cast(),
             dim.as_mut_ptr().cast(),
             key.as_mut_ptr().cast(),

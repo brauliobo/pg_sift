@@ -281,10 +281,9 @@ pub(crate) fn where_preds_inner(
 pub(crate) fn elem_preds_inner(
     u: &mut CUnRun,
     r: &CUnLeaves,
-    star: Option<&mut c_void>,
+    mut star: Option<&mut c_void>,
     ps: &mut CSiftF2PullSpec,
 ) -> Result<(), SiftError> {
-    let star = star.map_or(ptr::null_mut(), ptr::from_mut);
     {
         const MAX_P: usize = UN_STAR_MAX_DIMS * UN_STAR_MAX_KEYS;
         let mut elem = [0i32; MAX_P];
@@ -293,7 +292,7 @@ pub(crate) fn elem_preds_inner(
         let mut push: [CSiftStarPush; MAX_P] = FromZeros::new_zeroed();
         let mut eqs = ptr::null();
         let mut npush = 0i32;
-        u_pg_elem_pushes(&*u.x, &mut *star, &mut eqs, &mut elem, &mut dim, &mut key, &mut push, &mut npush)?;
+        u_pg_elem_pushes(&*u.x, star.as_deref_mut(), &mut eqs, &mut elem, &mut dim, &mut key, &mut push, &mut npush)?;
         let neqs = if eqs.is_null() { 0 } else { sift_r3_pg_list_len(eqs.cast::<PgList>().as_ref()).max(0) as usize };
         let n = npush.max(0) as usize;
         let preds = pg_alloc_slice::<SiftColPred>(ptr::null_mut(), (neqs + 2 * n).max(1), false)?;
@@ -375,8 +374,8 @@ pub(crate) fn elem_preds_inner(
         }
         ps.nelem_pred = m as c_int;
         ps.elem_pred = preds.cast();
-        if !leaves.is_empty() && !star.is_null() {
-            sift_agg_star_add_key_filters(&mut *star.cast(), leaves.len() as u32);
+        if !leaves.is_empty() && let Some(star) = star {
+            sift_agg_star_add_key_filters(&mut *ptr::from_mut(star).cast(), leaves.len() as u32);
         }
         Ok(())
     }

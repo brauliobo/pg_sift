@@ -120,9 +120,9 @@ fn mcxt_link(cx: &HostMemCtx, off: usize) -> Option<&HostMemCtx> {
     unsafe { cx.as_ptr().cast::<u8>().byte_add(off).cast::<*const HostMemCtx>().read().as_ref() }
 }
 super::host_fns! { safe
-    pub(crate) fn parent(cx: &HostMemCtx) -> Option<&HostMemCtx> => mcxt_link(cx, sift_pg_base::sys::pg_layout().mcxt_parent);
-    pub(crate) fn first_child(cx: &HostMemCtx) -> Option<&HostMemCtx> => mcxt_link(cx, sift_pg_base::sys::pg_layout().mcxt_firstchild);
-    pub(crate) fn next_child(cx: &HostMemCtx) -> Option<&HostMemCtx> => mcxt_link(cx, sift_pg_base::sys::pg_layout().mcxt_nextchild);
+    pub(crate) fn parent(cx: &HostMemCtx) -> Option<&HostMemCtx> => mcxt_link(cx, sift_pg_base::sys::sift_pg_layout.mcxt_parent);
+    pub(crate) fn first_child(cx: &HostMemCtx) -> Option<&HostMemCtx> => mcxt_link(cx, sift_pg_base::sys::sift_pg_layout.mcxt_firstchild);
+    pub(crate) fn next_child(cx: &HostMemCtx) -> Option<&HostMemCtx> => mcxt_link(cx, sift_pg_base::sys::sift_pg_layout.mcxt_nextchild);
     pub(crate) fn set_parent(cx: &HostMemCtx, parent: Option<&HostMemCtx>) => {
         super::pg_syms::MemoryContextSetParent(cx.as_ptr(), parent.map_or(ptr::null_mut(), HostMemCtx::as_ptr))
     };

@@ -16,7 +16,7 @@ pub fn am_index_build_try(
     flags: (bool, bool),
     blk_range: (u32, u32),
     callback: Option<crate::f2::pg::IndexBuildCallback>,
-    state: *mut u8,
+    state: Option<core::ptr::NonNull<u8>>,
     scan: Option<PgRef<'_, sift_abi::HostScan>>,
 ) -> Result<f64, sift_host::SiftError> {
     let (tr, ir, ii) = (rels.0.as_ptr(), rels.1.as_ptr(), rels.2.as_ptr());
@@ -78,7 +78,18 @@ pub fn am_index_build_try(
                     rep = rt;
                 }
                 let alive = !ja || sift_tbl_f2_scan_row_alive(scan);
-                let _ = crate::f2::pg::index_row(tr, es, pred, ii, sl, callback, ir, state, 0, alive)?;
+                let _ = crate::f2::pg::index_row(
+                    tr,
+                    es,
+                    pred,
+                    ii,
+                    sl,
+                    callback,
+                    ir,
+                    state.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr),
+                    0,
+                    alive,
+                )?;
             }
             if pr && rt > rep {
                 crate::f2::pg::index_progress(rt - rep)?;

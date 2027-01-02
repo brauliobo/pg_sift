@@ -113,7 +113,7 @@ sift-pg-f2-scope rust_raw 139
 sift-pg-f2-scope-maint extern_c 369
 sift-pg-f2-scope-maint many_args 204
 sift-pg-f2-scope-maint out_param 756
-sift-pg-f2-scope-maint raw_ptr 1125
+sift-pg-f2-scope-maint raw_ptr 1124
 sift-pg-f2-scope-maint rust_raw 500
 sift-pg-f2-storage extern_c 719
 sift-pg-f2-storage many_args 230
@@ -132,8 +132,8 @@ sift-pg-runtime rust_raw 248
 sift-pg-table extern_c 296
 sift-pg-table many_args 22
 sift-pg-table out_param 120
-sift-pg-table raw_ptr 563
-sift-pg-table rust_raw 121
+sift-pg-table raw_ptr 562
+sift-pg-table rust_raw 120
 sift-plan-ir many_args 37
 sift-plan-ir out_param 7
 sift-planner many_args 31

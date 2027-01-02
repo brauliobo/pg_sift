@@ -300,20 +300,27 @@ uint64 sift_ap_scan_order(const CustomScan *p) {
 	return (m == &sift_agg_plan_methods || m == &sift_agg_stream_plan_methods) ? 1 : (m == &sift_agg_ordered_plan_methods || m == &sift_agg_topn_plan_methods) ? 2 : m == &sift_agg_two_plan_methods ? 3 : 0;
 }
 uint64 sift_ap_struct_size(uint64 id) { return id < lengthof(ap_sizes) ? ap_sizes[id] : 0; }
-bool sift_ap_lookup_proc_row(Oid fn, uint64 *flags, uint64 *ns, uint64 *is_gs)
+SiftStatus sift_ap_lookup_proc_row(Oid fn, uint64 *flags, uint64 *ns, uint64 *is_gs, bool *found, SiftErrBuf *err)
 {
-	HeapTuple tp = SearchSysCache1(PROCOID, ObjectIdGetDatum(fn));
-	Form_pg_proc pf = HeapTupleIsValid(tp) ? (Form_pg_proc) GETSTRUCT(tp) : NULL;
+	CF_TRY(err, {
+		HeapTuple tp = SearchSysCache1(PROCOID, ObjectIdGetDatum(fn));
+		Form_pg_proc pf = HeapTupleIsValid(tp) ? (Form_pg_proc) GETSTRUCT(tp) : NULL;
 
-	if (pf == NULL)
-		return false;
-	*flags = (pf->proisstrict ? 1ULL : 0ULL) | (pf->provolatile == PROVOLATILE_IMMUTABLE ? 2ULL : 0ULL) |
-			 (pf->prolang == SQLlanguageId ? 4ULL : 0ULL) | (pf->pronamespace == PG_CATALOG_NAMESPACE ? 8ULL : 0ULL) |
-			 (pf->proleakproof ? 16ULL : 0ULL);
-	*ns = pf->pronamespace;
-	*is_gs = strcmp(NameStr(pf->proname), "generate_series") == 0;
-	ReleaseSysCache(tp);
-	return true;
+		if (pf == NULL)
+		{
+			*found = false;
+		}
+		else
+		{
+			*flags = (pf->proisstrict ? 1ULL : 0ULL) | (pf->provolatile == PROVOLATILE_IMMUTABLE ? 2ULL : 0ULL) |
+					 (pf->prolang == SQLlanguageId ? 4ULL : 0ULL) | (pf->pronamespace == PG_CATALOG_NAMESPACE ? 8ULL : 0ULL) |
+					 (pf->proleakproof ? 16ULL : 0ULL);
+			*ns = pf->pronamespace;
+			*is_gs = strcmp(NameStr(pf->proname), "generate_series") == 0;
+			ReleaseSysCache(tp);
+			*found = true;
+		}
+	});
 }
 static int ap_path_cost_cmp(const ListCell *a, const ListCell *b) { return compare_path_costs((Path *) lfirst(a), (Path *) lfirst(b), TOTAL_COST); }
 static Node * ap_mut_buf_cb(Node *n, ApTreeBuf *m) {

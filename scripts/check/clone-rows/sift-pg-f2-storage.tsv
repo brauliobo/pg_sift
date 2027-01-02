@@ -355,8 +355,6 @@
 8	fn	sift_f2_gbuf_hold
 11	fn	sift_f2_gbuf_open_sliced
 25	fn	sift_f2_granule_spans
-16	fn	sift_f2_key_set
-16	fn	sift_f2_locate_ordinal
 14	fn	sift_f2_maint_wake
 12	fn	sift_f2_par_plan_stream
 10	fn	sift_f2_pin_track_xact

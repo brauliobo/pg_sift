@@ -1,4 +1,4 @@
-1388
+1394
 +25	bug fix: a reserved run of blocks stays one extent, so the free space map can take it back
 +11	a stream can be lent to a reader, so that terms read one after the other share its pinned pages
 +434	moved from sift-f2-wire: the page header and its checksum, in place of the copies in the other crates

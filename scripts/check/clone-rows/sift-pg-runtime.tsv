@@ -82,6 +82,7 @@
 7	fn	sift_depend
 13	fn	sift_depend_expr
 1	fn	sift_dsm_why
+8	fn	sift_extend_zeroed_to
 4	fn	sift_f2_pace_advance_wal
 5	fn	sift_index_set_state
 6	fn	sift_maint_assign_naptime
@@ -106,6 +107,7 @@
 5	fn	sift_try_open_listed
 7	fn	sift_undepend
 4	fn	sift_verify
+11	fn	sift_worker_subject
 3	fn	table_const_type
 5	fn	write_out_res
 1	sql	Drop it with RESET (%) in an ALTER INDEX statement of the in

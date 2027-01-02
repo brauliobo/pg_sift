@@ -1492,6 +1492,7 @@ equal
 errcode
 errcontext_msg
 errdetail
+errhint
 errfinish
 errmsg_internal
 error_context_stack

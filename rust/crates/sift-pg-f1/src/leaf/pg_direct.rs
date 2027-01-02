@@ -377,7 +377,7 @@ sift_pg_base::pg_try_res_fns! {
     };
     pub(crate) safe repair_gate(num: i64) -> () => {
         #[cfg(feature = "testing")]
-        { unsafe extern "C" { static sift_test_repair_gate: bool; fn sift_test_wait(key: c_int); } if sift_test_repair_gate { sift_test_wait(num as c_int); } }
+        { unsafe extern "C" { static sift_test_repair_gate: bool; } if sift_test_repair_gate { crate::store::upd::sift_test_wait(num as c_int); } }
         #[cfg(not(feature = "testing"))]
         let _ = num;
     };
@@ -389,7 +389,7 @@ sift_pg_base::pg_try_res_fns! {
     };
     pub(crate) safe track_wait() -> () => {
         #[cfg(feature = "testing")]
-        { unsafe extern "C" { static sift_test_cleanup_gate: bool; fn sift_test_wait(key: c_int); } if sift_test_cleanup_gate { sift_test_wait(11); } }
+        { unsafe extern "C" { static sift_test_cleanup_gate: bool; } if sift_test_cleanup_gate { crate::store::upd::sift_test_wait(11); } }
     };
     pub(crate) safe quote_literal_cstr(ptr: &HostRel) -> *mut core::ffi::c_char => sift_pg_sys::pg::quote_literal_cstr(sift_pg_col::am::tramps::sift_col_options_row_key(ptr.as_ptr()));
     pub(crate) safe search_sys_cache_exists1(oid: u64) -> u64 => {
@@ -542,10 +542,9 @@ pub(crate) fn test_gate() -> Result<(), SiftError> {
         sift_pg_base::pg::pg_try_call(|| {
             unsafe extern "C" {
                 static sift_test_rebuild_gate: bool;
-                fn sift_test_wait(key: c_int);
             }
             if sift_test_rebuild_gate {
-                sift_test_wait(11);
+                crate::store::upd::sift_test_wait(11);
             }
         })
     }

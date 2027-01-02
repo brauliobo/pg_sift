@@ -120,7 +120,6 @@ unsafe extern "C-unwind" {
     ) -> Buffer;
     pub fn LockBufferForCleanup(buffer: Buffer);
     pub fn str_tolower(buff: *const c_char, nbytes: usize, collid: Oid) -> *mut c_char;
-    pub fn errhint(fmt: *const c_char, ...) -> c_int;
     pub fn errhidestmt(hide_stmt: bool) -> c_int;
     pub fn errhidecontext(hide_ctx: bool) -> c_int;
     pub fn list_make2_impl(t: NodeTag, datum1: ListCell, datum2: ListCell) -> *mut List;

@@ -244,6 +244,7 @@ pub(super) struct Query<'p> {
     pub(super) arm: Option<&'p PgTupleDesc>,
 }
 
+crate::scope::leaf::pg_safe_impl! {
 impl<'p> Query<'p> {
     pub(super) fn keys(&self) -> &'p [CSiftAggCol] {
         &self.outer.keys
@@ -264,7 +265,7 @@ impl<'p> Query<'p> {
     /// The rows of dimension `d` of the inner query; `None` when they are not in memory.
     pub(super) fn dim(&self, d: usize) -> Option<&'p CSiftStarDim> {
         // SAFETY: the dimensions of an execution stay as they are for `'p`.
-        unsafe { sift_agg_star_dim_try(self.star?, d as c_int).as_ref() }
+        sift_agg_star_dim_try(self.star?, d as c_int).as_ref()
     }
     pub(super) fn asked_keys(&self, state: Option<&mut PlanState>) -> Result<AskedKeys, SiftError> {
         // SAFETY: the expression belongs to the plan of `state`.
@@ -278,38 +279,20 @@ impl<'p> Query<'p> {
         let Some(arm) = self.arm.filter(|_| attno >= 1) else { return Ok(0) };
         let attr = leaf::primitives::TupleDescAttr::new(9, attno, arm.as_ptr().cast());
         // SAFETY: the description of the rows of this execution.
-        call_host_init(attr, |r, err| unsafe { r.call(err) }).map(|attr| attr.oid0)
-    }
-    /// Constant `i` as a key of `typ`, or in the type it has when none is given, readable while `cx` lives.
-    pub(super) fn constant<'c>(&self, i: i32, typ: Option<KeyType>, cx: McxtRef<'c>) -> Result<CellValue<'c>, SiftError>
-    where
-        'p: 'c,
-    {
-        cx.switch(|| {
-            let (_, typid, value, null) =
-                constant_fields(unsafe { self.ext.consts[i as usize].cast::<sift_abi::PgNode>().as_ref() });
-            match typ {
-                _ if null => Ok(CellValue::Null),
-                Some(typ) => typ.value(value),
-                None => Ok(CellValue::Datum(TypedDatum::new(datum_type(typid)?, value))),
-            }
-        })
+        call_host_init(attr, |r, err| r.call(err)).map(|attr| attr.oid0)
     }
     /// The outer rows, with the outer inputs of `keys` and their types as keys.
     pub(super) fn spine<'c>(
-        &self,
+        &'c self,
         hash: Option<&'c mut CTwoHash>,
         keys: &[(i32, u32)],
         cx: McxtRef<'c>,
-    ) -> Result<Option<Spine<'c>>, SiftError>
-    where
-        'p: 'c,
-    {
+    ) -> Result<Option<Spine<'c>>, SiftError> {
         // SAFETY: the hash and the inputs are of this execution, and `emit` is the only reader of the hash.
         let Some(hash) = hash else { return Ok(None) };
         let arm = self.arm.ok_or_else(|| SiftError::invariant("missing spine row descriptor"))?;
         let input = |(i, typid): &(i32, u32)| {
-            let expr = unsafe { list_nth(self.ext.outer_inputs.as_ref(), *i).as_ptr().cast::<PgNode>().as_ref() };
+            let expr = list_nth(self.ext.outer_inputs.as_ref(), *i).as_ptr().cast::<PgNode>().as_ref();
             (expr, *typid)
         };
         { Spine::new(hash, arm, keys.iter().map(input), cx) }.map(Some)
@@ -318,7 +301,7 @@ impl<'p> Query<'p> {
     pub(super) fn filter_text(&self, i: c_int) -> Result<Option<Vec<u8>>, SiftError> {
         let spec = ptr::from_ref(self.inner.spec).cast_mut();
         // SAFETY: the clause is a node of the plan, and `bound` has the size that a bound clause asks for.
-        unsafe {
+        {
             let filters =
                 leaf::preaggregate::AggSpecNvec::new(9, ptr::null_mut(), ptr::null_mut(), spec.cast()).query();
             let mut bound = vec![0u64; (filters.value0 as usize).div_ceil(size_of::<u64>())];
@@ -335,12 +318,9 @@ impl<'p> Query<'p> {
         }
     }
     /// The conditions that rows with the scope's `predicate` still have to meet, all of them exact.
-    pub(super) fn quals<'c>(&self, layout: &ScopeLayout, cx: McxtRef<'c>) -> Result<Quals<'c>, Refusal>
-    where
-        'p: 'c,
-    {
+    pub(super) fn quals<'c>(&'c self, layout: &ScopeLayout, cx: McxtRef<'c>) -> Result<Quals<'c>, Refusal> {
         // SAFETY: the relations are open, and what is made here lives in `cx`.
-        cx.switch(|| unsafe {
+        cx.switch(|| {
             let store = leaf::primitives::F2StoreOpen::new(self.index.as_ptr(), true);
             let store = call_host_init(store, |r, err| r.call(err))?;
             let schema = &*store.arg1.cast::<CSiftColSchema>();
@@ -370,7 +350,7 @@ impl<'p> Query<'p> {
         let conditions = self.inner.ext.r#where.cast::<PgList>();
         let Some(predicate) = predicate else { return Ok(conditions) };
         // SAFETY: the lists hold expressions over the columns of the index and its table.
-        unsafe {
+        {
             let map = leaf::custom_scan::MakeAttrmap::new(
                 self.index.as_ptr().cast(),
                 self.heap.map_or(ptr::null_mut(), HostRel::as_ptr),
@@ -397,8 +377,7 @@ impl<'p> Query<'p> {
         offer.rel = self.index.as_ptr().cast();
         offer.schema = ptr::from_ref(schema).cast_mut().cast();
         // SAFETY: the plan and the offer are borrowed for the call.
-        let Some(days) =
-            (unsafe { vqual_compile_inner(spec, &crate::shared::GranuleOffer::new(offer))?.map(|c| c.as_ref()) })
+        let Some(days) = vqual_compile_inner(spec, &crate::shared::GranuleOffer::new(offer))?.map(|c| c.as_ref())
         else {
             return Err(Refusal::Unserved);
         };
@@ -432,6 +411,25 @@ impl<'p> Query<'p> {
             request,
         };
         read.open_live()
+    }
+}
+}
+
+impl<'p> Query<'p> {
+    /// Constant `i` as a key of `typ`, or in the type it has when none is given, readable while `cx` lives.
+    pub(super) fn constant<'c>(&self, i: i32, typ: Option<KeyType>, cx: McxtRef<'c>) -> Result<CellValue<'c>, SiftError>
+    where
+        'p: 'c,
+    {
+        cx.switch(|| {
+            let (_, typid, value, null) =
+                constant_fields(unsafe { self.ext.consts[i as usize].cast::<sift_abi::PgNode>().as_ref() });
+            match typ {
+                _ if null => Ok(CellValue::Null),
+                Some(typ) => typ.value(value),
+                None => Ok(CellValue::Datum(TypedDatum::new(datum_type(typid)?, value))),
+            }
+        })
     }
 }
 

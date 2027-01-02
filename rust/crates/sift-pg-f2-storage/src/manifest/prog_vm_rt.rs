@@ -43,7 +43,7 @@ pub struct CSiftF2Trace {
     pub _pad: [u8; 6],
 }
 pub use crate::abi::sift_types::SiftChunkRef as CSiftChunkRef;
-const LOG_SERVER_ONLY: u32 = 2;
+const SAY_LOG_SERVER_ONLY: u32 = 2;
 const SAY_INFO: u32 = 3;
 const SAY_NOTICE: u32 = 4;
 
@@ -239,7 +239,7 @@ pub fn sift_f2_say_build(heap: &HostRel, index: &HostRel, start: i64, rows: u64,
         };
         let line = sift_pg_base::cstr::cstr_lossy(sift_ux_build_line(line.as_mut_ptr(), line.len(), (&raw const op)));
         if server {
-            report(LOG_SERVER_ONLY, &line, None, None);
+            report(SAY_LOG_SERVER_ONLY, &line, None, None);
         }
         if client {
             let qa = pg_leaf!(Cf2QualifiedName; p0: index.as_ptr()).try_run()?;
@@ -333,7 +333,7 @@ pub extern "C" fn sift_f2_say_maintain(t: Option<&CSiftF2Trace>) {
             let line = sift_ux_maintain_line(line.as_mut_ptr(), line.len(), &sift_f2_ux_index_op(&v));
             let line = sift_pg_base::cstr::cstr_lossy(line);
             if server {
-                report(LOG_SERVER_ONLY, &line, None, None);
+                report(SAY_LOG_SERVER_ONLY, &line, None, None);
             }
             if client {
                 report(SAY_NOTICE, &line, None, None);

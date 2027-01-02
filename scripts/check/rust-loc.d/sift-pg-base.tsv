@@ -1,4 +1,4 @@
-15230
+15128
 +38	bug fixes of the guard review: arguments and owned values that safe code could keep or swap, and their tests
 +102	a guard costs fewer instructions when nothing fails: its failures moved to functions of their own, and a test counts the instructions
 +32	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -30,3 +30,4 @@
 +39	planner exprs fast paths and FxBuildHasher
 +421	postgres: ast: port json and equal leaves to Rust and delete C files
 +27	postgres: test: port and delete phase.c and scope.c into Rust
++15	lint: fix CI red lint gates (conflict-markers, limits, locks, capacity, hygiene, dedup, const-dup, exit-borrow, null-ref, ffi-safety, c-raises, pg-own, portable, selftest)

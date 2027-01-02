@@ -1,6 +1,8 @@
-2983
+2974
 +136	the C side of guard: sigsetjmp and ErrorData, which Rust cannot do
 +8	bug fix: the indexes that a transaction retired are listed without a limit
 +5	bug fix: an error kept in a spill file is raised again with its context and object names
 +5	bug fix: ffi-frame-after-catch C frame runner
 +1	planner: include the aggregate marker declaration for layout checks
++3	bug fix: add sift_test_hold_try CF_TRY wrapper for c-raises
++3	bug fix: add sift_test_hold_try CF_TRY wrapper for c-raises
