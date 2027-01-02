@@ -36,7 +36,8 @@ impl MorselCxRs {
         let pin = self.pin;
         if !pin.is_null() {
             unsafe {
-                f2e_morsel_detach(pin.cast(), self.pin_slot.as_mut_ptr().cast());
+                crate::storage::root::stor::gbuf::pin_slot_detach(&mut *self.pin_slot.as_mut_ptr().cast());
+                (*pin).ext_holds -= 1;
                 sift_f2_pin_release(pin.cast());
             }
         }
@@ -247,7 +248,6 @@ unsafe extern "C" {
         part: *mut *mut sift_pg_col::host::types::CSiftPart,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    fn f2e_morsel_detach(pin: *mut sift_abi::handles::SiftF2PartPin, slot: *mut sift_abi::handles::SiftF2PinSlot);
 }
 sift_pg_base::pg_status! {
     fn f2e_morsel_span(scan: *mut sift_abi::HostIndexScan, pin: *mut c_void, part: *mut sift_pg_col::host::types::CSiftPart, pending: *mut c_void, first: u32, count: u32, opened: bool, tids_unneeded: bool);

@@ -6,12 +6,9 @@ use sift_pg_base::pg_try_status_fns;
 
 sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_f2scan_memory_context_mem_allocated(p_0: *mut *mut sift_abi::HostMemCtx, u64_0: *mut u64);
-    pub(crate) fn sift_pg_f2scan_cache_delete_context(p_0: *mut sift_abi::HostMemCtx);
     pub(crate) fn sift_pg_f2scan_relation_get_descr(p_0: *mut sift_abi::HostRel, p_1: *mut *mut sift_abi::PgTupleDesc, p_2: *mut *mut sift_abi::PgList, p_3: *mut *mut core::ffi::c_char, p_4: *mut *mut c_void, p_5: *mut *mut i16, b_0: bool, u32_0: *mut u32, u32_1: *mut u32, u32_2: *mut u32, u32_3: *mut u32, u64_0: *mut u64, i32_1: *mut i32);
     pub(crate) fn sift_pg_f2scan_agg_preagg_try_granule(p_0: *mut *mut c_void, p_1: *mut *mut c_void, p_2: *mut *mut c_void, p_3: *mut *mut c_void, p_4: *mut *mut c_void, p_5: *mut *mut c_void, p_6: *mut *mut c_void, p_7: *mut *mut c_void, p_8: *mut *mut c_void, p_9: *mut *mut c_void);
     pub(crate) fn sift_pg_f2scan_value(p_0: *mut *mut c_void, p_1: *mut *mut c_void);
-    pub(crate) fn sift_pg_f2scan_pgstat_count_index_scan(p_0: *mut sift_abi::HostRel);
-    pub(crate) fn sift_pg_f2scan_f2_key_trusted_gen(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftF2Store, u64_0: *mut u64);
     pub(crate) fn sift_pg_f2scan_col_amcanreturn(p_0: *mut sift_abi::HostRel, b_0: *mut bool, i32_1: i32);
     pub(crate) fn sift_pg_f2scan_rel_must_exist(u32_0: *mut u32);
     pub(crate) fn sift_pg_f2scan_col_plan_memo(p_0: *mut *mut sift_abi::HostMemCtx, p_1: *mut *mut sift_pg_sys::pg::HTAB, u64_0: u64);
@@ -20,8 +17,6 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_f2scan_pdel_lookup(p_0: *mut c_void, p_1: *mut c_void, p_2: *mut *mut sift_abi::handles::SiftPendDelIndex);
     pub(crate) fn sift_pg_f2scan_f2_pin_slot_attach(p_0: *mut sift_abi::handles::SiftF2PartPin, p_1: *mut sift_abi::handles::SiftF2PinSlot, p_2: *mut sift_abi::handles::SiftF2PartPin);
     pub(crate) fn sift_pg_f2scan_f2_view_part_open(p_0: *mut sift_abi::HostRel, p_1: *mut sift_pg_base::abi::CSiftPartDesc, p_2: *mut sift_abi::handles::SiftF2Store, p_3: *mut *mut sift_abi::handles::SiftPart, b_0: bool, u32_0: u32);
-    pub(crate) fn sift_pg_f2scan_part_dict_load(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftPart, p_2: *mut *mut sift_pg_base::abi::SiftGranuleDict, i32_1: i32);
-    pub(crate) fn sift_pg_f2scan_part_l0_head(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftPartitionEntry, u32_0: *mut u32);
 }
 
 pg_try_status_fns! {
@@ -107,6 +102,30 @@ pg_try_status_fns! {
     pub(crate) sift_pg_f2scan_part_read_tstride(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftPart, p_2: *mut *mut sift_abi::ffi::CSiftTimeStride, u32_0: u32, i32_1: *mut i32) => *p_2 = sift_pg_col::gran::chunk_api::sift_part_read_tstride(p_0, p_1.cast(), u32_0, i32_1);
     pub(crate) sift_pg_f2scan_stage_flush(p_0: *mut sift_abi::HostRel) => sift_pg_f2_storage::storage::l0::ops::stage::api::sift_stage_flush(p_0);
     pub(crate) sift_pg_f2scan_f2_pin_unhold(p_0: *mut sift_abi::handles::SiftF2PartPin) => sift_pg_f2_storage::storage::root::stor::gbuf::sift_f2_pin_unhold(p_0.cast());
+    pub(crate) sift_pg_f2scan_cache_delete_context(p_0: *mut sift_abi::HostMemCtx) => (crate::host().sift_cache_delete_context)(p_0);
+    pub(crate) sift_pg_f2scan_pgstat_count_index_scan(p_0: *mut sift_abi::HostRel) => sift_pg_sys::pg::pgstat_count_index_scan(p_0.cast());
+    pub(crate) sift_pg_f2scan_f2_key_trusted_gen(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftF2Store, u64_0: *mut u64) => {
+        let sig = sift_pg_f2_storage::storage::root::entry::sift_f2_spec_key_sig(&(*p_1.cast::<sift_pg_f2_storage::storage::abi::structs::CSiftF2Store>()).spec);
+        *u64_0 = sift_pg_f2_storage::storage::root::entry::sift_f2_key_trusted_gen(&*p_0, sig);
+    };
+    pub(crate) sift_pg_f2scan_part_dict_load(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftPart, p_2: *mut *mut sift_pg_base::abi::SiftGranuleDict, i32_1: i32) => {
+        let pd = sift_pg_col::gran::chunk_api::sift_part_dict_load(p_0, p_1.cast(), i32_1, sift_pg_f2_storage::storage::abi::SIFT_DICT_KIND_STR as i32)
+            .cast::<sift_pg_f2_storage::storage::abi::base::CPartDict>();
+        if !pd.is_null() {
+            let pd = &*pd;
+            **p_2 = sift_pg_base::abi::SiftGranuleDict { n: pd.n, off: pd.off, bytes: pd.bytes, part: true, ..sift_pg_base::zero::FromZeros::new_zeroed() };
+        }
+    };
+    pub(crate) sift_pg_f2scan_part_l0_head(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftPartitionEntry, u32_0: *mut u32) => {
+        let e = &*p_1.cast::<sift_pg_f2_storage::storage::abi::structs::CSiftPartitionEntry>();
+        *u32_0 = if (e.flags & sift_pg_f2_storage::storage::abi::SIFT_PARTENTRY_TAIL_BACKED) == 0 {
+            e.l0_slab_blk
+        } else {
+            let mut tv: sift_pg_f2_storage::manifest::common::CSiftPartTailView = sift_pg_base::zero::FromZeros::new_zeroed();
+            let _ = sift_pg_f2_storage::manifest::mf::rt_tail::sift_part_tail_read_ver(&*p_0, &*p_1.cast(), 0, &mut tv);
+            tv.l0_head
+        };
+    };
 }
 
 #[inline]

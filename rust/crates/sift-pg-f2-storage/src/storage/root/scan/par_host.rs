@@ -91,7 +91,11 @@ fn par_emit_rs(s: &mut CPlanStream, page: &CSiftParPlan) -> Result<(), SiftError
         let res = (|| {
             let alloc = sift_f2s3_tail_mcxt_bytes(s.cx, true);
             par_charge_rs(s, alloc)?;
-            host_result!(f2e_stream_emit(s.emit.cast_mut(), s.arg, ptr::from_ref(page).cast_mut().cast()))
+            let (emit, arg) = (s.emit, s.arg);
+            crate::storage::compact::runner::pg_try::pg_try_void(move || {
+                let f: unsafe extern "C" fn(*mut u8, *const CSiftParPlan) = *(&raw const emit).cast();
+                f(arg.cast(), page);
+            })
         })();
         drop(_mcxt);
         res
@@ -289,15 +293,19 @@ pub(super) fn par_stream_parts_rs(
             emit,
             None::<fn(&SiftPartitionEntry) -> Result<bool, SiftError>>,
             |stream, e, tv, ver, d| {
-                host_result!(f2e_stream_visit(
-                    visit.function.cast_mut(),
-                    visit.argument,
-                    ptr::from_mut(stream).cast(),
-                    ptr::from_ref(e).cast_mut().cast(),
-                    ptr::from_ref(tv).cast_mut().cast(),
-                    ver,
-                    d.map_or(ptr::null_mut(), |x| ptr::from_ref(x).cast_mut().cast())
-                ))
+                let (vf, va) = (visit.function, visit.argument);
+                let d_ptr = d.map_or(ptr::null(), ptr::from_ref);
+                crate::storage::compact::runner::pg_try::pg_try_void(move || {
+                    let f: unsafe extern "C" fn(
+                        *mut u8,
+                        *mut CPlanStream,
+                        *const SiftPartitionEntry,
+                        *const CSiftPartTailView,
+                        u64,
+                        *const SiftPartDesc,
+                    ) = *(&raw const vf).cast();
+                    f(va.cast(), stream, e, tv, ver, d_ptr);
+                })
             },
         )
     }
@@ -437,9 +445,9 @@ impl ParPlanAcc {
                 if self.last_cd_off == 0 || self.last_cd_part_id != e.part_id {
                     self.last_cd_part_id = e.part_id;
                     let mut offset_out = 0;
-                    host_result!(f2e_parallel_append(
-                        self.shared_si,
-                        ptr::from_ref(tv).cast_mut().cast(),
+                    host_result!(sift_pg_table::cd::api::sift_rs_cdview_append(
+                        self.shared_si.cast(),
+                        ptr::from_ref(tv).cast(),
                         &mut offset_out
                     ))?;
                     self.last_cd_off = offset_out;

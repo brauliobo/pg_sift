@@ -1,5 +1,6 @@
 use core::ffi::c_void;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg_try_status_fns;
 #[derive(Default)]
 #[repr(C)]
 pub(super) struct PreparedScan {
@@ -27,7 +28,6 @@ sift_pg_base::pg_status! {
         wanted: *mut bool,
     );
     pub(super) fn f2e_parallel_prepare(scan: *mut sift_abi::HostIndexScan, prepared: *mut PreparedScan);
-    pub(super) fn f2e_parallel_finish(shared: *mut c_void, data: *mut *mut core::ffi::c_char, words: *mut u32);
     pub(super) fn f2e_parallel_units(
         rel: *mut HostRel,
         scan: *mut sift_abi::HostIndexScan,
@@ -45,23 +45,28 @@ sift_pg_base::pg_status! {
         shared: *mut *mut c_void,
     );
     pub(super) fn f2e_parallel_spans(rel: *mut HostRel, scan: *mut sift_abi::HostIndexScan, metadata: *mut c_void, desc: *mut sift_abi::PgTupleDesc, part_id: u32, count: *mut i32, items: *mut *mut u32);
-    pub(super) fn f2e_parallel_append(shared: *mut c_void, tail: *mut c_void, offset: *mut u32);
-    pub(super) fn f2e_stream_visit(
-        visit: *mut c_void,
-        arg: *mut c_void,
-        stream: *mut c_void,
-        entry: *mut c_void,
-        tail: *mut c_void,
-        version: u64,
-        desc: *mut sift_abi::PgTupleDesc,
-    );
-    pub(super) fn f2e_stream_match(matches: *mut c_void, entry: *mut c_void, arg: *mut c_void, matched: *mut bool);
     pub(super) fn f2e_stream_delta(rel: *mut HostRel, tail: *mut c_void, part_id: u32, version: u64, data: *mut *mut core::ffi::c_char, length: *mut u32);
 }
 unsafe extern "C" {
     pub(super) fn f2e_stream_note(tail: *mut sift_abi::handles::SiftPartTailView, matched: bool);
 }
-sift_pg_base::pg_status! {
-    pub(super) fn f2e_stream_begin(caller: *mut HostMemCtx, stream: *mut *mut HostMemCtx, part: *mut *mut sift_abi::HostMemCtx, recovery: *mut bool);
-    pub(super) fn f2e_stream_emit(emit: *mut c_void, arg: *mut c_void, plan: *mut sift_pg_sys::pg::Plan);
+pg_try_status_fns! {
+    pub(super) f2e_stream_begin(caller: *mut HostMemCtx, stream: *mut *mut HostMemCtx, part: *mut *mut sift_abi::HostMemCtx, recovery: *mut bool) => {
+        let s = sift_pg_sys::pg::AllocSetContextCreateInternal(caller.cast(), c"sift plan stream".as_ptr(), 0, 1024, 8192);
+        let p = sift_pg_sys::pg::AllocSetContextCreateInternal(s, c"sift plan part".as_ptr(), 0, 1024, 8192);
+        *stream = s.cast();
+        *part = p.cast();
+        *recovery = sift_pg_base::pg::externs::RecoveryInProgress();
+    };
+    pub(super) f2e_parallel_finish(shared: *mut c_void, data: *mut *mut core::ffi::c_char, words: *mut u32) => {
+        let sb = &mut *shared.cast::<sift_pg_sys::pg::StringInfoData>();
+        let pad = ((8 - (sb.len & 7)) & 7) as i32;
+        if pad > 0 {
+            let zeros = [0u8; 8];
+            sift_pg_base::pg::externs::appendBinaryStringInfo(sb, zeros.as_ptr().cast(), pad);
+        }
+        *data = sb.data;
+        *words = (sb.len as u32) / 8;
+        crate::c::sift_host_free(shared);
+    };
 }

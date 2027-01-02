@@ -500,7 +500,18 @@ pub(crate) fn sift_r3_pg_two_preagg_ctx_init(
             run_m.ps.router = router.map_or(ptr::null(), ptr::from_ref).cast();
             &raw mut state_m.validation_mem
         };
-        pg_try(|eb| scan::sift_pg_f2scan_mem_init(vmem.cast(), eb))?;
+        pg_try(|eb| {
+            (crate::host().sift_rs_r3_mem_init)(
+                vmem.cast(),
+                c"sift lookup validation".as_ptr(),
+                sift_pg_base::pg::mcxt_current(),
+                true,
+                sift_pg_base::abi::SIFT_BUDGET_WORK_MEM,
+                1,
+                1,
+                eb,
+            )
+        })?;
         let list = list_bind.cast::<CSiftDerivedListBindCtx>();
         opt_slice_mut(list.cast::<u8>(), size_of::<CSiftDerivedListBindCtx>()).fill(0);
         {
