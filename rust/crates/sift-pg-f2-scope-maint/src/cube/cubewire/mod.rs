@@ -381,5 +381,6 @@ pub(crate) mod read;
 pub(in crate::cube) use dump::scube_read_slice;
 pub use dump::*;
 pub(in crate::cube) use fold::scube_fold_bytes_into;
+pub use fold::sift_rs_f2a_scube_fold_ext;
 pub use read::*;
 pub(in crate::cube) use read::{scube_read_ext_inner, scube_read_header_inner};

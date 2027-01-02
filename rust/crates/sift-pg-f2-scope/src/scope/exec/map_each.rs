@@ -497,29 +497,60 @@ impl<'a> EmCubeReader<'a> {
                     decode_failed = true;
                     break;
                 }
-                let (mut c, mut rok) = (SiftScopeCubeAccC::default(), false);
-                if let Err(err) = crate::f2::cube::cubewire::sift_rs_f2a_scube_read_ext(
-                    Some(&*self.meta),
-                    em_sec,
-                    off,
-                    e.cube_len,
-                    self.need,
-                    &mut c,
-                    &mut rok,
-                ) {
-                    if any {
-                        crate::scope::exec::run::pg::scube_free(out);
-                    }
-                    return Err(err);
-                }
-                if !rok {
-                    decode_failed = true;
-                    break;
-                }
                 if !any {
-                    *out = c;
+                    let mut rok = false;
+                    if let Err(err) = crate::f2::cube::cubewire::sift_rs_f2a_scube_read_ext(
+                        Some(&*self.meta),
+                        em_sec,
+                        off,
+                        e.cube_len,
+                        self.need,
+                        out,
+                        &mut rok,
+                    ) {
+                        return Err(err);
+                    }
+                    if !rok {
+                        decode_failed = true;
+                        break;
+                    }
                     any = true;
                 } else {
+                    match crate::f2::cube::cubewire::sift_rs_f2a_scube_fold_ext(
+                        em_sec,
+                        off,
+                        e.cube_len,
+                        self.need,
+                        out,
+                    ) {
+                        Ok(Some(true)) => continue,
+                        Ok(Some(false)) => {
+                            decode_failed = true;
+                            break;
+                        }
+                        Err(err) => {
+                            crate::scope::exec::run::pg::scube_free(out);
+                            return Err(err);
+                        }
+                        Ok(None) => {}
+                    }
+                    let (mut c, mut rok) = (SiftScopeCubeAccC::default(), false);
+                    if let Err(err) = crate::f2::cube::cubewire::sift_rs_f2a_scube_read_ext(
+                        Some(&*self.meta),
+                        em_sec,
+                        off,
+                        e.cube_len,
+                        self.need,
+                        &mut c,
+                        &mut rok,
+                    ) {
+                        crate::scope::exec::run::pg::scube_free(out);
+                        return Err(err);
+                    }
+                    if !rok {
+                        decode_failed = true;
+                        break;
+                    }
                     let r = crate::scope::exec::run::pg::scube_merge(out, &c);
                     crate::scope::exec::run::pg::scube_free(&mut c);
                     if let Err(err) = r {

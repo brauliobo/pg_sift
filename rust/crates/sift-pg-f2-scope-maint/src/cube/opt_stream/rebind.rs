@@ -113,7 +113,7 @@ fn count_nn_bits(bits: &[u8], ngroups: u32) -> u64 {
     }
     cnt
 }
-fn skip_dim_meas_after_mode(
+pub(in crate::cube) fn skip_dim_meas_after_mode(
     cr: &mut WireCursor<'_>,
     ar: &SiftScopeCubeAccC,
     ngroups: u32,
