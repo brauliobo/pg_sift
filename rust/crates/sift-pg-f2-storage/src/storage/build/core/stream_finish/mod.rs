@@ -31,7 +31,7 @@ use crate::f2::storage::part::base::format_abi::payload_pages;
 use crate::manifest::rt::bulk;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_wire::page::{SIFT_PAGE_DATA_OFFSET, page_set_used};
 use sift_host::SiftError;
 impl StreamWriter<'_> {

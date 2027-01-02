@@ -382,15 +382,6 @@ pub fn sift_f2_seed_filter(
     af: &mut SiftAdaptiveFilter,
 ) {
     unsafe {
-        pg_result(rel.as_ptr(), || {
-            sift_f2d_seed_filter_apply_try(
-                rel,
-                ptr::from_ref(part),
-                ptr::from_ref(d).cast(),
-                if preds.is_empty() { ptr::null() } else { preds.as_ptr() },
-                preds.len() as c_int,
-                ptr::from_mut(af),
-            )
-        })
+        pg_result(rel.as_ptr(), || sift_f2d_seed_filter_apply_try(rel, part, &*ptr::from_ref(d).cast(), preds, af))
     };
 }

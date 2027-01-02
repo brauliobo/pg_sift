@@ -124,48 +124,42 @@ const fn cost_class(enc: u16) -> CostClass {
         _ => CostClass::Num64,
     }
 }
-pub unsafe fn sift_f2d_seed_filter_apply_try(
+pub fn sift_f2d_seed_filter_apply_try(
     rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    d: *const CSiftPartDesc,
-    preds: *const CColPred,
-    npreds: c_int,
-    af: *mut SiftAdaptiveFilter,
+    part: &sift_pg_col::host::types::CSiftPart,
+    dr: &CSiftPartDesc,
+    preds: &[CColPred],
+    order: &mut SiftAdaptiveFilter,
 ) -> Result<(), sift_host::SiftError> {
+    order.set_io_cold(dr.level >= SIFT_LF_COLD_LEVEL || (dr.ext_flags & SIFT_LF_EXT_REMOTE) != 0);
+    if order.granules_seen() != 0 || preds.is_empty() {
+        return Ok(());
+    }
+    let mut cs: SiftColStatsC = sift_pg_base::zero::FromZeros::new_zeroed();
+    let ok = crate::f2::storage::part::marks::sift_rs_part_col_stats(rel, part, &mut cs)?;
+    if !ok {
+        return Ok(());
+    }
     unsafe {
-        let dr = &*d.cast::<CSiftPartDesc>();
-        let order = &mut *af;
-        order.set_io_cold(dr.level >= SIFT_LF_COLD_LEVEL || (dr.ext_flags & SIFT_LF_EXT_REMOTE) != 0);
-        if order.granules_seen() != 0 || npreds <= 0 {
-            return Ok(());
+        let part_nrows = part.hdr().nrows;
+        let mut init = Vec::with_capacity(preds.len());
+        for (k, pk) in preds.iter().enumerate() {
+            let st_k = &order.states()[k];
+            let pst = sift_col_stats_get(&cs, pk.col);
+            let nulls = sift_col_stats_nulls(&cs, pk.col);
+            let pass_prior = sift_col_stats_pass_prior(&pst, part_nrows, nulls, predicate_prior(pk.op).0, pk.nvals);
+            let cpu = st_k.cpu.max(cost_class_ns(cost_class(pst.dominant_enc)));
+            let io = sift_col_stats_bytes_per_row(&pst, part_nrows);
+            init.push(SiftConjunctInit {
+                col: pk.col,
+                barrier_group: st_k.barrier_group,
+                pass_prior,
+                cpu_ns_row: cpu,
+                io_bytes_row: io,
+            });
         }
-        let mut cs: SiftColStatsC = sift_pg_base::zero::FromZeros::new_zeroed();
-        let ok = crate::f2::storage::part::marks::sift_rs_part_col_stats(rel, &*part, &mut cs)?;
-
-        if !ok {
-            return Ok(());
-        }
-        {
-            let part_nrows = (*part).hdr().nrows;
-            let mut init = Vec::with_capacity(npreds as usize);
-            for (k, pk) in sift_pg_base::guard::opt_slice(preds, npreds.max(0) as usize).iter().enumerate() {
-                let st_k = &order.states()[k];
-                let pst = sift_col_stats_get(&cs, pk.col);
-                let nulls = sift_col_stats_nulls(&cs, pk.col);
-                let pass_prior = sift_col_stats_pass_prior(&pst, part_nrows, nulls, predicate_prior(pk.op).0, pk.nvals);
-                let cpu = st_k.cpu.max(cost_class_ns(cost_class(pst.dominant_enc)));
-                let io = sift_col_stats_bytes_per_row(&pst, part_nrows);
-                init.push(SiftConjunctInit {
-                    col: pk.col,
-                    barrier_group: st_k.barrier_group,
-                    pass_prior,
-                    cpu_ns_row: cpu,
-                    io_bytes_row: io,
-                });
-            }
-            order.reset(&init, order.io_cold());
-            Ok(())
-        }
+        order.reset(&init, order.io_cold());
+        Ok(())
     }
 }
 /* ---- Uniq bloom filter hooks ---- */

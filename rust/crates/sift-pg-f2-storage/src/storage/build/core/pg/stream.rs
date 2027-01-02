@@ -9,7 +9,7 @@ use crate::f2::storage::root::rel::meta::sift_col_meta_preagg_extrema;
 use crate::host::SiftPreaggPlan;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::guard;
 use sift_pg_sys::pg;
@@ -158,19 +158,13 @@ pub unsafe fn sift_r3_bs_derived_add_try(
     guard(|| unsafe { sift_derived_list_add(d.cast(), g, gcols.cast(), cnt, dicts.cast(), enc_len, ptr::null()) })?;
     Ok(())
 }
-pub unsafe fn sift_r3_bs_derived_finish_try(
-    d: *mut c_void,
+pub fn sift_r3_bs_derived_finish_try(
+    d: &mut crate::f2::storage::lookup::build_read::SiftDerivedListBuild,
     ng: u32,
-    len_out: *mut u64,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            *out = guard(|| sift_derived_list_finish(d.cast(), ng, ptr::null(), len_out))?;
-            Ok(())
-        })
-    }
+) -> Result<(*const u8, u64), SiftError> {
+    let mut len = 0u64;
+    let data = guard(|| unsafe { sift_derived_list_finish(ptr::from_mut(d), ng, ptr::null(), &mut len) })?;
+    Ok((data.cast(), len))
 }
 /* ---- `p1_codecs_ffi` & `stage_slice_ffi` hooks ---- */
 pub unsafe fn sift_r3_p1_cdict_in(

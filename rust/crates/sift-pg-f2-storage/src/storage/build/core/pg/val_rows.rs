@@ -10,7 +10,7 @@ use crate::f2::storage::col_delta::validate::{
 use crate::f2::storage::common::corrupt_data_err;
 use crate::guard::call_host;
 use crate::storage::build::core::pg::par::sift_r3_par_pcxt_nworkers;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
@@ -154,12 +154,12 @@ impl Candidate<'_> {
     }
 }
 
-pub unsafe fn sift_r3_val_scan_tidrange_try(
+pub fn sift_r3_val_scan_tidrange_try(
     heap: &HostRel,
     index: &HostRel,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
     ctx: &mut ValidationScan,
-    build_snap: *mut c_void,
+    build_snap: &pg::SnapshotData,
     lo_blk: u32,
     hi_blk: u32,
     candidate: &mut Candidate<'_>,
@@ -172,14 +172,19 @@ pub unsafe fn sift_r3_val_scan_tidrange_try(
             let mut high = CItemPointerData::new(hi_blk, MAX_OFFSET_NUMBER);
             let (low, high) = (ptr::from_mut(&mut low).cast(), ptr::from_mut(&mut high).cast());
             if previous.is_null() {
-                return pg::table_beginscan_tidrange(relation, snap.cast(), low, high);
+                return pg::table_beginscan_tidrange(
+                    relation,
+                    snap.map_or(ptr::null_mut(), |s| ptr::from_ref(s).cast_mut().cast()),
+                    low,
+                    high,
+                );
             }
             pg::table_rescan_tidrange(previous, low, high);
             previous
         })?;
         ctx.scan = scan;
         let mut roots = RootOffsets { block: INVALID_BLOCK_NUMBER, offsets: [0; pg::MaxHeapTuplesPerPage as usize] };
-        while let Some(row) = next_row(scan, ctx.slot, build_snap.cast(), &mut roots)? {
+        while let Some(row) = next_row(scan, ctx.slot, ptr::from_ref(build_snap).cast_mut(), &mut roots)? {
             check_interrupts()?;
             ctx.scanned += 1;
             if !row.is_new || guard(|| sift_cdi_validation_holds(index.as_ptr(), ctx.moves, row.root))? {

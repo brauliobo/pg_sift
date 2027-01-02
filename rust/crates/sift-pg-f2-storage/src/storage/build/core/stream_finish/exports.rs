@@ -94,27 +94,6 @@ pub(crate) fn sift_r3_part_stream_finish<'a>(
         if let Some(section) = pa_sec.as_deref() {
             append_section(&mut secs, &mut nsec, SEC_PREAGG, 0, section.as_ptr().cast(), section.len() as u64);
         }
-        unsafe fn finish_optional_sec(
-            slot: *mut *mut c_void,
-            ng: u32,
-            secs: &mut [CSecInput],
-            nsec: &mut c_int,
-            tag: u16,
-            finish_fn: unsafe fn(*mut c_void, u32, *mut u64, *mut *mut c_void, *mut SiftErrBuf) -> SiftStatus,
-        ) -> Result<(), SiftError> {
-            unsafe {
-                if !(*slot).is_null() {
-                    let (slen, sdata) = sift_pg_base::guard::host_out((0u64, ptr::null_mut()), |(slen, sdata), eb| {
-                        finish_fn(*slot, ng, slen, sdata, eb)
-                    })?;
-                    *slot = ptr::null_mut();
-                    if !sdata.is_null() {
-                        append_section(secs, nsec, tag, 0, sdata.cast(), slen);
-                    }
-                }
-                Ok(())
-            }
-        }
         fn make_part_in(
             w: &mut StreamWriter<'_>,
             nc: c_int,
@@ -145,7 +124,13 @@ pub(crate) fn sift_r3_part_stream_finish<'a>(
                 ..CPartIn::default()
             }
         }
-        finish_optional_sec(&mut w.derived, ng, &mut secs, &mut nsec, SEC_DERIVED_LIST, sift_r3_bs_derived_finish_try)?;
+        if !w.derived.is_null() {
+            let (sdata, slen) = sift_r3_bs_derived_finish_try(&mut *w.derived.cast(), ng)?;
+            w.derived = ptr::null_mut();
+            if !sdata.is_null() {
+                append_section(&mut secs, &mut nsec, SEC_DERIVED_LIST, 0, sdata, slen);
+            }
+        }
         let zcol = zones_by_column(w, nc as usize)?;
         append_section(&mut secs, &mut nsec, SEC_ZONES, 0, zcol.cast(), (nc as u64) * (ng as u64) * 24);
         if !w.agg_totals.is_null() {

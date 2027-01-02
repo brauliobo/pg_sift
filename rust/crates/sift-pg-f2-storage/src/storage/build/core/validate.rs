@@ -171,9 +171,9 @@ unsafe fn scan_candidates(
                     if !sift_r3_val_scan_tidrange_try(
                         heap,
                         index,
-                        snapshot,
+                        snapshot.as_ref(),
                         &mut scan,
-                        build_snap,
+                        &*build_snap.cast(),
                         base + first,
                         base + end - 1,
                         &mut candidate,
@@ -217,27 +217,27 @@ fn validation_bytes(plan: &CValidationPlan, build: usize, reference: usize, work
     bytes
 }
 
-unsafe fn validate_parallel(
+fn validate_parallel(
     heap: &HostRel,
     index: &HostRel,
     ins: &mut Inserter,
     state: &mut CValidateIndexState,
-    snapshot: *mut HostSnap,
-    build: *const CBuildSnapshot,
-    plan_ptr: *mut CValidationPlan,
+    snapshot: Option<&HostSnap>,
+    build: &CBuildSnapshot,
+    plan_ptr: &mut CValidationPlan,
     spill: c_int,
     workers: c_int,
     worker_blocks: &mut u64,
 ) -> Result<c_int, SiftError> {
     unsafe {
         let ldr = sift_r3_par_enter_try(false)?;
-        let offset = maxalign(core::mem::size_of::<CValidationShared>() + (*build).bytes);
+        let offset = maxalign(core::mem::size_of::<CValidationShared>() + build.bytes);
         if !sift_r3_val_setup_par_try(
             &mut *ldr,
             workers,
-            offset + plan_size((*plan_ptr).capacity),
+            offset + plan_size(plan_ptr.capacity),
             (workers as usize) * VALIDATE_QUEUE_BYTES,
-            snapshot.as_ref(),
+            snapshot,
         )? {
             return Ok(0);
         }
@@ -246,16 +246,16 @@ unsafe fn validate_parallel(
         (*sh_ptr).plan_offset = offset;
         (*sh_ptr).scanned.store(0, Ordering::Relaxed);
         (*sh_ptr).blocks.store(0, Ordering::Relaxed);
-        let build_raw = build.cast::<u8>().add(core::mem::size_of::<CBuildSnapshot>());
+        let build_raw = ptr::from_ref(build).cast::<u8>().add(core::mem::size_of::<CBuildSnapshot>());
         sift_pg_base::guard::copy_opt(
             build_raw,
             sh_ptr.cast::<u8>().add(core::mem::size_of::<CValidationShared>()),
-            (*build).bytes,
+            build.bytes,
         );
         sift_pg_base::guard::copy_opt(
-            plan_ptr.cast::<u8>(),
+            ptr::from_ref(plan_ptr).cast::<u8>(),
             sh_ptr.cast::<u8>().add(offset),
-            plan_size((*plan_ptr).end),
+            plan_size(plan_ptr.end),
         );
         sift_r3_val_mq_create_receivers_try((*ldr).parts, workers)?;
         let launched = sift_r3_val_launch_workers_try(&mut *ldr)?;
@@ -278,7 +278,7 @@ unsafe fn validate_parallel(
             scan_candidates(
                 heap,
                 index,
-                snapshot,
+                snapshot.map_or(ptr::null_mut(), |s| ptr::from_ref(s).cast_mut()),
                 claims,
                 build_snap,
                 Candidate::Collect(&mut c),
@@ -287,16 +287,16 @@ unsafe fn validate_parallel(
             )?;
             sift_r3_val_cands_collect_try(&*ldr, &mut c)?;
             sift_r3_par_wait_try(&mut *ldr)?;
-            (*plan_ptr).windows = (*claims).windows;
-            (*plan_ptr).next = (*claims).next;
-            (*plan_ptr).completed = (*claims).completed;
+            plan_ptr.windows = (*claims).windows;
+            plan_ptr.next = (*claims).next;
+            plan_ptr.completed = (*claims).completed;
             state.htups = (*sh_ptr).scanned.load(Ordering::Relaxed) as f64;
             *worker_blocks = (*sh_ptr).blocks.load(Ordering::Relaxed);
             Ok(())
         })();
         (crate::host::bindings().crt.sift_par_end)(ldr.cast());
         par_res?;
-        sift_r3_val_cands_insert_end_try(ins, snapshot.as_ref(), &c)?;
+        sift_r3_val_cands_insert_end_try(ins, snapshot, &c)?;
         pg_mcxt_delete(c.cx);
         Ok(launched)
     }
@@ -424,9 +424,9 @@ pub fn sift_r3_f2_validate_concurrent(
                     sift_pg_base::pg::held(index),
                     &mut ins,
                     &mut *(state),
-                    snapshot,
-                    build,
-                    plan_ptr,
+                    snapshot.as_ref(),
+                    &*build,
+                    &mut *plan_ptr,
                     spill,
                     workers,
                     &mut worker_blocks,
