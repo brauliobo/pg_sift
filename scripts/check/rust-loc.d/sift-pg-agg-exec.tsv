@@ -1,4 +1,4 @@
-83444
+83446
 +28	account for non-deferred star-dimension child path costs in two_arm_cost
 +17	agg: parallel: scatter records through one checked radix writer
 +10	unsafe removal: one declaration of AllocSetContextCreateInternal
@@ -10,3 +10,4 @@
 +2	bug fix: propagate numeric filter cmp/hash errors
 +2	sift-pg: propagate dropped PostgreSQL errors in table, agg, and bm25
 +9	agg: exec: clear 52 unsafe fns and 12 unsafe blocks across eight two/ modules
++2	agg: two: allow null none_slot in sift_rs_two_hash_join_spilled for INNER JOIN
