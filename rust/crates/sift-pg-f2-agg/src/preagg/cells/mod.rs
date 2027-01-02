@@ -77,6 +77,18 @@ pub struct CSiftPreaggMeasF {
     pub min_f: f64,
     pub max_f: f64,
 }
+impl CSiftPreaggMeasure {
+    #[inline]
+    pub(crate) fn as_int(&self) -> CSiftPreaggMeasI {
+        // SAFETY: `CSiftPreaggMeasI` is all `i64`s; every bit pattern is valid.
+        unsafe { self.u.i }
+    }
+    #[inline]
+    pub(crate) fn as_float(&self) -> CSiftPreaggMeasF {
+        // SAFETY: `CSiftPreaggMeasF` is all `f64`s; every bit pattern is valid.
+        unsafe { self.u.f }
+    }
+}
 const _: () = assert!(size_of::<CSiftPreaggMeasure>() == 48);
 const _: () = assert!(size_of::<CSiftPreaggGroupHdr>() == 144);
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
@@ -96,15 +108,15 @@ pub(crate) struct CellFold<'a> {
     pub(super) key_type: &'a [u32],
     pub(super) dict: &'a [CSiftKeyDict],
     dist_dict: &'a [CSiftKeyDict],
-    pub(super) kb_n: *mut c_int,
-    pub(super) kb_vec: *mut CSiftVec,
-    pub(super) kb_vp: *mut *mut CSiftVec,
-    pub(super) kb_data: *const *mut c_void,
-    pub(super) kb_valid: *mut [u64; VEC_WORDS],
-    pub(super) kb_any_null: *mut bool,
-    pub(super) dvec: *mut CSiftVec,
+    pub(super) kb_n: &'a mut c_int,
+    pub(super) kb_vec: &'a mut [CSiftVec],
+    pub(super) kb_vp: &'a mut [*mut CSiftVec],
+    pub(super) kb_data: &'a [*mut u8],
+    pub(super) kb_valid: &'a mut [[u64; VEC_WORDS]],
+    pub(super) kb_any_null: &'a mut [bool],
+    pub(super) dvec: &'a mut CSiftVec,
     pub(super) ddata: *mut c_void,
-    pub(super) scratch: *mut i64,
+    pub(super) scratch: &'a mut [i64],
     pub(super) bin_out: [*mut i64; sift_pg_f2_storage::consts::SIFT_AGG_MAX_KEYS],
 }
 impl<'a> CellFold<'a> {
@@ -115,9 +127,9 @@ impl<'a> CellFold<'a> {
     fn new(state: &'a sift_abi::handles::SiftAggPreagg, pb: &'a crate::preagg::core::abi::CPartBind) -> Self {
         unsafe {
             let raw = state.as_ptr().cast::<crate::preagg::core::abi::CSiftAggPreagg>();
-            let pa = &*raw;
+            let pa = &mut *raw;
             let plan = &*pa.spec;
-            let kb = pa.kb.cast::<crate::preagg::core::abi::CKeyBatch>();
+            let kb = &mut *pa.kb.cast::<crate::preagg::core::abi::CKeyBatch>();
             let nkeys = plan.keys.len();
             Self {
                 spec: plan,
@@ -134,15 +146,15 @@ impl<'a> CellFold<'a> {
                 key_type: &pa.key_type[..nkeys],
                 dict: &pb.dict,
                 dist_dict: sift_pg_base::guard::opt_slice(pb.dist_dict, plan.calls.len()),
-                kb_n: &raw mut (*kb).n,
-                kb_vec: (&raw mut (*kb).vec).cast(),
-                kb_vp: (&raw mut (*kb).vp).cast(),
-                kb_data: (&raw const (*kb).data).cast(),
-                kb_valid: (&raw mut (*kb).valid).cast(),
-                kb_any_null: (&raw mut (*kb).any_null).cast(),
-                dvec: &raw mut (*raw).dvec,
+                kb_n: &mut kb.n,
+                kb_vec: &mut kb.vec[..nkeys],
+                kb_vp: &mut kb.vp[..nkeys],
+                kb_data: &kb.data[..nkeys],
+                kb_valid: &mut kb.valid[..nkeys],
+                kb_any_null: &mut kb.any_null[..nkeys],
+                dvec: &mut pa.dvec,
                 ddata: pa.ddata,
-                scratch: pa.scratch,
+                scratch: sift_pg_base::guard::opt_slice_mut(pa.scratch, SIFT_PAG_DIST_BM_BITS),
                 bin_out: pa.bin_out,
             }
         }
@@ -171,18 +183,18 @@ fn f8_inf_nan() -> f64 {
 }
 #[inline]
 fn pm_nan(pm: &CSiftPreaggMeasure) -> f64 {
-    let sh = unsafe { pm.u.f.sum_hi };
+    let sh = pm.as_float().sum_hi;
     if sh.is_nan() { sh } else { f64::NAN }
 }
 #[inline]
 fn pm_nan_sum(pm: &CSiftPreaggMeasure) -> f64 {
-    let (sl, fallback) = unsafe { (pm.u.f.sum_lo, pm_nan(pm)) };
+    let (sl, fallback) = (pm.as_float().sum_lo, pm_nan(pm));
     let nan = if sl.is_nan() { sl } else { fallback };
     if pm.count_nonnull == 1 { nan } else { f8_quiet(nan) }
 }
 #[inline]
 fn pm_nan_avg(pm: &CSiftPreaggMeasure) -> f64 {
-    let (mf, fallback) = unsafe { (pm.u.f.max_f, pm_nan_sum(pm)) };
+    let (mf, fallback) = (pm.as_float().max_f, pm_nan_sum(pm));
     f8_quiet(if mf.is_nan() { mf } else { fallback })
 }
 #[inline]

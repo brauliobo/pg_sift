@@ -29,7 +29,7 @@ use crate::preagg::scope::CSiftKeyDict;
 use crate::preagg::soa::{SoaReadSpecScratch, sift_agg_preagg_build_read_spec};
 use crate::preagg::time::sift_agg_preagg_quals_safe;
 use crate::source::totals::sift_agg_totals_try_granule;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -516,15 +516,13 @@ fn read_and_fold_inner(par: &mut CSiftAggPreagg, o: &GranuleOffer<'_>, excl: &[u
         res
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_try_granule(arg: *mut c_void, o: &GranuleOffer<'_>) -> bool {
-    let pa = arg.cast::<CSiftAggPreagg>();
-    if pa.is_null() {
+pub extern "C" fn sift_agg_preagg_try_granule(arg: Option<&mut CSiftAggPreagg>, o: &GranuleOffer<'_>) -> bool {
+    let Some(par) = arg else {
         return false;
-    }
+    };
     unsafe {
         run_pg_res(false, || {
             pg_try(|eb| sift_host_check_interrupts(eb))?;
-            let par = &mut *pa;
             if par.spec.is_null() || par.group.is_null() || !sift_agg_group_takes_cells(par.group.cast()) {
                 return Ok(false);
             }

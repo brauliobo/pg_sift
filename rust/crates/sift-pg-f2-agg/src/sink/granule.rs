@@ -19,7 +19,7 @@ use sift_host::SiftError;
 use sift_pg_base::c::sift_host_check_interrupts;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::consts::{SIFT_F2_ELEMS_MAYBE, SIFT_F2_ELEMS_NONE_DICT};
-use sift_pg_f2_storage::storage::abi::structs::{CSiftF2Rel, CSiftPartitionEntry};
+use sift_pg_f2_storage::storage::abi::structs::CSiftF2Rel;
 use sift_pg_f2_storage::storage::part::pull_prune::{
     sift_rs_f2_pull_prune_elems, sift_rs_f2_pull_prune_entry, sift_rs_f2_pull_prune_part, sift_rs_f2_pull_prune_rows,
 };
@@ -70,10 +70,9 @@ impl Pull {
         let n = self.granule.n;
         let words = (n as usize).div_ceil(64);
         let alloc_words = words.max(PULL_LIVE_MIN_WORDS) + 1;
-        let p_live = self.gran_cx.alloc_zeroed::<u64>(alloc_words)?;
-        // SAFETY: `p_live` has `alloc_words` zeroed u64s.
-        let sl = unsafe { opt_slice_mut(p_live, alloc_words) };
+        let sl = self.gran_cx.alloc_zeroed_slice::<u64>(alloc_words)?;
         init_live_mask(dead, n, sl);
+        let p_live = sl.as_mut_ptr();
         self.granule.live = p_live;
         Ok(p_live)
     }
@@ -136,9 +135,9 @@ impl Pull {
                 return Ok(false);
             }
             sift_rs_f2_pull_prune_rows(
-                &*ptr::from_ref(&self.prune).cast(),
-                &mut *ptr::from_mut(&mut self.granule.lazy).cast(),
-                &*ptr::from_ref(&self.granule.view).cast(),
+                &self.prune,
+                &mut self.granule.lazy,
+                &self.granule.view,
                 g,
                 opt_slice_mut(p_live, words),
             )?;
@@ -236,16 +235,11 @@ impl Pull {
                 for (pw, &lw) in opt_slice_mut(p_poison, words).iter_mut().zip(opt_slice(p_live, words)) {
                     *pw &= lw;
                 }
-                self.poison_group_patches();
+                self.poison_group_patches()?;
             }
             let mut elems = SIFT_F2_ELEMS_MAYBE;
             if self.spec.nelem_pred > 0 && !self.groups.is_empty() && self.groups[0].has_layout {
-                elems = sift_rs_f2_pull_prune_elems(
-                    &*ptr::from_ref(&self.prune).cast(),
-                    &*ptr::from_ref(&self.granule.view).cast(),
-                    g,
-                    self.groups[0].n_elems,
-                )? as u32;
+                elems = sift_rs_f2_pull_prune_elems(&self.prune, &self.granule.view, g, self.groups[0].n_elems)? as u32;
             }
             if elems != SIFT_F2_ELEMS_MAYBE {
                 let any_lp = opt_slice(self.granule.poison, words)
@@ -417,10 +411,10 @@ impl Pull {
                     let np = self.place.entry.next_part;
                     let pruned = skipped
                         || sift_rs_f2_pull_prune_part(
-                            &*ptr::from_ref(&self.prune).cast(),
+                            &self.prune,
                             &self.place.entry.head,
                             &*ptr::from_ref(&opt_slice(self.place.entry.parts, np + 1)[np]).cast(),
-                            Some(&mut *ptr::from_mut(&mut self.stats).cast()),
+                            Some(&mut self.stats),
                         )?;
                     if pruned {
                         self.place.entry.next_part += 1;
@@ -433,11 +427,7 @@ impl Pull {
                 let Some((plan_ptr, ent)) = self.advance_entry().map(|(p, e)| (ptr::from_ref(p), e)) else {
                     return Ok(false);
                 };
-                let parts_arr = (&*plan_ptr).partitions().as_ptr().cast::<CSiftPartitionEntry>();
-                if sift_rs_f2_pull_prune_entry(
-                    &*ptr::from_ref(&self.prune).cast(),
-                    &opt_slice(parts_arr, ent + 1)[ent],
-                )? {
+                if sift_rs_f2_pull_prune_entry(&self.prune, &(&*plan_ptr).partitions()[ent])? {
                     self.place.next_entry += 1;
                     self.stats.partitions_skipped += 1;
                     continue;

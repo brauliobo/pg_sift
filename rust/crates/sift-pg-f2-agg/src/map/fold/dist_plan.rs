@@ -153,10 +153,10 @@ pub(crate) fn map_build_cell_plan_rs(
                     last_scope_w
                 } else {
                     let nw = sift_agg_preagg_scope_cell_mult(
-                        ptr::addr_of!(mr.pb.scope),
-                        cdr,
-                        mr.pb.dict.as_ptr(),
-                        cell.header(),
+                        Some(&mr.pb.scope),
+                        Some(cdr),
+                        Some(&mr.pb.dict),
+                        Some(cell.header()),
                     );
                     scope_cached = true;
                     last_scope_key = sk;
@@ -164,7 +164,7 @@ pub(crate) fn map_build_cell_plan_rs(
                     nw
                 }
             } else {
-                sift_agg_preagg_scope_cell_mult(ptr::addr_of!(mr.pb.scope), cdr, mr.pb.dict.as_ptr(), cell.header())
+                sift_agg_preagg_scope_cell_mult(Some(&mr.pb.scope), Some(cdr), Some(&mr.pb.dict), Some(cell.header()))
             };
             if w == 0 {
                 continue;

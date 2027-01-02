@@ -144,10 +144,10 @@ pub(crate) fn sift_f2e_pg_cells_scope_mult_scale<G>(
     unsafe {
         let pb = &*pb.as_ptr().cast::<crate::preagg::core::abi::CPartBind>();
         *mult_out = crate::preagg::scope::sift_agg_preagg_scope_cell_mult(
-            &pb.scope,
-            cd,
-            pb.dict.as_ptr(),
-            &*ptr::from_ref(grp).cast::<crate::preagg::scope::CSiftPreaggGroupHdr>(),
+            Some(&pb.scope),
+            Some(cd),
+            Some(&pb.dict),
+            Some(&*ptr::from_ref(grp).cast::<crate::preagg::scope::CSiftPreaggGroupHdr>()),
         );
     }
     true

@@ -78,13 +78,11 @@ impl Pull {
         }
     }
 
-    fn table_granule(
-        &mut self,
-        views: *const CColView,
-        tid: *const u64,
-        live: *const u64,
-        bn: u32,
-    ) -> Result<(), SiftError> {
+    fn table_granule(&mut self) -> Result<(), SiftError> {
+        let Some(tbl) = self.table.as_ref() else {
+            return Ok(());
+        };
+        let (views, tid, live, bn) = (tbl.batch.views, tbl.batch.tid, tbl.batch.live, tbl.batch.n.max(0) as u32);
         self.reset_granule()?;
         // SAFETY: switches to `gran_cx` for granule-scoped allocations.
         unsafe {
@@ -251,8 +249,7 @@ impl Pull {
             if !got {
                 return Ok(false);
             }
-            let (views, tid, live, bn) = (tbl.batch.views, tbl.batch.tid, tbl.batch.live, tbl.batch.n.max(0) as u32);
-            self.table_granule(views, tid, live, bn)?;
+            self.table_granule()?;
             Ok(true)
         }
     }

@@ -109,6 +109,15 @@ impl CSiftAggPreagg {
     pub(crate) fn spec_view(&self) -> AggSpecView<'_> {
         ValidRef(unsafe { &*self.spec })
     }
+    #[inline]
+    pub(crate) fn fcols(&self) -> Option<&crate::preagg::filter::SiftPreaggFcols> {
+        unsafe { self.fc.cast::<crate::preagg::filter::SiftPreaggFcols>().as_ref() }
+    }
+    #[inline]
+    pub(crate) fn first_att(&self, att: core::ffi::c_int) -> Option<core::ffi::c_int> {
+        (!self.first.is_null() && att >= 0)
+            .then(|| unsafe { sift_pg_base::guard::opt_slice(self.first, att as usize + 1)[att as usize] })
+    }
 }
 
 #[repr(transparent)]

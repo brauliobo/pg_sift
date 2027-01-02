@@ -102,7 +102,7 @@ sift-pg-f2-agg extern_c 211
 sift-pg-f2-agg many_args 127
 sift-pg-f2-agg out_param 161
 sift-pg-f2-agg raw_ptr 749
-sift-pg-f2-agg rust_raw 402
+sift-pg-f2-agg rust_raw 398
 sift-pg-f2-scope extern_c 42
 sift-pg-f2-scope many_args 89
 sift-pg-f2-scope out_param 69

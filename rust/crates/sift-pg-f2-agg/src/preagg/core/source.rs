@@ -291,25 +291,27 @@ fn stored_can_open_inner<'index>(
         Ok(Some((b, sp)))
     }
 }
-pub unsafe extern "C" fn sift_preagg_stored_can_open(
+pub extern "C" fn sift_preagg_stored_can_open(
     heap: &HostRel,
     base: &sift_abi::HostRel,
     derived: &sift_abi::HostRel,
     fact_quals: Option<&sift_abi::PgList>,
     group_leaf: c_int,
-    binding: *mut CSiftDerivedBase,
-    spec: *mut *const CSiftPreaggIndexSpec,
+    binding: Option<&mut CSiftDerivedBase>,
+    spec: Option<&mut *const CSiftPreaggIndexSpec>,
 ) -> bool {
-    unsafe {
-        run_pg_res(false, || {
-            let Some((b, sp)) = stored_can_open_inner(heap, base, derived, fact_quals, group_leaf)? else {
-                return Ok(false);
-            };
-            sift_pg_base::guard::write_opt(binding, b);
-            sift_pg_base::guard::write_opt(spec, ptr::from_ref(sp));
-            Ok(true)
-        })
-    }
+    run_pg_res(false, || {
+        let Some((b, sp)) = stored_can_open_inner(heap, base, derived, fact_quals, group_leaf)? else {
+            return Ok(false);
+        };
+        if let Some(binding) = binding {
+            *binding = b;
+        }
+        if let Some(spec) = spec {
+            *spec = sp;
+        }
+        Ok(true)
+    })
 }
 pub(crate) fn stored_open_inner(
     stored: &mut CSiftPreaggStored,
@@ -404,7 +406,9 @@ pub unsafe extern "C" fn sift_preagg_stored_open_shared(
                     if allowed {
                         let stored = pg_alloc_cur(size_of::<CSiftPreaggStored>(), true)?.cast::<CSiftPreaggStored>();
                         if stored_open_inner(&mut *stored, heap, base, oid, fact_quals, group_leaf)? {
-                            out = pg_lappend(out.cast(), stored.cast())?.cast();
+                            out =
+                                pg_lappend(out.cast::<sift_abi::PgList>().as_mut(), ptr::NonNull::new(stored.cast()))?
+                                    .map_or(ptr::null_mut(), |p| p.as_ptr().cast());
                         } else {
                             host_free_ptr(stored);
                         }

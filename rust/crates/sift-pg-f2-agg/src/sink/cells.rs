@@ -31,20 +31,17 @@ pub(crate) const fn vec_cell_size(t: u32) -> usize {
     pull_vec_cell_size(t)
 }
 
-#[inline]
-pub fn make_strview(ptr_bytes: *const c_char, len: u32) -> CSiftStrView {
-    sift_pg_f2_scope::shared::make_str_view(ptr_bytes.cast(), len)
-}
+pub use sift_pg_agg_exec::abi::vec::make_strview;
 
 #[inline]
 pub(crate) fn bool_text(b: i64) -> CSiftStrView {
-    if b != 0 { make_strview(c"true".as_ptr(), 4) } else { make_strview(c"false".as_ptr(), 5) }
+    make_strview(if b != 0 { b"true" } else { b"false" })
 }
 
 pub(crate) fn jtype_view(tag: u8, isnull: bool, jbase: u8, ok: &mut bool) -> CSiftStrView {
     if let Some(name) = jtype_name(tag, isnull, jbase, SIFT_COLTAG_NUMBER, SIFT_COLTAG_BOOLEAN) {
         *ok = true;
-        make_strview(name.as_ptr().cast::<c_char>(), name.len() as u32)
+        make_strview(name.as_bytes())
     } else {
         *ok = false;
         EMPTY_STRVIEW
@@ -169,15 +166,17 @@ impl Pull {
                 data[idx * 8..idx * 8 + 8].copy_from_slice(&f.to_ne_bytes());
             }
             SVEC_STRVIEW => {
-                let sv = if cell.isnull {
-                    EMPTY_STRVIEW
-                } else if bools {
-                    bool_text(iv)
-                } else {
-                    make_strview(cell.s, cell.slen)
-                };
                 let sv_ptr: *mut MaybeUninit<CSiftStrView> = data.as_mut_ptr().cast();
-                unsafe { opt_slice_mut(sv_ptr, idx + 1)[idx].write(sv) };
+                unsafe {
+                    let sv = if cell.isnull {
+                        EMPTY_STRVIEW
+                    } else if bools {
+                        bool_text(iv)
+                    } else {
+                        make_strview(opt_slice(cell.s.cast(), cell.slen as usize))
+                    };
+                    opt_slice_mut(sv_ptr, idx + 1)[idx].write(sv);
+                }
             }
             _ => self.unholdable()?,
         }
@@ -248,7 +247,7 @@ impl Pull {
             let dst_sl = opt_slice_mut(dst_ptr, usize::from(cnt));
             let all = fill_jtype_slice(tags, src_valid_sl, v.all_valid, off, cnt, jbase, &mut valid, |j, name| {
                 dst_sl[j] = match name {
-                    Some(nm) => make_strview(nm.as_ptr().cast::<c_char>(), nm.len() as u32),
+                    Some(nm) => make_strview(nm.as_bytes()),
                     None => EMPTY_STRVIEW,
                 };
             });

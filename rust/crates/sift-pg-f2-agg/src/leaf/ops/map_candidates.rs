@@ -71,7 +71,12 @@ pub(crate) fn sift_pg_map_live_subtract<R, D, A, I, G>(
                 }),
                 o,
                 Some(cd),
-                dict.map_or(ptr::null(), ptr::from_ref).cast(),
+                dict.and_then(|d| {
+                    ptr::from_ref(d)
+                        .cast_mut()
+                        .cast::<[crate::preagg::scope::CSiftKeyDict; crate::preagg::elem_month::SIFT_PREAGG_MAX_DIMS]>()
+                        .as_mut()
+                }),
                 Some(&*(&raw const rd).cast()),
                 bloom,
                 inputs.and_then(|i| ptr::from_ref(i).cast::<sift_abi::PgBitmapset>().as_ref()),

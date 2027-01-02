@@ -76,8 +76,7 @@ impl Arena {
 
     #[inline]
     pub(crate) fn switch(&self) -> PgMcxtGuard {
-        // SAFETY: `self.0` is a live context.
-        unsafe { PgMcxtGuard::switch(self.0) }
+        PgMcxtGuard::switch_to(&self.mcxt())
     }
 
     pub(crate) fn alloc_aligned(&self, bytes: usize, align: usize, zero: bool) -> Result<*mut u8, SiftError> {
@@ -103,6 +102,12 @@ impl Arena {
     pub(crate) fn alloc_zeroed<T: FromZeros>(&self, n: usize) -> Result<*mut T, SiftError> {
         let bytes = n.checked_mul(size_of::<T>()).ok_or_else(|| SiftError::oom("pull allocation size overflow", ""))?;
         Ok(self.alloc_aligned(bytes, align_of::<T>(), true)?.cast::<T>())
+    }
+
+    pub(crate) fn alloc_zeroed_slice<T: FromZeros>(&self, n: usize) -> Result<&mut [T], SiftError> {
+        let p = self.alloc_zeroed::<T>(n.max(1))?;
+        // SAFETY: `alloc_zeroed` allocated at least `n` zeroed `T` values in `self`.
+        Ok(unsafe { opt_slice_mut(p, n) })
     }
 
     pub(crate) fn alloc_uninit<T>(&self, n: usize) -> Result<*mut MaybeUninit<T>, SiftError> {

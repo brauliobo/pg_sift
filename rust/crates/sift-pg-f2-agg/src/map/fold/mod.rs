@@ -91,20 +91,18 @@ fn mapped_elem_passes(mr: &CMapPreagg<'_>, cell: StoredCell<'_>) -> Result<bool,
 }
 #[inline(always)]
 fn map_cell_weight(mr: &CMapPreagg<'_>, o: &GranuleOffer<'_>, cell: StoredCell<'_>) -> Result<u32, SiftError> {
-    unsafe {
-        if !mapped_elem_passes(mr, cell)? {
-            return Ok(0);
-        }
-        if !sift_agg_map_cell_notnull(&mr.pb, cell) {
-            return Ok(0);
-        }
-        let weight = if mr.pb.scope.mode == SIFT_PSCOPE_NONE {
-            1
-        } else {
-            sift_agg_preagg_scope_cell_mult(ptr::addr_of!(mr.pb.scope), cell.cube(), mr.pb.dict.as_ptr(), cell.header())
-        };
-        if weight != 0 && CellFilter::mapped(mr, mr.run.preds()).passes(o, cell)? { Ok(weight) } else { Ok(0) }
+    if !mapped_elem_passes(mr, cell)? {
+        return Ok(0);
     }
+    if !sift_agg_map_cell_notnull(&mr.pb, cell) {
+        return Ok(0);
+    }
+    let weight = if mr.pb.scope.mode == SIFT_PSCOPE_NONE {
+        1
+    } else {
+        sift_agg_preagg_scope_cell_mult(Some(&mr.pb.scope), Some(cell.cube()), Some(&mr.pb.dict), Some(cell.header()))
+    };
+    if weight != 0 && CellFilter::mapped(mr, mr.run.preds()).passes(o, cell)? { Ok(weight) } else { Ok(0) }
 }
 pub(crate) fn batch_reset_impl(mr: &mut CMapPreagg<'_>) {
     unsafe {

@@ -220,7 +220,7 @@ sift_pg_base::pg_try_status_fns! {
         *p_0 = crate::f2::agg::preagg::core::source::sift_preagg_stored_open_shared(&*(*p_0), &*p_1, p_2.as_ref(), s_1, p_3.cast(), s_2).cast();
     };
     sift_pg_f2exec_preagg_stored_can_open(p_0: *mut HostRel, p_1: *mut HostRel, p_2: *mut HostRel, p_3: *mut PgList, s_1: i32, b_0: *mut bool) => {
-        *b_0 = crate::f2::agg::preagg::core::source::sift_preagg_stored_can_open(&*p_0, &*p_1, &*p_2, p_3.as_ref(), s_1, ptr::null_mut(), ptr::null_mut());
+        *b_0 = crate::f2::agg::preagg::core::source::sift_preagg_stored_can_open(&*p_0, &*p_1, &*p_2, p_3.as_ref(), s_1, None, None);
     };
     sift_pg_open_derived_list(p_0: *mut *mut HostRel, p_1: *mut SiftPart) => {
         *p_0 = crate::f2::preagg::lookup::read_api::sift_derived_list_open_query(&*(*p_0), &*p_1.cast()).cast();

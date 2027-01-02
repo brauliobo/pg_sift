@@ -27,7 +27,7 @@ use sift_pg_f2_storage::storage::preagg::v2_read::section::{PreaggSection, disti
 use sift_vec::VEC_LEN;
 #[inline]
 fn float_meas_input(pm: &CSiftPreaggMeasure) -> FloatMeasInput {
-    let f = unsafe { pm.u.f };
+    let f = pm.as_float();
     FloatMeasInput {
         count_nonnull: pm.count_nonnull,
         flags: pm.flags,
@@ -61,32 +61,30 @@ fn write_meas_result(res: MeasAccResult, out: &mut Acc) -> bool {
     }
 }
 pub(crate) fn try_meas_acc_inner(kind: u32, is_float: bool, pm: &CSiftPreaggMeasure, out: &mut Acc) -> bool {
-    unsafe {
-        let res = if !is_float {
-            let im = pm.u.i;
-            try_int_meas_acc(
-                kind,
-                IntMeasInput {
-                    count_nonnull: pm.count_nonnull,
-                    sum_lo: im.sum_lo,
-                    sum_hi: im.sum_hi,
-                    min_i: im.min_i,
-                    max_i: im.max_i,
-                },
-            )
+    let res = if !is_float {
+        let im = pm.as_int();
+        try_int_meas_acc(
+            kind,
+            IntMeasInput {
+                count_nonnull: pm.count_nonnull,
+                sum_lo: im.sum_lo,
+                sum_hi: im.sum_hi,
+                min_i: im.min_i,
+                max_i: im.max_i,
+            },
+        )
+    } else {
+        let fm = float_meas_input(pm);
+        let nan_val = if kind == SAGG_AVG {
+            pm_nan_avg(pm)
+        } else if kind == SAGG_SUM {
+            pm_nan_sum(pm)
         } else {
-            let fm = float_meas_input(pm);
-            let nan_val = if kind == SAGG_AVG {
-                pm_nan_avg(pm)
-            } else if kind == SAGG_SUM {
-                pm_nan_sum(pm)
-            } else {
-                pm_nan(pm)
-            };
-            try_float_meas_acc(kind, fm, nan_val, f8_inf_nan())
+            pm_nan(pm)
         };
-        write_meas_result(res, out)
-    }
+        try_float_meas_acc(kind, fm, nan_val, f8_inf_nan())
+    };
+    write_meas_result(res, out)
 }
 pub(crate) fn sift_agg_preagg_try_meas_acc(
     a: &sift_pg_base::abi::agg_types::CSiftAggCall,
@@ -203,39 +201,32 @@ pub(crate) fn put_image(v: &mut CSiftVec, dict: &CSiftGranuleDict, code: u32, ro
         Ok(())
     }
 }
-pub(super) fn kb_reset(v: &CellFold<'_>, pb: &HostPreaggBlock) -> Result<(), SiftError> {
-    unsafe {
-        *v.kb_n = 0;
-        if !v.fc.is_null() && v.eval_fclause_mask != 0 {
-            sift_agg_preagg_fcols_reset(&mut *v.fc, pb)?;
-        }
-        let nkeys = v.key_dim.len();
-        opt_slice_mut(v.kb_valid, nkeys).fill([0; VEC_WORDS]);
-        opt_slice_mut(v.kb_any_null, nkeys).fill(false);
-        let (key_types, key_scales, kb_datas) = (v.key_type, v.key_scale, opt_slice(v.kb_data, nkeys));
-        let kb_vec_mu: *mut MaybeUninit<CSiftVec> = v.kb_vec.cast();
-        let kb_vp_mu: *mut MaybeUninit<*mut CSiftVec> = v.kb_vp.cast();
-        let (kb_vecs, kb_vps) = (opt_slice_mut(kb_vec_mu, nkeys), opt_slice_mut(kb_vp_mu, nkeys));
-        for (i, &d) in v.key_dim.iter().enumerate() {
-            let kt = key_types[i];
-            let dict =
-                if d >= 0 && kt == SVEC_DICT32 { ptr::from_ref(&v.dict[d as usize].d).cast() } else { ptr::null() };
-            let vp = kb_vecs[i].write(CSiftVec::from_parts(CSiftVecParts {
-                data: kb_datas[i].cast(),
-                dense: true,
-                r#type: kt,
-                scale: key_scales[i] as i16,
-                dict,
-                ..Default::default()
-            })?);
-            kb_vps[i].write(vp);
-        }
+pub(super) fn kb_reset(v: &mut CellFold<'_>, pb: &HostPreaggBlock) -> Result<(), SiftError> {
+    *v.kb_n = 0;
+    if !v.fc.is_null() && v.eval_fclause_mask != 0 {
+        // SAFETY: `v.fc` is live when `eval_fclause_mask != 0`.
+        sift_agg_preagg_fcols_reset(unsafe { &mut *v.fc }, pb)?;
+    }
+    v.kb_valid.fill([0; VEC_WORDS]);
+    v.kb_any_null.fill(false);
+    for (i, &d) in v.key_dim.iter().enumerate() {
+        let kt = v.key_type[i];
+        let dict = if d >= 0 && kt == SVEC_DICT32 { ptr::from_ref(&v.dict[d as usize].d).cast() } else { ptr::null() };
+        v.kb_vec[i] = CSiftVec::from_parts(CSiftVecParts {
+            data: v.kb_data[i].cast(),
+            dense: true,
+            r#type: kt,
+            scale: v.key_scale[i] as i16,
+            dict,
+            ..Default::default()
+        })?;
+        v.kb_vp[i] = ptr::from_mut(&mut v.kb_vec[i]);
     }
     Ok(())
 }
 pub(super) fn kb_put(
     pb: &HostPreaggBlock,
-    v: &CellFold<'_>,
+    v: &mut CellFold<'_>,
     cd: &CSiftPreaggCubeDesc,
     grp: &CSiftPreaggGroupHdr,
 ) -> Result<(), SiftError> {
@@ -243,39 +234,35 @@ pub(super) fn kb_put(
         let r = *v.kb_n as usize;
         *v.kb_n += 1;
         let gr = grp;
-        let nkeys = v.key_dim.len();
-        let (key_types, kb_datas) = (v.key_type, opt_slice(v.kb_data, nkeys));
-        let (kb_valids, kb_any_nulls, kb_vecs) =
-            (opt_slice_mut(v.kb_valid, nkeys), opt_slice_mut(v.kb_any_null, nkeys), opt_slice_mut(v.kb_vec, nkeys));
         for (i, &d) in v.key_dim.iter().enumerate() {
             if d < 0 {
                 continue;
             }
             let du = d as usize;
             let is_null = ((gr.dim_null_mask >> (d as u32)) & 1) != 0;
-            let kt = key_types[i];
+            let kt = v.key_type[i];
             if !is_null {
                 if kt == SVEC_DICT32 {
-                    let dp: *mut MaybeUninit<u32> = kb_datas[i].cast();
+                    let dp: *mut MaybeUninit<u32> = v.kb_data[i].cast();
                     opt_slice_mut(dp, r + 1)[r].write(dict_code(gr.keys[du], &v.dict[du].d)?);
                 } else if kt == SVEC_UUID || kt == SVEC_STRVIEW {
                     let dict = &v.dict[du].d;
-                    put_image(&mut kb_vecs[i], dict, dict_code(gr.keys[du], dict)?, r)?;
+                    put_image(&mut v.kb_vec[i], dict, dict_code(gr.keys[du], dict)?, r)?;
                 } else {
                     let val = if !v.bin_out[i].is_null() && cd.dim_kind[du] == SIFT_PDIM_MONTH {
                         i64::from(pag_month_first_day(gr.keys[du] as i32))
                     } else {
                         gr.keys[du]
                     };
-                    let dp: *mut MaybeUninit<i64> = kb_datas[i].cast();
+                    let dp: *mut MaybeUninit<i64> = v.kb_data[i].cast();
                     opt_slice_mut(dp, r + 1)[r].write(val);
                 }
-                kb_valids[i][r >> 6] |= 1u64 << (r & 63);
+                v.kb_valid[i][r >> 6] |= 1u64 << (r & 63);
             } else if kt == SVEC_DICT32 {
-                let dp: *mut MaybeUninit<u32> = kb_datas[i].cast();
+                let dp: *mut MaybeUninit<u32> = v.kb_data[i].cast();
                 opt_slice_mut(dp, r + 1)[r].write(v.dict[du].d.n);
             }
-            kb_any_nulls[i] |= is_null;
+            v.kb_any_null[i] |= is_null;
         }
         if !v.fc.is_null() && v.eval_fclause_mask != 0 {
             sift_agg_preagg_fcols_put(&mut *v.fc, pb, gr, r as i32)?;
@@ -283,24 +270,19 @@ pub(super) fn kb_put(
         Ok(())
     }
 }
-fn kb_finish(pa: &SiftAggPreagg, pb: &HostPreaggBlock, v: &CellFold<'_>) -> Result<(), SiftError> {
-    unsafe {
-        let n = *v.kb_n as u16;
-        let nkeys = v.key_dim.len();
-        let (any_nulls, kb_valids, kb_vecs) =
-            (opt_slice(v.kb_any_null, nkeys), opt_slice_mut(v.kb_valid, nkeys), opt_slice_mut(v.kb_vec, nkeys));
-        for i in 0..nkeys {
-            let vp = &mut kb_vecs[i];
-            let any_null = any_nulls[i];
-            *vp = CSiftVec::from_parts(CSiftVecParts {
-                len: n,
-                all_valid: !any_null,
-                valid: if any_null { kb_valids[i].as_mut_ptr() } else { ptr::null_mut() },
-                ..vp.parts()
-            })?;
-            if !v.bin_out[i].is_null() {
-                sift_f2e_pg_cells_kb_bin_key(pa, pb, i as i32, &mut *vp)?;
-            }
+fn kb_finish(pa: &SiftAggPreagg, pb: &HostPreaggBlock, v: &mut CellFold<'_>) -> Result<(), SiftError> {
+    let n = *v.kb_n as u16;
+    for i in 0..v.key_dim.len() {
+        let vp = &mut v.kb_vec[i];
+        let any_null = v.kb_any_null[i];
+        *vp = CSiftVec::from_parts(CSiftVecParts {
+            len: n,
+            all_valid: !any_null,
+            valid: if any_null { v.kb_valid[i].as_mut_ptr() } else { ptr::null_mut() },
+            ..vp.parts()
+        })?;
+        if !v.bin_out[i].is_null() {
+            sift_f2e_pg_cells_kb_bin_key(pa, pb, i as i32, vp)?;
         }
     }
     Ok(())
@@ -308,43 +290,38 @@ fn kb_finish(pa: &SiftAggPreagg, pb: &HostPreaggBlock, v: &CellFold<'_>) -> Resu
 pub(super) fn cells_flush(
     pa: &SiftAggPreagg,
     pb: &HostPreaggBlock,
-    v: &CellFold<'_>,
+    v: &mut CellFold<'_>,
     acc: &[Acc],
 ) -> Result<(), SiftError> {
-    unsafe {
-        kb_finish(pa, pb, v)?;
-        let n = *v.kb_n as u16;
-        cells_to(v, pb, acc, n)?;
-        kb_reset(v, pb)?;
-        Ok(())
-    }
+    kb_finish(pa, pb, v)?;
+    let n = *v.kb_n as u16;
+    cells_to(v, pb, acc, n)?;
+    kb_reset(v, pb)
 }
 pub(super) fn merge_cells(
     pa: &SiftAggPreagg,
     pb: &HostPreaggBlock,
-    v: &CellFold<'_>,
+    v: &mut CellFold<'_>,
     stored: PreaggCells<'_>,
     cells: &[c_int],
     acc: &[Acc],
 ) -> Result<(), SiftError> {
-    unsafe {
-        let cd = stored.cube();
-        kb_reset(v, pb)?;
-        for (iu, &ci) in cells.iter().enumerate() {
-            let i = iu as c_int;
-            if ci >= 0 {
-                kb_put(pb, v, cd, stored.get(ci as u32).header())?;
-            } else {
-                *v.kb_n += 1;
-            }
-            let kbn = *v.kb_n;
-            if kbn == (VEC_LEN as i32) || iu + 1 == cells.len() {
-                let start = ((i + 1 - kbn) as usize) * (v.naggs as usize);
-                cells_flush(pa, pb, v, &acc[start..])?;
-            }
+    let cd = stored.cube();
+    kb_reset(v, pb)?;
+    for (iu, &ci) in cells.iter().enumerate() {
+        let i = iu as c_int;
+        if ci >= 0 {
+            kb_put(pb, v, cd, stored.get(ci as u32).header())?;
+        } else {
+            *v.kb_n += 1;
         }
-        Ok(())
+        let kbn = *v.kb_n;
+        if kbn == (VEC_LEN as i32) || iu + 1 == cells.len() {
+            let start = ((i + 1 - kbn) as usize) * (v.naggs as usize);
+            cells_flush(pa, pb, v, &acc[start..])?;
+        }
     }
+    Ok(())
 }
 pub(super) struct DistSetVec {
     pub(super) vals: Vec<Vec<i64>>,
@@ -352,150 +329,142 @@ pub(super) struct DistSetVec {
 pub(super) fn read_dist(
     pa: &SiftAggPreagg,
     pb: &HostPreaggBlock,
-    v: &CellFold<'_>,
+    v: &mut CellFold<'_>,
     stored: PreaggCells<'_>,
     cells: &[c_int],
     j: c_int,
 ) -> Result<Option<DistSetVec>, SiftError> {
-    unsafe {
-        let mut ai = CCellsAggInfo::default();
-        sift_f2e_pg_cells_agg_info(pa, pb, j, &mut ai);
-        let nc = cells.len();
-        let cells_sl = cells;
-        let mut vals = Vec::with_capacity(nc);
-        if ai.src == ASRC_DIM_DIST {
-            let d = ai.idx as usize;
-            for &cell in cells_sl {
-                let gr = stored.get(cell as u32);
-                if ((gr.dim_null_mask >> (d as u32)) & 1) != 0 {
-                    vals.push(Vec::new());
-                } else {
-                    vals.push(vec![gr.keys[d]]);
-                }
+    let mut ai = CCellsAggInfo::default();
+    sift_f2e_pg_cells_agg_info(pa, pb, j, &mut ai);
+    let nc = cells.len();
+    let mut vals = Vec::with_capacity(nc);
+    if ai.src == ASRC_DIM_DIST {
+        let d = ai.idx as usize;
+        for &cell in cells {
+            let gr = stored.get(cell as u32);
+            if ((gr.dim_null_mask >> (d as u32)) & 1) != 0 {
+                vals.push(Vec::new());
+            } else {
+                vals.push(vec![gr.keys[d]]);
             }
-            return Ok(Some(DistSetVec { vals }));
         }
-        let by_dict = preagg_dict_dim(ai.dist_kind);
-        let mut refs: Vec<&SiftPreaggDistRef> = Vec::with_capacity(nc.max(1));
-        let mut payloads: Vec<&[u8]> = vec![&[]; nc];
-        for &cell in cells_sl {
-            let r_ref = stored.get(cell as u32).dist(ai.idx as usize);
-            let mode = r_ref.mode & SIFT_PDIST_MODE_MASK;
-            if mode == SIFT_PDIST_OVERFLOW
-                || (mode != SIFT_PDIST_EMPTY && sift_f2_preagg::merge_exec::is_int_dist_mode(mode) == by_dict)
-            {
-                return Ok(None);
-            }
-            refs.push(r_ref);
+        return Ok(Some(DistSetVec { vals }));
+    }
+    let by_dict = preagg_dict_dim(ai.dist_kind);
+    let mut refs: Vec<&SiftPreaggDistRef> = Vec::with_capacity(nc.max(1));
+    let mut payloads: Vec<&[u8]> = vec![&[]; nc];
+    for &cell in cells {
+        let r_ref = stored.get(cell as u32).dist(ai.idx as usize);
+        let mode = r_ref.mode & SIFT_PDIST_MODE_MASK;
+        if mode == SIFT_PDIST_OVERFLOW
+            || (mode != SIFT_PDIST_EMPTY && sift_f2_preagg::merge_exec::is_int_dist_mode(mode) == by_dict)
+        {
+            return Ok(None);
         }
-        if nc > 0 {
-            distinct_values_batch(stored.gran(), &refs, &mut payloads[..nc])?;
-        }
-        for i in 0..nc {
-            let n = sift_preagg_dist_values(
+        refs.push(r_ref);
+    }
+    if nc > 0 {
+        distinct_values_batch(stored.gran(), &refs, &mut payloads[..nc])?;
+    }
+    for i in 0..nc {
+        let n = unsafe {
+            sift_preagg_dist_values(
                 ptr::from_ref(refs[i]).cast(),
                 payloads[i].as_ptr(),
-                v.scratch,
-                SIFT_PAG_DIST_BM_BITS as u32,
-            );
-            if n > SIFT_PAG_DIST_BM_BITS as u32 {
-                return Ok(None);
-            }
-            vals.push(if n > 0 { opt_slice(v.scratch, n as usize).to_vec() } else { Vec::new() });
+                v.scratch.as_mut_ptr(),
+                v.scratch.len() as u32,
+            )
+        };
+        if n > v.scratch.len() as u32 {
+            return Ok(None);
         }
-        Ok(Some(DistSetVec { vals }))
+        vals.push(if n > 0 { v.scratch[..n as usize].to_vec() } else { Vec::new() });
     }
+    Ok(Some(DistSetVec { vals }))
 }
 #[inline]
 pub(super) fn dist_flush(
     pa: &SiftAggPreagg,
     pb: &HostPreaggBlock,
-    v: &CellFold<'_>,
+    v: &mut CellFold<'_>,
     j: c_int,
 ) -> Result<(), SiftError> {
-    unsafe {
-        kb_finish(pa, pb, v)?;
-        let n = *v.kb_n as u16;
-        let dv = &mut *v.dvec;
-        *dv = CSiftVec::from_parts(CSiftVecParts {
-            len: n,
-            all_valid: true,
-            valid: ptr::null_mut(),
-            dense: true,
-            ..dv.parts()
-        })?;
-        sift_agg_preagg_dist_to(v, j, n)?;
-        kb_reset(v, pb)?;
-        Ok(())
-    }
+    kb_finish(pa, pb, v)?;
+    let n = *v.kb_n as u16;
+    *v.dvec = CSiftVec::from_parts(CSiftVecParts {
+        len: n,
+        all_valid: true,
+        valid: ptr::null_mut(),
+        dense: true,
+        ..v.dvec.parts()
+    })?;
+    sift_agg_preagg_dist_to(v, j, n)?;
+    kb_reset(v, pb)
 }
 #[inline]
 pub(super) fn dist_put_val(
     pb: &HostPreaggBlock,
-    v: &CellFold<'_>,
+    v: &mut CellFold<'_>,
     cd: &CSiftPreaggCubeDesc,
     kd: &CSiftKeyDict,
     kind: u8,
     val: i64,
     grp: &CSiftPreaggGroupHdr,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let r = *v.kb_n as usize;
-        if kind == SIFT_PDIM_IMAGE32 {
-            let dict = &kd.d;
-            put_image(&mut *v.dvec, dict, dict_code(val, dict)?, r)?;
-        } else {
-            sift_agg_preagg_dict_str_vec(&*v.dvec, Some(kd), val, r as u32)?;
-        }
-        kb_put(pb, v, cd, grp)
+    let r = *v.kb_n as usize;
+    if kind == SIFT_PDIM_IMAGE32 {
+        let dict = &kd.d;
+        put_image(v.dvec, dict, dict_code(val, dict)?, r)?;
+    } else {
+        sift_agg_preagg_dict_str_vec(v.dvec, Some(kd), val, r as u32)?;
     }
+    kb_put(pb, v, cd, grp)
 }
 pub(super) fn prepare_dist_merge<'a>(
     pa: &SiftAggPreagg,
     pb: &HostPreaggBlock,
-    v: &'a CellFold<'_>,
+    v: &'a mut CellFold<'_>,
     j: c_int,
 ) -> Result<(CCellsAggInfo, &'a CSiftKeyDict), SiftError> {
-    unsafe {
-        let mut ai = CCellsAggInfo::default();
-        sift_f2e_pg_cells_agg_info(pa, pb, j, &mut ai);
-        let kd = v.distinct_dict(&ai, j);
-        let dtype = if ai.arg_typid == UUIDOID {
-            SVEC_UUID
-        } else if preagg_dict_dim(ai.dist_kind) {
-            SVEC_STRVIEW
-        } else {
-            SVEC_I64
-        };
-        *v.dvec = crate::common::make_sift_vec(v.ddata.cast(), ptr::null_mut(), 0, false, true, dtype, ptr::null())?;
-        kb_reset(v, pb)?;
-        Ok((ai, kd))
-    }
+    let mut ai = CCellsAggInfo::default();
+    sift_f2e_pg_cells_agg_info(pa, pb, j, &mut ai);
+    let dtype = if ai.arg_typid == UUIDOID {
+        SVEC_UUID
+    } else if preagg_dict_dim(ai.dist_kind) {
+        SVEC_STRVIEW
+    } else {
+        SVEC_I64
+    };
+    *v.dvec =
+        CSiftVec::from_parts(CSiftVecParts { data: v.ddata.cast(), dense: true, r#type: dtype, ..Default::default() })?;
+    kb_reset(v, pb)?;
+    Ok((ai, v.distinct_dict(&ai, j)))
 }
 pub(super) fn merge_dist(
     pa: &SiftAggPreagg,
     pb: &HostPreaggBlock,
-    v: &CellFold<'_>,
+    v: &mut CellFold<'_>,
     stored: PreaggCells<'_>,
     cells: &[c_int],
     j: c_int,
     sets: &DistSetVec,
 ) -> Result<(), SiftError> {
-    unsafe {
+    let (ai, kd) = {
         let (ai, kd) = prepare_dist_merge(pa, pb, v, j)?;
-        for (i, &cell) in cells.iter().enumerate() {
-            sift_pg_base::pg::error::check_interrupts()?;
-            let grp = stored.get(cell as u32);
-            for &val in &sets.vals[i] {
-                dist_put_val(pb, v, stored.cube(), kd, ai.dist_kind, val, &grp)?;
-                if *v.kb_n == (VEC_LEN as i32) {
-                    dist_flush(pa, pb, v, j)?;
-                }
+        (ai, *kd)
+    };
+    for (i, &cell) in cells.iter().enumerate() {
+        sift_pg_base::pg::error::check_interrupts()?;
+        let grp = stored.get(cell as u32);
+        for &val in &sets.vals[i] {
+            dist_put_val(pb, v, stored.cube(), &kd, ai.dist_kind, val, &grp)?;
+            if *v.kb_n == (VEC_LEN as i32) {
+                dist_flush(pa, pb, v, j)?;
             }
         }
-        if *v.kb_n > 0 {
-            dist_flush(pa, pb, v, j)?;
-        }
-        Ok(())
     }
+    if *v.kb_n > 0 {
+        dist_flush(pa, pb, v, j)?;
+    }
+    Ok(())
 }

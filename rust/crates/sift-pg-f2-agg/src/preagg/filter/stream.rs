@@ -31,7 +31,7 @@ pub fn sift_agg_preagg_fcols_reset(fr: &mut SiftPreaggFcols, pb: &HostPreaggBloc
             if d == -1 {
                 continue;
             }
-            let fc = &(*fr.spec.cast::<CSiftAggSpec>()).fcol[c];
+            let fc = &fr.spec().fcol[c];
             let vtype = if d == -2 {
                 if agg_class_of_oid(fc.typid) == SAGG_C_TEXT { SVEC_STRVIEW } else { SVEC_I64 }
             } else if cd.dim_kind[d as usize] == SIFT_PDIM_DICT32 {
@@ -77,9 +77,8 @@ pub fn sift_agg_preagg_fcols_put(
                 let code = dict_code(gr.keys[du], gd)? as usize;
                 let off = opt_slice(gd.off, code + 1)[code] as usize;
                 let bytes = &opt_slice(gd.bytes.cast::<u8>(), off + 16)[off..off + 16];
-                let hi = u64::from_be_bytes(bytes[0..8].try_into().unwrap());
-                let lo = u64::from_be_bytes(bytes[8..16].try_into().unwrap());
-                opt_slice_mut(vp.data_mut_ptr().cast::<[u64; 2]>(), ru + 1)[ru] = [hi, lo];
+                let mut dst = sift_pg_agg_abi::svec_typed::SvecMut::from_raw(vp.ty(), vp.data_mut_ptr(), ru + 1)?;
+                dst.write_key(ru, sift_f2_agg::preagg::uuid_be_words(bytes))?;
             } else if cd.dim_kind[du] == SIFT_PDIM_DATE_DAY {
                 let key = gr.keys[du];
                 let day = if !(SIFT_TS_MIN_VALID..SIFT_TS_END_VALID).contains(&key) {
@@ -87,7 +86,8 @@ pub fn sift_agg_preagg_fcols_put(
                 } else {
                     pag_floor_div(key, SIFT_DATEBIN_DAY)
                 };
-                opt_slice_mut(vp.data_mut_ptr().cast::<i64>(), ru + 1)[ru] = day;
+                let dst_ptr: *mut i64 = vp.data_mut_ptr().cast();
+                opt_slice_mut(dst_ptr, ru + 1)[ru] = day;
             } else {
                 sift_agg_preagg_dict_str_vec(vp, Some(&pb.dict[du]), gr.keys[du], ru as u32)?;
             }
@@ -110,7 +110,7 @@ pub(crate) fn sift_agg_preagg_fcols_gather_star<'a>(
             if d != -2 {
                 continue;
             }
-            let fc = &(*fr.spec.cast::<CSiftAggSpec>()).fcol[c];
+            let fc = &fr.spec().fcol[c];
             let vp = &vecs[c];
             let rows = &dim_rows[fc.dim as usize][..n as usize];
             let data = sift_pg_agg_abi::svec_typed::SvecMut::from_raw(vp.ty(), vp.data_mut_ptr(), rows.len())?;
@@ -125,31 +125,27 @@ pub(crate) fn sift_agg_preagg_fcols_gather_star<'a>(
         Ok(())
     }
 }
-fn prepare_filters<'a>(
-    v: &'a CellFold<'_>,
-    n: u16,
-) -> Result<(&'a [Option<&'a CSiftVec>], Option<&'a SiftPreaggFcols>), SiftError> {
+fn prepare_filters<'a>(v: &'a CellFold<'_>, n: u16) -> Result<Option<&'a SiftPreaggFcols>, SiftError> {
     unsafe {
-        let keys = opt_slice(v.kb_vp.cast(), v.key_dim.len());
         if v.eval_fclause_mask == 0 {
-            return Ok((keys, None));
+            return Ok(None);
         }
         let f = v.fc.as_ref().ok_or_else(|| SiftError::invariant("missing columns for aggregate filter"))?;
         for col in opt_slice_mut(f.vec, f.nfcols as usize) {
             crate::common::set_batch_rows(col, u32::from(n))?;
         }
-        Ok((keys, Some(f)))
+        Ok(Some(f))
     }
 }
 pub(crate) fn cells_to(v: &CellFold<'_>, pb: &HostPreaggBlock, acc: &[Acc], n: u16) -> Result<(), SiftError> {
     unsafe {
         let pb = &*pb.as_ptr().cast::<CPartBind>();
-        let (_keys, f) = prepare_filters(v, n)?;
+        let f = prepare_filters(v, n)?;
         let args = f.map_or(ptr::null_mut(), |fr| fr.argvec);
         sift_f2e_pg_group_update_cells_prov(
             v.group,
             n,
-            v.kb_vp,
+            v.kb_vp.as_ptr(),
             args,
             acc.as_ptr(),
             v.eval_fclause_mask,
@@ -157,10 +153,10 @@ pub(crate) fn cells_to(v: &CellFold<'_>, pb: &HostPreaggBlock, acc: &[Acc], n: u
         )
     }
 }
-pub(crate) fn sift_agg_preagg_dist_to(v: &CellFold<'_>, agg: c_int, n: u16) -> Result<(), SiftError> {
+pub(crate) fn sift_agg_preagg_dist_to(v: &mut CellFold<'_>, agg: c_int, n: u16) -> Result<(), SiftError> {
     unsafe {
-        let (_keys, f) = prepare_filters(v, n)?;
+        let f = prepare_filters(v, n)?;
         let args = f.map_or(ptr::null_mut(), |fr| fr.argvec);
-        sift_f2e_pg_group_dist_cells_prov(v.group, agg, n, v.kb_vp, v.dvec, args, v.eval_fclause_mask)
+        sift_f2e_pg_group_dist_cells_prov(v.group, agg, n, v.kb_vp.as_ptr(), v.dvec, args, v.eval_fclause_mask)
     }
 }

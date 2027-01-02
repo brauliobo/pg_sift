@@ -24,42 +24,35 @@ use sift_pg_base::pg::mem::{alloc_typed, palloc_aligned_in_checked};
 use sift_pg_f2_storage::consts::SIFT_POINT_MAX_VALUES;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone, ZoneVerdict};
+#[inline]
+pub(crate) fn pred_bind_has_exc(pbind: &CSiftPreaggPredBind, g: u32, phys: c_int) -> bool {
+    unsafe { sift_f2_exc_has(pbind.exc.cast(), pbind.nexc, g, phys) }
+}
 fn vq_pred_col_ok(o: &GranuleOffer<'_>, pbind: &CSiftPreaggPredBind, dim: c_int, col: c_int) -> bool {
-    unsafe {
-        let phys = o.leaf(col);
-        if dim < 0 || phys < 0 {
-            return false;
-        }
-        if o.gd().is_some() {
-            return !sift_f2_exc_has(pbind.exc.cast(), pbind.nexc, o.g(), phys);
-        }
-        let ng = o.ngranules();
-        for g in 0..ng {
-            if sift_f2_exc_has(pbind.exc.cast(), pbind.nexc, g, phys) {
-                return false;
-            }
-        }
-        true
+    let phys = o.leaf(col);
+    if dim < 0 || phys < 0 {
+        return false;
     }
+    if o.gd().is_some() {
+        return !pred_bind_has_exc(pbind, o.g(), phys);
+    }
+    !(0..o.ngranules()).any(|g| pred_bind_has_exc(pbind, g, phys))
 }
 fn vq_preds_ok(o: &GranuleOffer<'_>, pbind: &CSiftPreaggPredBind, eb: &CSiftPreaggElemBind) -> bool {
-    unsafe {
-        if eb.vq.is_null() {
-            return true;
+    let Some(vqr) = (unsafe { eb.vq.as_ref() }) else {
+        return true;
+    };
+    for k in 0..vqr.nexcl.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as c_int) as usize {
+        if !vq_pred_col_ok(o, pbind, eb.excl_dim[k], vqr.excl[k].col) {
+            return false;
         }
-        let vqr = &*eb.vq;
-        for k in 0..vqr.nexcl.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as c_int) as usize {
-            if !vq_pred_col_ok(o, pbind, eb.excl_dim[k], vqr.excl[k].col) {
-                return false;
-            }
-        }
-        for k in 0..vqr.ndpred.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as c_int) as usize {
-            if !vq_pred_col_ok(o, pbind, eb.dpred_dim[k], vqr.dpred[k].leaf) {
-                return false;
-            }
-        }
-        true
     }
+    for k in 0..vqr.ndpred.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as c_int) as usize {
+        if !vq_pred_col_ok(o, pbind, eb.dpred_dim[k], vqr.dpred[k].leaf) {
+            return false;
+        }
+    }
+    true
 }
 /// How the stored cells of a granule answer: which filters each cell still has to pass, and what they all share.
 #[derive(Copy, Clone, Debug, Default)]

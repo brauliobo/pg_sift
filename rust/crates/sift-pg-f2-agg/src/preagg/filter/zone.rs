@@ -161,45 +161,40 @@ fn clause_empty(
     idx: i32,
     zone: impl Fn(i32) -> Result<Option<(SiftZone, u32)>, SiftError>,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let Some(preds) = f.clause(idx) else { return Ok(false) };
-        let first =
-            |att: i32| (!pa.first.is_null() && att >= 0).then(|| opt_slice(pa.first, att as usize + 1)[att as usize]);
-        any_group(preds, |p| {
-            let Some(leaf) = filter_pred_leaf(&*f.spec, first, defs, p) else { return Ok(false) };
-            let Some((z, nrows)) = zone(leaf)? else { return Ok(false) };
-            Ok(sift_agg_filter_pred_zone_match(&defs[leaf as usize], leaf, p, &z, nrows, false))
-        })
-    }
+    let Some(preds) = f.clause(idx) else { return Ok(false) };
+    let first = |att: i32| pa.first_att(att);
+    any_group(preds, |p| {
+        let Some(leaf) = filter_pred_leaf(f.spec(), first, defs, p) else { return Ok(false) };
+        let Some((z, nrows)) = zone(leaf)? else { return Ok(false) };
+        Ok(sift_agg_filter_pred_zone_match(&defs[leaf as usize], leaf, p, &z, nrows, false))
+    })
 }
 pub(crate) fn sift_agg_preagg_residual_empty(pa: &CSiftAggPreagg, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
-    unsafe {
-        let mut mask = pa.pb.residual_fclause_mask;
-        if mask == 0 {
-            return Ok(true);
-        }
-        let Some(f) = pa.fc.cast::<SiftPreaggFcols>().as_ref() else { return Ok(false) };
-        if o.record().part.is_null() || o.gd().is_none() || !crate::abi_readers::residual_has_zones_sec(o) {
+    let mut mask = pa.pb.residual_fclause_mask;
+    if mask == 0 {
+        return Ok(true);
+    }
+    let Some(f) = pa.fcols() else { return Ok(false) };
+    if o.record().part.is_null() || o.gd().is_none() || !crate::abi_readers::residual_has_zones_sec(o) {
+        return Ok(false);
+    }
+    while mask != 0 {
+        let idx = mask.trailing_zeros() as i32;
+        mask &= mask - 1;
+        if !clause_empty(pa, f, o.columns(), idx, |leaf| {
+            let mut z = SiftZone::default();
+            let (mut nrows, mut bloom) = (0, 0);
+            if !sift_f2e_pg_residual_part_zone_check(o, o.leaf(leaf), &mut z, &mut nrows, &mut bloom)?
+                || (o.has_patch() && o.attno(leaf).is_none_or(|att| bloom & sift_cd_att_bit(att) != 0))
+            {
+                return Ok(None);
+            }
+            Ok(Some((z, nrows)))
+        })? {
             return Ok(false);
         }
-        while mask != 0 {
-            let idx = mask.trailing_zeros() as i32;
-            mask &= mask - 1;
-            if !clause_empty(pa, f, o.columns(), idx, |leaf| {
-                let mut z = SiftZone::default();
-                let (mut nrows, mut bloom) = (0, 0);
-                if !sift_f2e_pg_residual_part_zone_check(o, o.leaf(leaf), &mut z, &mut nrows, &mut bloom)?
-                    || (o.has_patch() && o.attno(leaf).is_none_or(|att| bloom & sift_cd_att_bit(att) != 0))
-                {
-                    return Ok(None);
-                }
-                Ok(Some((z, nrows)))
-            })? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
     }
+    Ok(true)
 }
 pub(crate) fn sift_agg_preagg_residual_frac(
     pa: &CSiftAggPreagg,
@@ -211,14 +206,12 @@ pub(crate) fn sift_agg_preagg_residual_frac(
     if mask == 0 {
         return Ok(0.0);
     }
-    unsafe {
-        let (Some(f), Some(base), Some(store)) = (pa.fc.cast::<SiftPreaggFcols>().as_ref(), base, store) else {
-            return Ok(1.0);
-        };
-        sift_f2e_pg_residual_sample_frac(heap, base, store.raw(), mask, |defs, section, g, nrows, idx| {
-            clause_empty(pa, f, defs, idx, |leaf| {
-                Ok(crate::abi_readers::read_zone_at(base, section, leaf, g)?.map(|z| (z, nrows)))
-            })
+    let (Some(f), Some(base), Some(store)) = (pa.fcols(), base, store) else {
+        return Ok(1.0);
+    };
+    sift_f2e_pg_residual_sample_frac(heap, base, store.raw(), mask, |defs, section, g, nrows, idx| {
+        clause_empty(pa, f, defs, idx, |leaf| {
+            Ok(crate::abi_readers::read_zone_at(base, section, leaf, g)?.map(|z| (z, nrows)))
         })
-    }
+    })
 }

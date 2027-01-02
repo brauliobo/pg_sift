@@ -400,24 +400,23 @@ pub(crate) fn elem_live_subtract_rs(
         closed(body, prior_cd.close())
     }
 }
-pub unsafe extern "C" fn sift_preagg_elem_live_subtract(
+pub extern "C" fn sift_preagg_elem_live_subtract(
     stored: Option<&mut CSiftPreaggStored>,
     record: Option<&SiftDerivedRecord>,
     o: &GranuleOffer<'_>,
     cd: Option<&CSiftPreaggCubeDesc>,
-    dicts: *const CSiftKeyDict,
+    dicts: Option<&mut [CSiftKeyDict; crate::preagg::elem_month::SIFT_PREAGG_MAX_DIMS]>,
     reads_in: Option<&SiftPreaggReadsC>,
     rel_att_bloom: u64,
     rel_inputs: Option<&sift_abi::PgBitmapset>,
     gran: Option<&mut CPreaggGran>,
 ) -> bool {
-    unsafe {
-        run_pg_res(false, || {
-            let Some((reads, gran)) = reads_in.zip(gran) else { return Ok(false) };
-            let dicts = sift_pg_base::guard::opt_slice_mut(dicts.cast_mut(), cd.map_or(0, |c| usize::from(c.ndims)));
-            elem_live_subtract_rs(stored, record, o, cd, dicts, None, reads, rel_att_bloom, rel_inputs, gran)
-        })
-    }
+    run_pg_res(false, || {
+        let Some((reads, gran)) = reads_in.zip(gran) else { return Ok(false) };
+        let ndims = cd.map_or(0, |c| usize::from(c.ndims));
+        let dicts = dicts.map_or(&mut [][..], |d| &mut d[..ndims]);
+        elem_live_subtract_rs(stored, record, o, cd, dicts, None, reads, rel_att_bloom, rel_inputs, gran)
+    })
 }
 #[inline]
 fn decode_patch_val<T: Copy>(
@@ -574,11 +573,12 @@ pub(super) fn append_live_row(
     unsafe {
         sift_pg_pp_note_stat(101);
         let csize = cd.cell_size();
-        let off = (gran.ncells as usize) * csize;
+        let cell_idx = gran.ncells as usize;
         gran.ncells += 1;
-        let cell_buf = &mut sift_pg_base::guard::opt_slice_mut(gran.cells.cast::<u8>(), off + csize)[off..];
-        cell_buf.fill(0);
-        let grp = &mut *cell_buf.as_mut_ptr().cast::<CSiftPreaggGroupHdr>();
+        let all_cells = opt_slice_mut(gran.cells.cast::<u8>(), (cell_idx + 1) * csize);
+        let cell = &mut all_cells[cell_idx * csize..];
+        cell.fill(0);
+        let grp = crate::preagg::cells::view::cell_at_mut::<CSiftPreaggGroupHdr>(cell, 0);
         grp.row_count = 1;
         let mut bin = SIFT_PAG_NBINS;
         let dict_cx = pa.pcx.as_ref();
@@ -621,7 +621,7 @@ pub(super) fn append_live_row(
             if ((reads.meas >> (m as u32)) & 1) == 0 && usize::from(cd.bin_meas) != m + 1 {
                 continue;
             }
-            let pm = &mut *cell_buf[144 + m * 48..].as_mut_ptr().cast::<CSiftPreaggMeasure>();
+            let pm = crate::preagg::cells::view::cell_at_mut::<CSiftPreaggMeasure>(cell, 144 + m * 48);
             let mk = cd.meas_kind[m];
             let mleaf = c_int::from(cd.meas_leaf[m]);
             let mut is_null = false;
@@ -647,7 +647,8 @@ pub(super) fn append_live_row(
                 add_single_f8(pm, f);
                 if usize::from(cd.bin_meas) == m + 1 {
                     bin = pag_bin_f8(cd.bin_cut, f);
-                    let bins = &mut *cell_buf[144 + (cd.nmeasures as usize) * 48..].as_mut_ptr().cast::<[u32; 5]>();
+                    let bins =
+                        crate::preagg::cells::view::cell_at_mut::<[u32; 5]>(cell, 144 + (cd.nmeasures as usize) * 48);
                     bins[bin] += 1;
                 }
             } else if mk == SIFT_PMEAS_INT64 || mk == SIFT_PMEAS_NUM64 {
@@ -666,7 +667,8 @@ pub(super) fn append_live_row(
                 }
                 if usize::from(cd.bin_meas) == m + 1 {
                     bin = pag_bin_i64(cd.bin_cut, x);
-                    let bins = &mut *cell_buf[144 + (cd.nmeasures as usize) * 48..].as_mut_ptr().cast::<[u32; 5]>();
+                    let bins =
+                        crate::preagg::cells::view::cell_at_mut::<[u32; 5]>(cell, 144 + (cd.nmeasures as usize) * 48);
                     bins[bin] += 1;
                 }
             } else {
@@ -681,7 +683,7 @@ pub(super) fn append_live_row(
                 continue;
             }
             let slot = if cd.bin_meas != 0 { d * (SIFT_PAG_NBINS + 1) + bin } else { d };
-            let rref = &mut *cell_buf[cd.dist_offset(slot)..].as_mut_ptr().cast::<SiftPreaggDistRef>();
+            let rref = crate::preagg::cells::view::cell_at_mut::<SiftPreaggDistRef>(cell, cd.dist_offset(slot));
             let agg_j = aggs.iter().position(|ab| ab.src == ASRC_DIST && ab.idx == d as i32);
             let dleaf = c_int::from(cd.dist_leaf[d]);
             let (mut x, mut is_null) = (0i64, false);

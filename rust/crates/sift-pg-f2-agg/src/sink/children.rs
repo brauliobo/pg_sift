@@ -222,8 +222,9 @@ impl Pull {
                             let pm = opt_slice_mut(self.granule.poison, pwords);
                             poison_parents_from_exc(offs, lay.n_parents, em, n as u32, pm);
                         }
-                        let (at_off, nbytes) = ((at as usize) * es, usize::from(cnt) * es);
-                        opt_slice_mut(out_cells.as_ptr(), at_off + nbytes)[at_off..]
+                        let nbytes = usize::from(cnt) * es;
+                        let dst_off = (at as usize) * es;
+                        out_cells.bytes_mut()[dst_off..dst_off + nbytes]
                             .copy_from_slice(opt_slice(tmp.data_mut_ptr().cast::<u8>(), nbytes));
                         for i in 0..usize::from(cnt) {
                             let is_ok = tmp.all_valid || ((tv[i >> 6] >> (i & 63)) & 1) != 0;

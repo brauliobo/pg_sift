@@ -19,7 +19,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::abi::granule::CZone;
-use sift_pg_f2_storage::storage::abi::structs::{CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry};
+use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 use sift_pg_f2_storage::storage::part::pull_prune::{
@@ -61,11 +61,7 @@ impl Pull {
             let f_ref = &*f;
             self.kinds = f_ref.kinds().as_ptr().cast();
             self.key_leaf = if f_ref.key_leaf().is_empty() { ptr::null() } else { f_ref.key_leaf().as_ptr() };
-            sift_rs_f2_pull_prune_begin(
-                &mut *ptr::from_mut(&mut self.prune).cast(),
-                &*self.rel,
-                &*ptr::from_ref(&self.spec).cast(),
-            )?;
+            sift_rs_f2_pull_prune_begin(&mut self.prune, &*self.rel, &self.spec)?;
             if units_only {
                 self.place.staged_px = staged_in.map_or(core::ptr::null_mut(), |h| h.as_ptr());
                 self.place.plan = ptr::null();
@@ -128,11 +124,7 @@ impl Pull {
             // SAFETY: `entry_cx` allocations belong only to the previous partition entry.
             self.entry_cx.reset()?;
             // SAFETY: `ent < plan.npartitions` was checked by `plan_next_entry`.
-            let (head, tail) = {
-                let parts_arr = plan.partitions().as_ptr().cast::<CSiftPartitionEntry>();
-                let tails_arr = plan.tails().as_ptr().cast::<CSiftPartTailView>();
-                (opt_slice(parts_arr, ent + 1)[ent], opt_slice(tails_arr, ent + 1)[ent])
-            };
+            let (head, tail) = (plan.partitions()[ent], plan.tails()[ent]);
             let l0_head = tail.l0_head;
             let px = self.load_pending_head(head.part_id, tail.pd_head)?;
             self.place.has_entry = true;
@@ -218,11 +210,11 @@ impl Pull {
                 self.place.tix = tix.cast();
                 self.place.cd = cd;
                 sift_rs_f2_pull_prune_open(
-                    &mut *ptr::from_mut(&mut self.prune).cast(),
+                    &mut self.prune,
                     &*self.rel,
-                    &mut *pin.cast(),
+                    &mut *pin,
                     cd.cast::<sift_abi::handles::SiftColDeltaPartMap>().as_ref(),
-                    &mut *ptr::from_mut(&mut self.stats).cast(),
+                    &mut self.stats,
                 )?;
                 Ok(true)
             })();
@@ -268,11 +260,7 @@ impl Pull {
                     self.place.unit_open = self.place.reading;
                 }
                 self.place.reading = self.place.unit_open;
-                sift_f2_pull_prune_range(
-                    &mut *ptr::from_mut(&mut self.prune).cast(),
-                    part_ref.g_base + first,
-                    part_ref.g_base + first + n,
-                );
+                sift_f2_pull_prune_range(&mut self.prune, part_ref.g_base + first, part_ref.g_base + first + n);
             }
             self.place.reset_ahead();
         }
@@ -313,7 +301,7 @@ impl Pull {
             let pend_hit = !px.is_null()
                 && !self.place.tix.is_null()
                 && pdel_may_hit(px, ptr::from_ref(&opt_slice(self.place.tix, g as usize + 1)[g as usize]));
-            let rows_pass = sift_rs_f2_pull_prune_all(&*ptr::from_ref(&self.prune).cast(), g)?;
+            let rows_pass = sift_rs_f2_pull_prune_all(&self.prune, g)?;
             let offer = GranuleOffer::new(CSiftF2GranOffer {
                 rel: self.rel,
                 part: self.place.part.cast(),
@@ -364,7 +352,7 @@ impl Pull {
                     let st = opt_slice(cols, (col as usize) + 1)[col as usize].store;
                     let mut all = true;
                     for &g in ahead_sl {
-                        if !sift_rs_f2_pull_prune_pred_all(&*ptr::from_ref(&self.prune).cast(), g, k as c_int)? {
+                        if !sift_rs_f2_pull_prune_pred_all(&self.prune, g, k as c_int)? {
                             all = false;
                             break;
                         }
@@ -423,9 +411,7 @@ impl Pull {
             if self.place.ahead_at == self.place.ahead_n {
                 self.place.reset_ahead();
                 while self.place.ahead_n < SIFT_PF_WINDOW_GRANULES {
-                    let prune = &mut *ptr::from_mut(&mut self.prune).cast();
-                    let stats = &mut *ptr::from_mut(&mut self.stats).cast();
-                    let Some(g) = sift_rs_f2_pull_prune_next(prune, stats)? else {
+                    let Some(g) = sift_rs_f2_pull_prune_next(&mut self.prune, &mut self.stats)? else {
                         break;
                     };
                     if !self.granule_answered(g)? {

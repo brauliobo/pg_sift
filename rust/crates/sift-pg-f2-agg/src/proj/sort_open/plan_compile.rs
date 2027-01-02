@@ -193,7 +193,9 @@ impl SortPlanCtx<'_> {
                         self.ix.cast::<sift_abi::HostIndexOptInfo>().as_ref(),
                         &*ri.cast(),
                     )? {
-                        residual = pg_lappend(residual.cast(), ri.cast())?.cast();
+                        residual =
+                            pg_lappend(residual.cast::<sift_abi::PgList>().as_mut(), ptr::NonNull::new(ri.cast()))?
+                                .map_or(ptr::null_mut(), |p| p.as_ptr().cast());
                     }
                 }
             }

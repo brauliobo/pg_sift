@@ -81,6 +81,11 @@ fn check_month_only_refuse(
     };
     Ok(ok_d && days[1] > 0.0 && days[0] <= 0.0)
 }
+fn veto_spec(sr: &mut CSiftAggSpec, ix_oid: u32, why: &CStr) -> Result<(), SiftError> {
+    sr.derived_list_veto =
+        veto_append(unsafe { sr.derived_list_veto.cast::<sift_abi::PgList>().as_mut() }, ix_oid, why)?;
+    Ok(())
+}
 fn refuse_month_only_cand(
     sr: &mut CSiftAggSpec,
     elem_unnest: bool,
@@ -88,13 +93,10 @@ fn refuse_month_only_cand(
     cand: &CSiftRefusalCandidate,
     relname: Option<&CStr>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        if elem_unnest {
-            sr.derived_list_veto =
-                veto_append(sr.derived_list_veto.cast::<sift_abi::PgList>().as_mut(), ix_oid, c"derived_shape")?;
-        }
-        refuse_preagg_cand_rs(cand, AGG_REFUSE_DERIVED_SHAPE, relname, true)
+    if elem_unnest {
+        veto_spec(sr, ix_oid, c"derived_shape")?;
     }
+    refuse_preagg_cand_rs(cand, AGG_REFUSE_DERIVED_SHAPE, relname, true)
 }
 fn price_plan_cand(cand: &CSiftRefusalCandidate, cand_cost: f64, normal: f64) -> Result<(), SiftError> {
     pg_try(|eb| unsafe {
@@ -132,7 +134,8 @@ pub extern "C" fn sift_agg_preagg_choose(
             for ix in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(rinfo.indexlist.cast()) {
                 let (ix_oid, ix_am, hyp, has_pred, pred_ok) = pg_ix_info(&*ix.cast())?;
                 if ix_am == am && !hyp {
-                    indexes = pg_lappend(indexes.cast(), ix.cast())?.cast();
+                    indexes = pg_lappend(indexes.cast::<sift_abi::PgList>().as_mut(), ptr::NonNull::new(ix.cast()))?
+                        .map_or(ptr::null_mut(), |p| p.as_ptr().cast());
                     ix_vec.push((ix, ix_oid, has_pred, pred_ok));
                 }
             }

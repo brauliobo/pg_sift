@@ -154,7 +154,7 @@ pub fn sift_agg_preagg_load_range_zone(
         else {
             return Ok(None);
         };
-        let has_exc = |g| sift_f2_exc_has(pb.exc.cast(), pb.nexc, g, phys);
+        let has_exc = |g| crate::preagg::dist::verify::pred_bind_has_exc(pb, g, phys);
         if o.gd().is_some() {
             return Ok(if has_exc(o.g()) { None } else { zones.get(o.g() as usize).copied() });
         }

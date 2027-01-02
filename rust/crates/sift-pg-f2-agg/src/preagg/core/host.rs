@@ -294,8 +294,13 @@ pub(crate) fn pg_env() -> CPgEnvState {
 
 pub use crate::leaf::pg_context::sift_r3_pg_mcxt_parent as pg_mcxt_parent;
 pub(crate) use sift_pg_agg_plan::plan::host::client::list_replace;
-pub(crate) unsafe fn pg_lappend(list: *mut PgList, value: *mut c_void) -> Result<*mut PgList, SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend(list, value)) }
+pub(crate) fn pg_lappend(
+    list: Option<&mut PgList>,
+    value: Option<ptr::NonNull<u8>>,
+) -> Result<Option<ptr::NonNull<PgList>>, SiftError> {
+    let list = list.map_or(ptr::null_mut(), ptr::from_mut);
+    let value = value.map_or(ptr::null_mut(), |p| p.as_ptr().cast());
+    Ok(ptr::NonNull::new(unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend(list, value))? }))
 }
 pub(crate) use sift_pg_base::pg::ast::bms_iter;
 pub(crate) use sift_pg_base::pg::mcxt::pg_alloc_cur;

@@ -46,7 +46,7 @@ fn walk_group_root_cells(
 fn for_each_cd_patch(
     gm: &CSiftColDeltaGranMap,
     attno: Option<i16>,
-    want_grp: bool,
+    want_grp: Option<bool>,
     off: u16,
     end: u16,
     mut body: impl FnMut(&CSiftColDeltaPatch) -> Result<(), SiftError>,
@@ -66,7 +66,7 @@ fn for_each_cd_patch(
             }
             let pd = &*pt;
             let is_grp = (pd.flags & SIFT_CDCOL_GROUP_REPLACE) != 0;
-            if is_grp != want_grp || pd.row_ordinal < off || pd.row_ordinal >= end {
+            if want_grp.is_some_and(|w| is_grp != w) || pd.row_ordinal < off || pd.row_ordinal >= end {
                 continue;
             }
             body(pd)?;
@@ -76,56 +76,36 @@ fn for_each_cd_patch(
 }
 
 impl Pull {
-    pub(crate) fn poison_group_patches(&mut self) {
-        let gm = self.granule.changes;
-        if gm.is_null() {
-            return;
-        }
+    pub(crate) fn poison_group_patches(&mut self) -> Result<(), SiftError> {
         let n = self.granule.n;
-        // SAFETY: `gm` is live and `granule.poison` covers `n` rows.
-        unsafe {
-            let poison_sl = opt_slice_mut(self.granule.poison, (n as usize).div_ceil(64) + 1);
-            let mut it = cd_patch_iter_empty();
-            sift_col_delta_patches_all(&mut it, gm);
-            loop {
-                let pt = cd_patch_next(&mut it);
-                if pt.is_null() {
-                    break;
+        let (gm, poison_sl) = unsafe {
+            let Some(gm) = self.granule.changes.as_ref() else {
+                return Ok(());
+            };
+            (gm, opt_slice_mut(self.granule.poison, (n as usize).div_ceil(64) + 1))
+        };
+        for_each_cd_patch(gm, None, None, 0, n.min(u32::from(u16::MAX)) as u16, |de| {
+            let touches = self.groups.iter().any(|gr| {
+                let sg = &gr.spec;
+                if sg.image != 0 {
+                    return false;
                 }
-                let de = &*pt;
-                if u32::from(de.row_ordinal) >= n {
-                    continue;
-                }
-                let mut touches = false;
-                for gr in self.groups.iter() {
-                    let sg = &gr.spec;
-                    if sg.image != 0 {
-                        continue;
-                    }
-                    let gl = sg.leaf as i16;
-                    if (de.flags & SIFT_CDCOL_GROUP_REPLACE) != 0 || (gl >= 0 && de.attnum == gl + 1) {
-                        touches = true;
-                        break;
-                    }
-                    for c in 0..sg.nchild.max(0) as usize {
+                let gl = sg.leaf as i16;
+                (de.flags & SIFT_CDCOL_GROUP_REPLACE) != 0
+                    || (gl >= 0 && de.attnum == gl + 1)
+                    || (0..sg.nchild.max(0) as usize).any(|c| {
                         let cl = sg.child[c].leaf as i16;
-                        if cl >= 0 && de.attnum == cl + 1 {
-                            touches = true;
-                            break;
-                        }
-                    }
-                    if touches {
-                        break;
-                    }
-                }
-                if touches {
-                    let r = usize::from(de.row_ordinal);
-                    if let Some(w) = poison_sl.get_mut(r >> 6) {
-                        *w |= 1u64 << (r & 63);
-                    }
+                        cl >= 0 && de.attnum == cl + 1
+                    })
+            });
+            if touches {
+                let r = usize::from(de.row_ordinal);
+                if let Some(w) = poison_sl.get_mut(r >> 6) {
+                    *w |= 1u64 << (r & 63);
                 }
             }
-        }
+            Ok(())
+        })
     }
 
     pub(crate) fn child_can_dict(&self, leaf: c_int) -> bool {
@@ -138,15 +118,12 @@ impl Pull {
             if (leaf + 1) as u16 >= hdr.nchunks {
                 return false;
             }
-            let hsz = core::mem::size_of_val(hdr);
-            let nch = usize::from(hdr.nchunks);
-            let raw = opt_slice(
-                self.granule.view.hdr.cast::<u8>(),
-                hsz + nch * core::mem::size_of::<sift_pg_base::abi::sift_types::SiftChunkRef>(),
-            );
-            let flags = opt_slice(raw[hsz..].as_ptr().cast::<sift_pg_base::abi::sift_types::SiftChunkRef>(), nch)
-                [(leaf + 1) as usize]
-                .flags;
+            let hdr_size = core::mem::size_of_val(hdr);
+            let total = hdr_size
+                + usize::from(hdr.nchunks) * core::mem::size_of::<sift_pg_base::abi::sift_types::SiftChunkRef>();
+            let hdr_bytes = opt_slice(self.granule.view.hdr.cast::<u8>(), total);
+            let chunks_ptr: *const sift_pg_base::abi::sift_types::SiftChunkRef = hdr_bytes[hdr_size..].as_ptr().cast();
+            let flags = opt_slice(chunks_ptr, usize::from(hdr.nchunks))[(leaf + 1) as usize].flags;
             if (flags & crate::leaf::pg::SIFT_CHUNK_HAS_OVERFLOW) != 0 {
                 return false;
             }
@@ -214,7 +191,7 @@ impl Pull {
         let end = off.saturating_add(cnt);
         // SAFETY: `gm` is live for the current granule; group patches are applied before single-column patches.
         unsafe {
-            for_each_cd_patch(&*gm, None, true, off, end, |pd| {
+            for_each_cd_patch(&*gm, None, Some(true), off, end, |pd| {
                 let j = pd.row_ordinal - off;
                 let want_leaf = leaf as u16;
                 walk_group_root_cells(pd, &mut |leaf_idx, cl| {
@@ -227,7 +204,7 @@ impl Pull {
                     self.put_patch(idx, j, cl.isnull, cl.tag, cl)
                 })
             })?;
-            for_each_cd_patch(&*gm, Some((leaf + 1) as i16), false, off, end, |pd| {
+            for_each_cd_patch(&*gm, Some((leaf + 1) as i16), Some(false), off, end, |pd| {
                 if self.vec[idx].all_valid || self.vec[idx].valid_mut_ptr() != self.columns[idx].valid {
                     self.own_valid(idx, cnt)?;
                 }
@@ -258,14 +235,14 @@ impl Pull {
         let end = off.saturating_add(cnt);
         // SAFETY: `gm` is live and `mb` holds `VEC_WORDS` u64s.
         unsafe {
-            for_each_cd_patch(&*gm, Some((leaf + 1) as i16), false, off, end, |pd| {
+            for_each_cd_patch(&*gm, Some((leaf + 1) as i16), Some(false), off, end, |pd| {
                 let j = usize::from(pd.row_ordinal - off);
                 let isnull = (pd.flags & SIFT_CDCOL_IS_NULL) != 0;
                 let tag = if (pd.flags & SIFT_CDCOL_HAS_TAG) != 0 { pd.tag } else { 0 };
                 set_valid_bit(opt_slice_mut(mb, VEC_WORDS), j, key_row_present(isnull, tag));
                 Ok(())
             })?;
-            for_each_cd_patch(&*gm, None, true, off, end, |pd| {
+            for_each_cd_patch(&*gm, None, Some(true), off, end, |pd| {
                 let j = usize::from(pd.row_ordinal - off);
                 walk_group_root_cells(pd, &mut |leaf_idx, cl| {
                     if c_int::from(leaf_idx) == leaf {

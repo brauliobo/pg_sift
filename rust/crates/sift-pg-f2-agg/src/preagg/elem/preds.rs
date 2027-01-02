@@ -518,8 +518,7 @@ impl CellRanges {
                 ranges.remaining = (k + 1) as i32;
                 break;
             }
-            let val0 = unsafe { &*pred.vals };
-            let v = unsafe { val0.v.i };
+            let v = unsafe { (*pred.vals).v.i };
             let (mut lo, mut hi) = bounds[dim];
             match pred.op {
                 SIFT_COL_CMP_EQ => {

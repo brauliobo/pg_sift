@@ -30,21 +30,26 @@ unsafe extern "C" fn exec_late_dsm_init(ptr: *mut c_void, _arg: *mut c_void) {
 
 #[cfg(feature = "testing")]
 fn exec_late_shared() -> &'static LateStatsBank {
-    let cur = LATE_STATS_SHARED.load(Ordering::Acquire);
-    if !cur.is_null() || LATE_STATS_UNAVAILABLE.load(Ordering::Acquire) {
-        return unsafe { cur.as_ref() }.unwrap_or(&LOCAL_LATE_STATS);
+    // SAFETY: `LATE_STATS_SHARED` and `sift_dsm_try` return null or a DSM-backed `LateStatsBank` valid for backend lifetime.
+    unsafe {
+        let cur = LATE_STATS_SHARED.load(Ordering::Acquire);
+        if !cur.is_null() || LATE_STATS_UNAVAILABLE.load(Ordering::Acquire) {
+            return cur.as_ref().unwrap_or(&LOCAL_LATE_STATS);
+        }
+        let p = (crate::host().sift_dsm_try)(
+            c"sift_exec_late_stats_1".as_ptr(),
+            size_of::<LateStatsBank>(),
+            exec_late_dsm_init,
+        )
+        .cast::<LateStatsBank>();
+        if p.is_null() {
+            LATE_STATS_UNAVAILABLE.store(true, Ordering::Release);
+            &LOCAL_LATE_STATS
+        } else {
+            LATE_STATS_SHARED.store(p, Ordering::Release);
+            &*p
+        }
     }
-    // SAFETY: requests process-shared DSM segment for `SIFT_EL_COUNT` u64 counters.
-    let p = unsafe {
-        (crate::host().sift_dsm_try)(c"sift_exec_late_stats_1".as_ptr(), size_of::<LateStatsBank>(), exec_late_dsm_init)
-            .cast::<LateStatsBank>()
-    };
-    if p.is_null() {
-        LATE_STATS_UNAVAILABLE.store(true, Ordering::Release);
-    } else {
-        LATE_STATS_SHARED.store(p, Ordering::Release);
-    }
-    unsafe { p.as_ref() }.unwrap_or(&LOCAL_LATE_STATS)
 }
 
 #[cfg(feature = "testing")]

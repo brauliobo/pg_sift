@@ -43,16 +43,11 @@ struct ElemPatchRowCtx<'a> {
     elem_count: u32,
     has_elem: bool,
 }
-struct MatchGroupCtx<'a> {
-    cols: &'a [SiftColDef],
-    parent: c_int,
-    matched: bool,
-}
 use crate::leaf::index_access::{
     LiveFacts, sift_r3_pg_live_elem_enum_add, sift_r3_pg_live_elem_finish_facts, sift_r3_pg_live_elem_is_group_replace,
     sift_r3_pg_live_elem_meas_add_f8, sift_r3_pg_live_elem_meas_add_i64, sift_r3_pg_live_elem_pag_cell_size,
     sift_r3_pg_live_elem_part_ncols, sift_r3_pg_live_elem_point_int, sift_r3_pg_live_elem_point_str,
-    sift_r3_pg_live_elem_walk_group, sift_r3_pg_live_elem_walk_row_patches,
+    sift_r3_pg_live_elem_walk_row_patches,
 };
 fn elem_cube_parent(cols: &[SiftColDef], cd: &CSiftPreaggCubeDesc) -> c_int {
     cd.dim_leaf[..usize::from(cd.ndims)]
@@ -64,41 +59,26 @@ fn elem_cube_parent(cols: &[SiftColDef], cd: &CSiftPreaggCubeDesc) -> c_int {
         .find(|&parent| parent >= 0)
         .unwrap_or(-1)
 }
-unsafe extern "C" fn match_group_cb(
-    leaf_idx: u16,
-    _kind: u32,
-    is_elem: bool,
-    _elem_idx: u32,
-    _elem_count: u32,
-    _cell: *const CSiftCell,
-    ctx: *mut c_void,
-) {
-    unsafe {
-        let mc = &mut *ctx.cast::<MatchGroupCtx<'_>>();
-        mc.matched |=
-            is_elem && mc.cols.get(usize::from(leaf_idx)).is_some_and(|col| i32::from(col.parent) == mc.parent);
-    }
-}
 pub(crate) fn elem_patch_matches_group_rs(
     o: &GranuleOffer<'_>,
     cd: Option<&CSiftPreaggCubeDesc>,
     patch: Option<&sift_pg_base::abi::sift_types::CSiftColDeltaPatch>,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let Some(cd) = cd else { return Ok(false) };
-        let Some(patch) = patch else { return Ok(false) };
-        if !sift_r3_pg_live_elem_is_group_replace(&*ptr::from_ref(patch).cast()) {
-            return Ok(false);
-        }
-        let cols = o.columns();
-        let parent = elem_cube_parent(cols, cd);
-        if parent < 0 {
-            return Ok(false);
-        }
-        let mut mc = MatchGroupCtx { cols, parent, matched: false };
-        call_eb(|eb| sift_r3_pg_live_elem_walk_group(patch, match_group_cb, &mut mc, eb))?;
-        Ok(mc.matched)
+    let (Some(cd), Some(patch)) = (cd, patch) else { return Ok(false) };
+    if !sift_r3_pg_live_elem_is_group_replace(patch) {
+        return Ok(false);
     }
+    let cols = o.columns();
+    let parent = elem_cube_parent(cols, cd);
+    if parent < 0 {
+        return Ok(false);
+    }
+    let mut matched = false;
+    sift_pg_f2_storage::manifest::col_delta_idx::sift_rs_cdi_walk_group(patch, |leaf_idx, _, is_elem, _, _, _| {
+        matched |= is_elem && cols.get(usize::from(leaf_idx)).is_some_and(|col| i32::from(col.parent) == parent);
+        Ok(())
+    })?;
+    Ok(matched)
 }
 
 unsafe extern "C" fn collect_row_cb(
@@ -233,9 +213,9 @@ fn find_or_add_group(
 ) -> Result<(u32, bool), sift_host::SiftError> {
     Ok(unsafe {
         let nd = usize::from(cd.ndims);
-        let cells = sift_pg_base::guard::opt_slice(gran.cells.cast::<u8>(), (gran.ncells as usize) * csize);
+        let existing = opt_slice(gran.cells.cast::<u8>(), (gran.ncells as usize) * csize);
         for c in search_start..gran.ncells as usize {
-            let gr = &*cells[c * csize..].as_ptr().cast::<CSiftPreaggGroupHdr>();
+            let gr = &*existing[c * csize..].as_ptr().cast::<CSiftPreaggGroupHdr>();
             if gr.dim_null_mask == nullmask && gr.keys[..nd] == key[..nd] {
                 return Ok((c as u32, false));
             }
@@ -249,13 +229,9 @@ fn find_or_add_group(
         }
         let idx = gran.ncells;
         gran.ncells += 1;
-        let off = (idx as usize) * csize;
-        let hsz = size_of::<CSiftPreaggGroupHdr>();
-        let cell_buf = &mut sift_pg_base::guard::opt_slice_mut(gran.cells.cast::<u8>(), off + csize)[off..];
-        let (hdr_bytes, pay_bytes) = cell_buf.split_at_mut(hsz);
-        let payload =
-            sift_pg_base::guard::opt_slice_mut(pay_bytes.as_mut_ptr().cast::<MaybeUninit<u8>>(), pay_bytes.len());
-        CSiftPreaggGroupHdr::init_live_cell(&mut *hdr_bytes.as_mut_ptr().cast(), payload, nullmask, &key[..nd]);
+        let all = sift_pg_base::guard::opt_slice_mut(gran.cells.cast::<MaybeUninit<u8>>(), (idx as usize + 1) * csize);
+        let (hdr, payload) = all[(idx as usize) * csize..].split_at_mut(size_of::<CSiftPreaggGroupHdr>());
+        CSiftPreaggGroupHdr::init_live_cell(&mut *hdr.as_mut_ptr().cast(), payload, nullmask, &key[..nd]);
 
         (idx, true)
     })
@@ -543,18 +519,18 @@ pub(crate) fn sift_r3_rs_preagg_elem_live_replay_row(
                 }
             }
             let (cell_idx, created) = find_or_add_group(cd, csize, gran.reborrow(), cap, search_start, nullmask, &key)?;
-            let off = cell_idx as usize * csize;
-            let cell = &mut sift_pg_base::guard::opt_slice_mut(gran.cells.cast::<u8>(), off + csize)[off..];
+            let cell_off = cell_idx as usize * csize;
+            let cell = &mut sift_pg_base::guard::opt_slice_mut(gran.cells.cast::<u8>(), cell_off + csize)[cell_off..];
             if created && reads_dist != 0 {
                 for d in 0..usize::from(cd.ndistinct) {
                     if ((reads_dist >> d) & 1) == 0 || dist_nulls[d] {
                         continue;
                     }
-                    let rref = &mut *cell[cd.dist_offset(d)..].as_mut_ptr().cast::<SiftPreaggDistRef>();
+                    let rref = crate::preagg::cells::view::cell_at_mut::<SiftPreaggDistRef>(cell, cd.dist_offset(d));
                     append_patched_i64_dist(gran.reborrow(), rref, dist_vals[d])?;
                 }
             }
-            (*cell.as_mut_ptr().cast::<CSiftPreaggGroupHdr>()).row_count += 1;
+            crate::preagg::cells::view::cell_at_mut::<CSiftPreaggGroupHdr>(cell, 0).row_count += 1;
             let mut eslot = -1i32;
             if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
                 let leaf = cd.enum_leaf as usize;
@@ -650,10 +626,10 @@ pub(crate) fn sift_r3_rs_preagg_elem_live_replay_row(
             }
         }
         if per_fact {
+            let cells = sift_pg_base::guard::opt_slice_mut(gran.cells.cast::<u8>(), (gran.ncells as usize) * csize);
             for (cell_idx, facts) in &rfa {
                 let off = (*cell_idx as usize) * csize;
-                let cell = &mut sift_pg_base::guard::opt_slice_mut(gran.cells.cast::<u8>(), off + csize)[off..];
-                sift_r3_pg_live_elem_finish_facts(cd, cell, facts);
+                sift_r3_pg_live_elem_finish_facts(cd, &mut cells[off..off + csize], facts);
             }
         }
         Ok(true)

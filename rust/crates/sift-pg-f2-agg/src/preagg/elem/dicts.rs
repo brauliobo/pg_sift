@@ -9,7 +9,7 @@ use sift_f2_agg::bound_agg::{BoundAgg, DistSource};
 use sift_host::SiftError;
 use sift_pg_agg_abi::svec_typed::SvecMut;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec};
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::host::SiftDerivedListPart;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
@@ -141,12 +141,10 @@ pub(crate) fn put_dict_vals(
                     .map(|kd| &kd.d)
                     .filter(|d| !d.off.is_null() && !d.bytes.is_null())
                     .ok_or_else(code_past_dictionary)?;
-                let offs = opt_slice(d.off, d.n as usize + 1);
+                let dv = sift_pg_agg_exec::views::DictView::new(d);
                 for (x, &val) in xs[row..].iter_mut().zip(vals) {
-                    let code = dict_code(val, d)? as usize;
-                    let (start, end) = (offs[code], offs[code + 1]);
-                    let bytes = &opt_slice(d.bytes, end as usize)[start as usize..];
-                    x.write(make_strview(bytes.as_ptr(), end - start));
+                    let s = dv.entry(dict_code(val, d)? as usize);
+                    x.write(make_strview(s));
                 }
             }
             mut dst => {

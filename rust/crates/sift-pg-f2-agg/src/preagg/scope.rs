@@ -65,44 +65,44 @@ pub fn sift_agg_preagg_scope_bind(
         weights: ptr::from_ref(weights).cast(),
     })
 }
-pub unsafe extern "C" fn sift_agg_preagg_scope_cell_mult(
-    sb: *const CSiftPreaggScopeBind,
-    cd: *const CSiftPreaggCubeDesc,
-    dicts: *const CSiftKeyDict,
-    grp: *const CSiftPreaggGroupHdr,
+pub extern "C" fn sift_agg_preagg_scope_cell_mult(
+    sb: Option<&CSiftPreaggScopeBind>,
+    cd: Option<&CSiftPreaggCubeDesc>,
+    dicts: Option<&[CSiftKeyDict; SIFT_PREAGG_MAX_DIMS]>,
+    grp: Option<&CSiftPreaggGroupHdr>,
 ) -> u32 {
-    unsafe {
-        if sb.is_null() {
-            return 1;
-        }
-        let sbr = &*sb;
-        if sbr.mode == SIFT_PSCOPE_NONE || sbr.weights.is_null() {
-            return 1;
-        }
-        if cd.is_null() || grp.is_null() || sbr.scope_dim < 0 {
-            return 0;
-        }
-        let sd = sbr.scope_dim as usize;
-        let (gr, cdr) = (&*grp, &*cd);
-        if sd >= SIFT_PREAGG_MAX_DIMS || ((gr.dim_null_mask >> sd) & 1) != 0 {
-            return 0;
-        }
-        let w = if cdr.dim_kind[sd] == SIFT_PDIM_DICT32 {
-            if dicts.is_null() {
-                return 0;
-            }
-            let d = &sift_pg_base::guard::opt_slice(dicts, sd + 1)[sd].d;
-            let key = gr.keys[sd];
-            if key < 0 || (key as u64) >= u64::from(d.n) || d.off.is_null() || d.bytes.is_null() {
-                return 0;
-            }
-            let dict = sift_pg_agg_exec::views::DictView::new(d);
-            sift_agg_scope_weight_str(&*sbr.weights, dict.entry(key as usize))
-        } else {
-            sift_agg_scope_weight_i64(&*sbr.weights, gr.keys[sd])
-        };
-        if sbr.mode == SIFT_PSCOPE_MEMBERSHIP { u32::from(w > 0) } else { w }
+    let Some(sbr) = sb else {
+        return 1;
+    };
+    if sbr.mode == SIFT_PSCOPE_NONE || sbr.weights.is_null() {
+        return 1;
     }
+    let (Some(cdr), Some(gr)) = (cd, grp) else {
+        return 0;
+    };
+    let Ok(sd) = usize::try_from(sbr.scope_dim) else {
+        return 0;
+    };
+    if sd >= SIFT_PREAGG_MAX_DIMS || ((gr.dim_null_mask >> sd) & 1) != 0 {
+        return 0;
+    }
+    // SAFETY: `sbr.weights` is non-null and live when `sbr.mode != SIFT_PSCOPE_NONE`.
+    let weights = unsafe { &*sbr.weights };
+    let w = if cdr.dim_kind[sd] == SIFT_PDIM_DICT32 {
+        let Some(dicts) = dicts else {
+            return 0;
+        };
+        let d = &dicts[sd].d;
+        let key = gr.keys[sd];
+        if key < 0 || (key as u64) >= u64::from(d.n) || d.off.is_null() || d.bytes.is_null() {
+            return 0;
+        }
+        let dict = sift_pg_agg_exec::views::DictView::new(d);
+        sift_agg_scope_weight_str(weights, dict.entry(key as usize))
+    } else {
+        sift_agg_scope_weight_i64(weights, gr.keys[sd])
+    };
+    if sbr.mode == SIFT_PSCOPE_MEMBERSHIP { u32::from(w > 0) } else { w }
 }
 pub unsafe extern "C" fn sift_agg_preagg_scope_scale_cell(
     sb: Option<&CSiftPreaggScopeBind>,

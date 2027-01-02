@@ -297,7 +297,9 @@ pub(crate) fn stored_residual_inner<'a>(
                 clause.cast::<sift_abi::PgNode>().as_ref(),
                 ri.indpred.cast::<sift_abi::PgList>().as_ref(),
             )? {
-                residual.vqual = pg_lappend(residual.vqual.cast(), clause.cast())?.cast();
+                residual.vqual =
+                    pg_lappend(residual.vqual.cast::<sift_abi::PgList>().as_mut(), ptr::NonNull::new(clause.cast()))?
+                        .map_or(ptr::null_mut(), |p| p.as_ptr().cast());
                 if (i as c_int) < sr.vqual_prune_n {
                     residual.vqual_prune_n += 1;
                 }
@@ -466,7 +468,7 @@ fn stored_dv(
             return Ok(NonNull::new(stored.dv.cast_mut().cast()));
         }
         let reader = sift_pg_col::host::types::PartReader::borrow(&*o.record().rel, o.record().part.cast())?;
-        let dir = sift_r3_part_granule_dir(reader)?.into_raw().cast_const().cast::<c_void>();
+        let dir_ptr: *const sift_abi::ffi::CSiftGranuleDesc = sift_r3_part_granule_dir(reader)?.into_raw().cast();
         if stored.dv_cx.is_null() {
             stored.dv_cx =
                 call_eb(|eb| sift_f2agg_mcxt_create(stored.open_cx, c"sift packed preagg delete vector".as_ptr(), eb))?;
@@ -483,15 +485,9 @@ fn stored_dv(
             let ph = &*part.cast::<sift_pg_f2_storage::storage::abi::base::CPartHeaderData>();
             let oh = &*o.record().part.cast::<sift_pg_f2_storage::storage::abi::base::CPartHeaderData>();
             let (ng, nrows) = if batch_dv { (ph.ngranules, ph.nrows) } else { (oh.ngranules, oh.nrows) };
-            let dptr = if batch_dv {
-                let g0 = derived_payload_base_granule(rr) as usize;
-                sift_pg_base::guard::opt_slice(dir.cast::<sift_abi::ffi::CSiftGranuleDesc>(), g0 + 1)[g0..]
-                    .as_ptr()
-                    .cast()
-            } else {
-                dir
-            };
-            Ok(pp_preagg_packed_dv(&*stored.index, rr, &*part, dptr.as_ref(), u64::from(ng), nrows)?.cast())
+            let dir_sl = opt_slice(dir_ptr, oh.ngranules as usize);
+            let dref = if batch_dv { dir_sl.get(derived_payload_base_granule(rr) as usize) } else { dir_sl.first() };
+            Ok(pp_preagg_packed_dv(&*stored.index, rr, &*part, dref, u64::from(ng), nrows)?.cast())
         })();
         drop(_old_mcxt);
         let dv_io = dv_res?;

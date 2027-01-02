@@ -203,9 +203,11 @@ fn plan_scan_quals(quals: Option<&sift_abi::PgList>) -> Result<Option<ScanQuals>
                 if lhs.kind == 5 && lhs.subkind > 0 {
                     param_atts.push(lhs.subkind);
                 }
-                bound = pg_lappend(bound.cast(), copy.cast())?.cast();
+                bound = pg_lappend(bound.cast::<sift_abi::PgList>().as_mut(), ptr::NonNull::new(copy.cast()))?
+                    .map_or(ptr::null_mut(), |p| p.as_ptr().cast());
             } else {
-                bound = pg_lappend(bound.cast(), q.cast())?.cast();
+                bound = pg_lappend(bound.cast::<sift_abi::PgList>().as_mut(), ptr::NonNull::new(q.cast()))?
+                    .map_or(ptr::null_mut(), |p| p.as_ptr().cast());
             }
         }
         Ok(Some(ScanQuals { clauses: ptr::NonNull::new(bound.cast()), param_atts }))

@@ -45,7 +45,7 @@ fn put_elems(
             SiftArrStep::Null => {}
             SiftArrStep::Text(bytes) => {
                 bit_set(valid, at);
-                sval[at as usize] = make_strview(bytes.as_ptr().cast(), bytes.len() as u32);
+                sval[at as usize] = make_strview(bytes);
             }
             SiftArrStep::Integer(v) => {
                 bit_set(valid, at);
@@ -102,9 +102,11 @@ impl Pull {
             let valid = self.gran_cx.alloc_huge(valid_words * size_of::<u64>(), 8, true)?.cast::<u64>();
             let valid_sl = opt_slice_mut(valid, valid_words);
             let (ival_sl, sval_sl) = if text {
-                (&mut [][..], opt_slice_mut(data.as_ptr().cast::<CSiftStrView>(), total as usize))
+                let s_ptr: *mut CSiftStrView = data.as_ptr().cast();
+                (&mut [][..], opt_slice_mut(s_ptr, total as usize))
             } else {
-                (opt_slice_mut(data.as_ptr().cast::<i64>(), total as usize), &mut [][..])
+                let i_ptr: *mut i64 = data.as_ptr().cast();
+                (opt_slice_mut(i_ptr, total as usize), &mut [][..])
             };
             for (r, img_cell) in imgs.iter().enumerate().take(n as usize) {
                 let is_doc = ((doc_valid_sl[r >> 6] >> (r & 63)) & 1) != 0;
@@ -151,7 +153,7 @@ impl Pull {
                 let copy = if isnull {
                     ptr::null_mut()
                 } else {
-                    pg_mcxt_alloc(None, len.max(1), 0, false)?.into_raw().cast::<core::ffi::c_void>().cast::<u8>()
+                    pg_mcxt_alloc(None, len.max(1), 0, false)?.into_raw().cast::<u8>()
                 };
                 if !isnull && len > 0 {
                     copy_opt(ptr::with_exposed_provenance(patch.val_bits as usize), copy, len);
@@ -164,9 +166,9 @@ impl Pull {
 
     pub(crate) fn image_group(&mut self, g: usize) -> Result<(), SiftError> {
         let n = self.granule.n as usize;
-        let img = self.gran_cx.alloc_zeroed::<CSiftStrCell>(n.max(1))?;
-        let tag = self.gran_cx.alloc_zeroed::<u8>(n.max(1))?;
-        let (imgs, tags) = unsafe { (opt_slice_mut(img, n), opt_slice_mut(tag, n)) };
+        let gran_cx = self.gran_cx;
+        let imgs = gran_cx.alloc_zeroed_slice::<CSiftStrCell>(n)?;
+        let tags = gran_cx.alloc_zeroed_slice::<u8>(n)?;
         self.read_images(self.groups[g].spec.leaf, imgs, tags)?;
         self.image_elems(g, imgs, tags)
     }

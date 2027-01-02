@@ -142,6 +142,10 @@ fn bind_one_fcol(
     }
 }
 impl SiftPreaggFcols {
+    #[inline]
+    pub(crate) fn spec(&self) -> &CSiftAggSpec {
+        unsafe { &*self.spec }
+    }
     fn clause(&self, idx: c_int) -> Option<&[CSiftPred]> {
         let i = usize::try_from(idx).ok()?;
         let nf = self.nfilters.max(0) as usize;
@@ -156,28 +160,26 @@ fn bind_clause(
     preds: &[CSiftPred],
     fcol_dim_of: &mut [c_int],
 ) -> bool {
-    unsafe {
-        let mut bound = [0i32; SIFT_CLAUSE_MAX_PREDS];
-        for (p, pred) in preds.iter().enumerate() {
-            let c = pred.vec;
-            if c < 0 || c >= fr.nfcols {
-                return false;
-            }
-            let cur = fcol_dim_of[c as usize];
-            let fc = &(*fr.spec).fcol[c as usize];
-            bound[p] = if cur != -1 {
-                cur
-            } else if let Some(dim) = bind_one_fcol(fc, &first, o, cd) {
-                dim
-            } else {
-                return false;
-            };
+    let mut bound = [0i32; SIFT_CLAUSE_MAX_PREDS];
+    for (p, pred) in preds.iter().enumerate() {
+        let c = pred.vec;
+        if c < 0 || c >= fr.nfcols {
+            return false;
         }
-        for (pred, dim) in preds.iter().zip(bound) {
-            fcol_dim_of[pred.vec as usize] = dim;
-        }
-        true
+        let cur = fcol_dim_of[c as usize];
+        let fc = &fr.spec().fcol[c as usize];
+        bound[p] = if cur != -1 {
+            cur
+        } else if let Some(dim) = bind_one_fcol(fc, &first, o, cd) {
+            dim
+        } else {
+            return false;
+        };
     }
+    for (pred, dim) in preds.iter().zip(bound) {
+        fcol_dim_of[pred.vec as usize] = dim;
+    }
+    true
 }
 pub(crate) fn sift_agg_preagg_bind_cond_agg(
     pa: &CSiftAggPreagg,
@@ -233,18 +235,17 @@ pub(crate) fn sift_agg_preagg_bind_agg_filter(
             *mode = SIFT_CELL_AGG_DIRECT;
             return Ok(bound);
         }
-        let Some(fr) = pa.fc.cast::<SiftPreaggFcols>().as_ref() else { return Ok(false) };
+        let Some(fr) = pa.fcols() else { return Ok(false) };
         let idx = fclause - 1;
         let Some(preds) = fr.clause(idx) else { return Ok(false) };
         let bit = 1u64 << idx;
-        let first =
-            |att: i32| (!pa.first.is_null() && att >= 0).then(|| opt_slice(pa.first, att as usize + 1)[att as usize]);
+        let first = |att: i32| pa.first_att(att);
         if bound && bind_clause(fr, first, o, cd, preds, opt_slice_mut(pb.fcol_dim, fr.nfcols as usize)) {
             pb.eval_fclause_mask |= bit;
             *mode = CELL_FILTER;
             return Ok(true);
         }
-        if allow_residual && zone::clause_provable(&*fr.spec, first, o.columns(), preds)? {
+        if allow_residual && zone::clause_provable(fr.spec(), first, o.columns(), preds)? {
             *agg = CPaAggBind { src: crate::consts::ASRC_RESIDUAL, idx, leaf: -1, ..Default::default() };
             pb.residual_fclause_mask |= bit;
             *mode = CELL_SKIP;

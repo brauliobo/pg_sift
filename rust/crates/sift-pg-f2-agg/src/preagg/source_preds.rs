@@ -45,7 +45,9 @@ impl PlanPredQuery<'_> {
             let pset = if self.psets.is_null() {
                 (o.pred_set(k)).map_or(core::ptr::null_mut(), core::ptr::from_mut)
             } else {
-                self.psets.wrapping_add(k)
+                sift_pg_base::guard::opt_slice_mut(self.psets, self.preds.len())
+                    .get_mut(k)
+                    .map_or(core::ptr::null_mut(), core::ptr::from_mut)
             };
             match zone {
                 None => true,

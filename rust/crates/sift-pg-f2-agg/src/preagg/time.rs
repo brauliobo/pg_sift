@@ -14,7 +14,6 @@ use sift_pg_agg_plan::plan::qual::time_bounds::CSiftTimeBound;
 pub use sift_pg_f2_storage::host::CSiftPreaggQual;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValUnion, SiftColValue};
-use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 const _: () = {
     assert!(size_of::<CSiftPreaggQual>() == 144);
 };
@@ -111,7 +110,7 @@ fn qual_pred_safe(pb: &CPartBind, o: &GranuleOffer<'_>, qr: &CSiftPreaggQual) ->
             return Ok(false);
         }
         let phys = o.leaf(col);
-        if phys < 0 || sift_f2_exc_has(pb.exc.cast(), pb.nexc, o.g(), phys) {
+        if phys < 0 || pb.has_exc(o.g(), phys) {
             return Ok(false);
         }
         let Some(section) = core::ptr::NonNull::new((o.record().part).cast_mut())

@@ -406,7 +406,7 @@ fn soa_eval_chunk_mask(
 pub(crate) fn sift_agg_preagg_fold_soa(
     state: &sift_abi::handles::SiftAggPreagg,
     block: &sift_abi::HostPreaggBlock,
-    fv: &CellFold<'_>,
+    fv: &mut CellFold<'_>,
     or: &GranuleOffer<'_>,
     soar: &CSiftPreaggSoaGran,
 ) -> Result<bool, sift_host::SiftError> {
@@ -424,7 +424,6 @@ pub(crate) fn sift_agg_preagg_fold_soa(
         )?;
         let cdr = fv.cd;
         let naggs = fv.naggs.max(0) as usize;
-        let nkeys = fv.key_dim.len();
         let has_preds = !or.preds().is_empty() || bind.nquals > 0;
         let mut sel = [0u32; VEC_LEN];
         let mut agg_info_buf = [CCellsAggInfo::default(); 64];
@@ -471,25 +470,23 @@ pub(crate) fn sift_agg_preagg_fold_soa(
             }
             let all_pass = nout == chunk;
             let mut used_dict32 = false;
-            let (dims, types, scales, data) = (fv.key_dim, fv.key_type, fv.key_scale, opt_slice(fv.kb_data, nkeys));
-            let vectors = opt_slice_mut(fv.kb_vec.cast::<MaybeUninit<CSiftVec>>(), nkeys);
-            let pointers = opt_slice_mut(fv.kb_vp.cast::<MaybeUninit<*mut CSiftVec>>(), nkeys);
-            let validity = opt_slice_mut(fv.kb_valid.cast::<MaybeUninit<[u64; VEC_WORDS]>>(), nkeys);
-            let null_flags = opt_slice_mut(fv.kb_any_null.cast::<MaybeUninit<bool>>(), nkeys);
             let nulls = opt_slice(soar.dim_null_mask, total);
 
-            for (i, &d) in dims.iter().enumerate() {
-                let valid = validity[i].write([0; VEC_WORDS]);
-                let any_null = null_flags[i].write(false);
-                let ktype = types[i];
-                let kscale = scales[i] as i16;
-                let kdata = data[i];
+            for (i, &d) in fv.key_dim.iter().enumerate() {
+                let valid = &mut fv.kb_valid[i];
+                *valid = [0; VEC_WORDS];
+                let any_null = &mut fv.kb_any_null[i];
+                *any_null = false;
+                let ktype = fv.key_type[i];
+                let kscale = fv.key_scale[i] as i16;
+                let kdata = fv.kb_data[i];
                 let dict_ptr = if d >= 0 && ktype == SVEC_DICT32 {
                     ptr::from_ref(&fv.dict[d as usize].d).cast()
                 } else {
                     ptr::null()
                 };
-                let vec_i = vectors[i].write(CSiftVec::from_parts(CSiftVecParts {
+                let vec_i = &mut fv.kb_vec[i];
+                *vec_i = CSiftVec::from_parts(CSiftVecParts {
                     data: kdata.cast(),
                     valid: ptr::null_mut(),
                     sel: ptr::null_mut(),
@@ -503,8 +500,8 @@ pub(crate) fn sift_agg_preagg_fold_soa(
                     typid: 0,
                     typlen: 0,
                     typbyval: false,
-                })?);
-                pointers[i].write(vec_i);
+                })?;
+                fv.kb_vp[i] = ptr::from_mut(vec_i);
                 if d < 0 {
                     continue;
                 }
@@ -534,7 +531,8 @@ pub(crate) fn sift_agg_preagg_fold_soa(
                             continue;
                         }
                     }
-                    let dst = opt_slice_mut(kdata.cast::<MaybeUninit<u32>>(), nout);
+                    let dst_ptr: *mut MaybeUninit<u32> = kdata.cast();
+                    let dst = opt_slice_mut(dst_ptr, nout);
                     for (m, row) in selected {
                         dst[m].write(row.map_or(dict.n, |r| dim_u32[r]));
                     }
@@ -557,7 +555,8 @@ pub(crate) fn sift_agg_preagg_fold_soa(
                         })?;
                         continue;
                     }
-                    let dst = opt_slice_mut(kdata.cast::<MaybeUninit<i64>>(), nout);
+                    let dst_ptr: *mut MaybeUninit<i64> = kdata.cast();
+                    let dst = opt_slice_mut(dst_ptr, nout);
                     for (m, row) in selected {
                         if let Some(r) = row {
                             dst[m].write(dim_i64[r]);
@@ -570,9 +569,8 @@ pub(crate) fn sift_agg_preagg_fold_soa(
                     ..vec_i.parts()
                 })?;
             }
-            let kb_vecs = opt_slice_mut(fv.kb_vec, nkeys);
-            for (i, vec_i) in kb_vecs.iter_mut().enumerate() {
-                if dims[i] >= 0 && !fv.bin_out[i].is_null() {
+            for (i, vec_i) in fv.kb_vec.iter_mut().enumerate() {
+                if fv.key_dim[i] >= 0 && !fv.bin_out[i].is_null() {
                     crate::preagg::cells::sift_f2e_pg_cells_kb_bin_key(state, block, i as i32, vec_i)?;
                 }
             }
@@ -583,7 +581,7 @@ pub(crate) fn sift_agg_preagg_fold_soa(
             crate::leaf::ops::sift_f2e_pg_group_update_cells_prov(
                 fv.group,
                 nout as u16,
-                fv.kb_vp,
+                fv.kb_vp.as_mut_ptr(),
                 ptr::null(),
                 fold_acc,
                 0,

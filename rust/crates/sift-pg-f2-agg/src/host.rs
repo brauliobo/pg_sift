@@ -3,9 +3,9 @@ use std::sync::OnceLock;
 pub struct F2AggHost {
     pub sift_cache_adopt_in: unsafe extern "C" fn(*mut sift_abi::HostMemCtx, *mut sift_abi::HostMemCtx),
     pub sift_cache_delete_context: unsafe extern "C" fn(*mut sift_abi::HostMemCtx),
-    pub sift_cache_room: unsafe extern "C" fn(usize) -> bool,
+    pub sift_cache_room: extern "C" fn(usize) -> bool,
     pub sift_cache_tick: extern "C" fn() -> u64,
-    pub sift_catalog: unsafe extern "C" fn() -> *const sift_pg_base::abi::sift_types::CSiftCatalog,
+    pub sift_catalog: extern "C" fn() -> *const sift_pg_base::abi::sift_types::CSiftCatalog,
     pub sift_col_shape_test: unsafe extern "C" fn(
         *const sift_pg_core::sys::root::col::abi::SiftColDef,
         u32,
@@ -41,7 +41,7 @@ pub struct F2AggHost {
     pub sift_progress_inputs: fn(i32, u32),
     pub sift_rs_r3_horizon_read_guard:
         unsafe fn(&sift_abi::HostRel, *mut bool, *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
-    pub sift_rs_r3_mem_init: unsafe fn(
+    pub sift_rs_r3_mem_init: fn(
         *mut sift_pg_base::abi::engine::CMemTracker,
         *const core::ffi::c_char,
         *mut sift_abi::HostMemCtx,

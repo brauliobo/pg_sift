@@ -283,19 +283,17 @@ pub(crate) fn dist_zones_ok(
         if o.gd().is_none() {
             return Ok(false);
         }
-        unsafe {
-            if !*loaded {
-                *zones = sift_agg_preagg_read_zones(o, leaf)?
-                    .and_then(|z| (!z.is_empty()).then(|| ptr::NonNull::from(z).cast()));
-                *loaded = true;
-            }
-            let Some(z) = crate::two::core::abi::zone_at(*zones, o.g()) else { return Ok(false) };
-            if sift_f2_exc_has(pbind.exc.cast(), pbind.nexc, o.g(), leaf) {
-                return Ok(false);
-            }
-            if z.nnull != o.granule_rows() && (z.nnull != 0 || !zone_has_int_range(z) || z.min_bits != z.max_bits) {
-                return Ok(false);
-            }
+        if !*loaded {
+            *zones = sift_agg_preagg_read_zones(o, leaf)?
+                .and_then(|z| (!z.is_empty()).then(|| ptr::NonNull::from(z).cast()));
+            *loaded = true;
+        }
+        let Some(z) = crate::two::core::abi::zone_at(*zones, o.g()) else { return Ok(false) };
+        if crate::preagg::dist::verify::pred_bind_has_exc(pbind, o.g(), leaf) {
+            return Ok(false);
+        }
+        if z.nnull != o.granule_rows() && (z.nnull != 0 || !zone_has_int_range(z) || z.min_bits != z.max_bits) {
+            return Ok(false);
         }
     }
     Ok(true)
