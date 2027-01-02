@@ -671,10 +671,10 @@ pub fn source_over_quals<'a>(
         mask: [0u64; SIFT_VEC_WORDS],
     }));
     crate::plan::host::pg::register_drop(cx.as_ptr(), rs_raw.cast(), drop_qual_source)?;
-    let wrapped =
-        crate::plan::s1::qual::wrap_filtered_source(Some(cx), inner, unsafe { PgRef::from_raw(rs_raw.cast()) })?;
     // SAFETY: `rs_raw` was just allocated by `Box::into_raw` and is uniquely accessible here.
-    let rs = unsafe { &mut *rs_raw };
+    let (wrapped, rs) = unsafe {
+        (crate::plan::s1::qual::wrap_filtered_source(Some(cx), inner, PgRef::from_raw(rs_raw.cast()))?, &mut *rs_raw)
+    };
     let held_column = |col: &sift_pg_agg_exec::shared::plan::abi_unnest::CSiftAggInCol| {
         Ok(rs.inp.col[..rs.inp.ncols as usize]
             .iter()

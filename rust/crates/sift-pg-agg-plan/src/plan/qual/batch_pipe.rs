@@ -129,33 +129,32 @@ impl QualPipeHost for S1QualPipeHost<'_> {
     }
     fn bq_add_step(&self, clause: u64) -> Result<(), SiftError> {
         let cx = self.context()?;
-        // SAFETY: `self.bq` is live for the duration of `run_bq_open`.
-        let bq = unsafe { &mut *self.bq };
         let ql = ast::single_item_list(clause)?;
-        let input = ptr::from_mut(&mut *bq.input).cast();
-        let out =
-            crate::plan::s1::qual::qual_context_zero(Some(cx), unsafe { PgRef::from_raw(node_ptr(clause)) }, unsafe {
-                PgRef::from_raw(input)
-            })?;
-        // SAFETY: the list was just made in the context of the filter.
-        let list: PgListRef<'_, PgNode> = unsafe { PgListRef::from_raw(u64_const(ql)) };
-        let slot = out.1 as i64 as i32;
-        let program = if bq_machine_eligible(clause)? {
-            let words = crate::plan::s1::qual::compile_machine(Some(cx), ql, input.expose_provenance() as u64)?;
-            // SAFETY: the program was just made in the context of the filter.
-            unsafe { PgRef::from_raw(node_ptr(words)) }
-        } else {
-            None
-        };
-        let pg = if program.is_none() { Some(pgqual_open(cx, list, &mut bq.input, None)?) } else { None };
-        let _ = ast::free_list(unsafe { PgRef::from_raw(node_ptr(ql)) })?;
-        if slot < 0 {
-            return Err(SiftError::invalid("the scan decodes the column of a calendar step"));
+        // SAFETY: `self.bq` is live for the duration of `run_bq_open`, and all nodes belong to `cx`.
+        unsafe {
+            let bq = &mut *self.bq;
+            let input = ptr::from_mut(&mut *bq.input).cast();
+            let out = crate::plan::s1::qual::qual_context_zero(
+                Some(cx),
+                PgRef::from_raw(node_ptr(clause)),
+                PgRef::from_raw(input),
+            )?;
+            let list: PgListRef<'_, PgNode> = PgListRef::from_raw(u64_const(ql));
+            let slot = out.1 as i64 as i32;
+            let program = if bq_machine_eligible(clause)? {
+                let words = crate::plan::s1::qual::compile_machine(Some(cx), ql, input.expose_provenance() as u64)?;
+                PgRef::from_raw(node_ptr(words))
+            } else {
+                None
+            };
+            let pg = if program.is_none() { Some(pgqual_open(cx, list, &mut bq.input, None)?) } else { None };
+            let _ = ast::free_list(PgRef::from_raw(node_ptr(ql)))?;
+            if slot < 0 {
+                return Err(SiftError::invalid("the scan decodes the column of a calendar step"));
+            }
+            let step = PgRef::from_raw(node_ptr(out.0)).ok_or_else(|| SiftError::invariant("no calendar step"))?;
+            bq.steps.push(RustBqStep { program, pg, slot, step });
         }
-        // SAFETY: the step was just made in the context of the filter.
-        let step = unsafe { PgRef::from_raw(node_ptr(out.0)) };
-        let step = step.ok_or_else(|| SiftError::invariant("no calendar step"))?;
-        bq.steps.push(RustBqStep { program, pg, slot, step });
         Ok(())
     }
     fn bq_machine_runs_one(&self, clause: u64) -> Result<bool, SiftError> {
@@ -163,28 +162,31 @@ impl QualPipeHost for S1QualPipeHost<'_> {
         bq_machine_runs(unsafe { &(*self.bq).input }, clause)
     }
     fn bq_machine_open_slice(&self, clauses: &[u64]) -> Result<bool, SiftError> {
-        // SAFETY: `self.bq` is live during `run_bq_open`.
-        let bq = unsafe { &mut *self.bq };
         let trial = crate::plan::host::pg::small_context(self.cx.as_ptr(), c"sift batch qual program".as_ptr().cast())?;
         let ql = pg_list(clauses)?;
-        let input = ptr::from_mut(&mut *bq.input).expose_provenance() as u64;
-        let words = crate::plan::s1::qual::compile_machine(unsafe { PgRef::from_raw(trial) }, ql, input)?;
-        // SAFETY: the program lies in `trial`, which stays a child of the context of the filter.
-        let program = unsafe { PgRef::from_raw(node_ptr(words)) };
-        if program.is_some() {
-            bq.program = program;
-            Ok(true)
-        } else {
+        // SAFETY: `self.bq` is live during `run_bq_open`, and `program` lives in child context `trial`.
+        let ok = unsafe {
+            let bq = &mut *self.bq;
+            let input = ptr::from_mut(&mut *bq.input).expose_provenance() as u64;
+            let words = crate::plan::s1::qual::compile_machine(PgRef::from_raw(trial), ql, input)?;
+            let program = PgRef::from_raw(node_ptr(words));
+            if program.is_some() {
+                bq.program = program;
+            }
+            program.is_some()
+        };
+        if !ok {
             let _ = crate::plan::host::pg::delete_context(trial)?;
-            Ok(false)
         }
+        Ok(ok)
     }
     fn bq_machine_probe_slice(&self, clauses: &[u64]) -> Result<bool, SiftError> {
-        // SAFETY: `self.bq` is live during `run_bq_open`.
-        let input = unsafe { ptr::from_mut(&mut *(*self.bq).input) }.expose_provenance() as u64;
         let tr = crate::plan::host::pg::small_context(self.cx.as_ptr(), c"sift batch qual probe".as_ptr().cast())?;
-        let ok =
-            crate::plan::s1::qual::machine_eligible(unsafe { PgRef::from_raw(tr) }, pg_list(clauses)?, input, 0)? != 0;
+        // SAFETY: `self.bq` is live during `run_bq_open`.
+        let ok = unsafe {
+            let input = ptr::from_mut(&mut *(*self.bq).input).expose_provenance() as u64;
+            crate::plan::s1::qual::machine_eligible(PgRef::from_raw(tr), pg_list(clauses)?, input, 0)? != 0
+        };
         let _ = crate::plan::host::pg::delete_context(tr)?;
         Ok(ok)
     }
@@ -276,11 +278,16 @@ impl QualPipeHost for S1QualPipeHost<'_> {
         if is_txt {
             let batch = native_ast::copy(clause as *const _)?;
             let batch_p = node_ptr(batch);
-            let _ =
-                crate::plan::s1::qual::change_vars(unsafe { PgRef::from_raw(batch_p) }, self.relid, SIFT_AGG_BQ_RELID)?;
-            // SAFETY: `self.split_in` points to live `CSiftAggInput` during `run_split_quals`.
-            if self.root.is_none() || bq_plan_ok(self.root, unsafe { &*self.split_in.as_ptr().cast() }, batch)? {
-                let _ = crate::plan::s1::qual::append(self.split_out, unsafe { PgRef::from_raw(batch_p) })?;
+            // SAFETY: `batch_p` was just copied and `self.split_in` is live during `run_split_quals`.
+            if unsafe {
+                let b_ref = PgRef::from_raw(batch_p);
+                let _ = crate::plan::s1::qual::change_vars(b_ref, self.relid, SIFT_AGG_BQ_RELID)?;
+                let ok = self.root.is_none() || bq_plan_ok(self.root, &*self.split_in.as_ptr().cast(), batch)?;
+                if ok {
+                    let _ = crate::plan::s1::qual::append(self.split_out, b_ref)?;
+                }
+                ok
+            } {
                 return Ok(2);
             }
         }
@@ -412,25 +419,26 @@ pub fn bq_open<'a>(
     let host = S1QualPipeHost { bq: bq_raw, prepared, ..S1QualPipeHost::new(Some(cx)) };
     run_bq_open(&host, quals, ordered)?;
     // SAFETY: `bq_raw` was just allocated and the host no longer uses it.
-    let bq = unsafe { &mut *bq_raw };
-    let words = crate::plan::s1::qual::vexpr_ctx_new(cx_p)?;
-    // SAFETY: the expression context was just made in the context of the filter.
-    bq.vexpr_ctx = unsafe { PgRef::from_raw(words) };
-    let ncols = bq.input.ncols as usize;
-    bq.src.reserve(ncols);
-    bq.col.resize(ncols, FromZeros::new_zeroed());
-    bq.narrow.resize(ncols, ptr::null_mut());
-    for i in 0..ncols {
-        let Some(ci) = column(&bq.input.col[i])? else {
-            return Err(SiftError::invalid("the scan decodes the columns of its batch quals"));
-        };
-        bq.src.push(ci);
-        if bq.input.col[i].r#type == SVEC_I32 {
-            let bytes = (SIFT_VEC_LEN * size_of::<i32>() + SIFT_VEC_PAD) as u64;
-            bq.narrow[i] = crate::plan::host::pg::aligned(cx_p, bytes, 64, 0)?.cast();
+    unsafe {
+        let bq = &mut *bq_raw;
+        let words = crate::plan::s1::qual::vexpr_ctx_new(cx_p)?;
+        bq.vexpr_ctx = PgRef::from_raw(words);
+        let ncols = bq.input.ncols as usize;
+        bq.src.reserve(ncols);
+        bq.col.resize(ncols, FromZeros::new_zeroed());
+        bq.narrow.resize(ncols, ptr::null_mut());
+        for i in 0..ncols {
+            let Some(ci) = column(&bq.input.col[i])? else {
+                return Err(SiftError::invalid("the scan decodes the columns of its batch quals"));
+            };
+            bq.src.push(ci);
+            if bq.input.col[i].r#type == SVEC_I32 {
+                let bytes = (SIFT_VEC_LEN * size_of::<i32>() + SIFT_VEC_PAD) as u64;
+                bq.narrow[i] = crate::plan::host::pg::aligned(cx_p, bytes, 64, 0)?.cast();
+            }
         }
+        sift_pg_base::pg::planner::live(bq_raw)
     }
-    unsafe { sift_pg_base::pg::planner::live(bq_raw) }
 }
 pub fn bq_filter(bq: &mut RustBq<'_>, bs: &mut CSiftBatchSel) -> Result<(), SiftError> {
     if bs.n_active == 0 {

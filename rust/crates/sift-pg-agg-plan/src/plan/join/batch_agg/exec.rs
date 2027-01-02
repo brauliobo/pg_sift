@@ -317,10 +317,9 @@ fn bagg_next_group<'pg>(
         bagg_run(st)?;
     }
     crate::plan::host::pg::clear_tuple(slot)?;
-    mcxt_reset(unsafe { PgRef::from_raw(st.eval_cx.cast()) })?;
-    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(st.eval_cx.cast()) };
     let sl = crate::plan::host::pg::slot_info(slot, 0)?;
     let got = unsafe {
+        mcxt_reset(PgRef::from_raw(st.eval_cx.cast()))?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.eval_cx.cast());
         sift_pg_base::pg::pg_try_call(|| {
             join_host::ext::sift_agg_group_next(st.group.cast(), sl.values.cast(), sl.nulls.cast())
@@ -384,16 +383,17 @@ pub fn bagg_cscan_exec<'pg>(
             let qcx = join_host::structs::tail::executor(planner_node(&a), 0)?.0.as_ptr().cast();
             let nkeys = client::list_length(keys_in.cast()) as usize;
             let naggs = client::list_length(aggs_in.cast()) as usize;
-            let (raw, own_slot) = unsafe { pg_own_box(qcx, BaggState::new_zeroed()) }?;
-            let st = unsafe { &mut *raw };
-            st.own_slot = own_slot.cast();
-            st.node = node;
-            st.child = child;
-            st.in_slot = in_slot;
-            st.nkeys = nkeys;
-            st.naggs = naggs;
-            let (qcx_r, rdesc_r, er, cr, raw_r) = unsafe {
+            let (st, qcx_r, rdesc_r, er, cr, raw_r) = unsafe {
+                let (raw, own_slot) = pg_own_box(qcx, BaggState::new_zeroed())?;
+                let st = &mut *raw;
+                st.own_slot = own_slot.cast();
+                st.node = node;
+                st.child = child;
+                st.in_slot = in_slot;
+                st.nkeys = nkeys;
+                st.naggs = naggs;
                 (
+                    st,
                     PgRef::from_raw(qcx.cast()),
                     PgRef::from_raw(rdesc.cast()),
                     PgRef::from_raw(a.cast()),
@@ -419,9 +419,9 @@ pub fn bagg_cscan_exec<'pg>(
                 let Some(cx) = qcx_r else {
                     return Ok(ScanOutput::Done);
                 };
-                let (scale, attno) =
-                    setup_col(st, false, k, cx, 0, typid, dres, unsafe { PgRef::from_raw(expr.cast()) }, None, false)?;
                 unsafe {
+                    let (scale, attno) =
+                        setup_col(st, false, k, cx, 0, typid, dres, PgRef::from_raw(expr.cast()), None, false)?;
                     st.spec.keys.push(
                         executor,
                         CSiftAggCol {
@@ -447,9 +447,9 @@ pub fn bagg_cscan_exec<'pg>(
                 let Some(cx) = qcx_r else {
                     return Ok(ScanOutput::Done);
                 };
-                let (arg_r, filt_r) = unsafe { (PgRef::from_raw(arg.cast()), PgRef::from_raw(filt.cast())) };
-                let (scale, attno) = setup_col(st, true, j, cx, kind, atyp, dres, arg_r, filt_r, is_gen)?;
                 unsafe {
+                    let (arg_r, filt_r) = (PgRef::from_raw(arg.cast()), PgRef::from_raw(filt.cast()));
+                    let (scale, attno) = setup_col(st, true, j, cx, kind, atyp, dres, arg_r, filt_r, is_gen)?;
                     st.spec.calls.push(
                         executor,
                         CSiftAggCall {
@@ -494,25 +494,29 @@ pub fn bagg_cscan_exec<'pg>(
         }
         JoinScanStep::Rescan => {
             let cs = join_host::structs::tail::update_state(planner_node(&node.cast()), None, 0)?;
-            let child = unsafe { (&*cs[2].cast::<BaggState>()).child };
             unsafe {
-                sift_pg_base::pg::pg_try_call(|| join_host::ext::sift_agg_rescan_child(node.cast(), child.cast()))?
-            };
-            cb_bagg_batch_reset(unsafe { &mut *cs[2].cast::<BaggState>() })?;
+                let st = &mut *cs[2].cast::<BaggState>();
+                let child = st.child;
+                sift_pg_base::pg::pg_try_call(|| join_host::ext::sift_agg_rescan_child(node.cast(), child.cast()))?;
+                cb_bagg_batch_reset(st)?;
+            }
             Ok(ScanOutput::Done)
         }
         JoinScanStep::Explain => {
             let cs = join_host::structs::tail::update_state(planner_node(&node.cast()), None, 0)?;
-            let st = unsafe { &*cs[2].cast::<BaggState>() };
-            let kind_ptr = if !st.puller.prod.is_null() {
-                unsafe { (*st.puller.prod).kind }
-            } else if !st.puller.arm_pullers.is_null() {
-                c"SiftUnion".as_ptr()
-            } else {
-                c"Adapter".as_ptr()
+            let (st, kind_r, es_r) = unsafe {
+                let st = &*cs[2].cast::<BaggState>();
+                let kind_ptr = if !st.puller.prod.is_null() {
+                    (*st.puller.prod).kind
+                } else if !st.puller.arm_pullers.is_null() {
+                    c"SiftUnion".as_ptr()
+                } else {
+                    c"Adapter".as_ptr()
+                };
+                (st, PgRef::from_raw(kind_ptr.cast()), PgRef::from_raw(b.cast()))
             };
-            join_host::explain_text(b_r, c"Batch Input", unsafe { PgRef::from_raw(kind_ptr.cast()) })?;
-            if join_host::explainstate_analyze(unsafe { PgRef::from_raw(b.cast()) })? != 0 && st.ran {
+            join_host::explain_text(b_r, c"Batch Input", kind_r)?;
+            if join_host::explainstate_analyze(es_r)? != 0 && st.ran {
                 join_host::explain_count(b_r, c"Input Rows", st.rows_in)?;
                 join_host::explain_count(b_r, c"Direct Batches", st.puller.batches_direct)?;
                 if st.nfilters > 0 {

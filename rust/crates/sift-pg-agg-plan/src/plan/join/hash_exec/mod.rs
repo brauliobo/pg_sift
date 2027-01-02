@@ -573,7 +573,7 @@ pub(crate) fn cb_join_batch_next(st: &mut AggJoinState, out: &mut CSiftPipeBatch
         }
         join_host::reset_expr_context(ecxt)?;
         project_pair_to_slot(st, &pair, slot_r)?;
-        Ok(unsafe { PgRef::from_raw(scan_slot) })
+        Ok(opt_abi(Some(slot_r)))
     })
 }
 fn join_reset(st: &mut AggJoinState) -> Result<(), SiftError> {

@@ -361,7 +361,7 @@ pub fn pipe_batch_append_slot(
 }
 pub unsafe extern "C" fn sift_pipe_batch_append_slot(b: *mut CSiftPipeBatch, slot: *mut sift_abi::HostSlot) {
     pg_call(|| {
-        if let (Some(br), Some(sr)) = (unsafe { b.as_mut() }, unsafe { PgRef::from_raw(slot.cast()) }) {
+        if let (Some(br), Some(sr)) = unsafe { (b.as_mut(), PgRef::from_raw(slot.cast())) } {
             pipe_batch_append_slot(br, sr)?;
         }
         Ok(())
