@@ -18,7 +18,8 @@ fn main() -> io::Result<()> {
         |ty: &str| ["struct", "union", "type"].iter().any(|kind| bindings.contains(&format!("pub {kind} {ty} ")));
     let mut layout = String::from("#[derive(Debug)] #[repr(C)] pub struct SiftPgLayout {");
     let mut api = String::new();
-    for line in include_str!("../../../postgres/pg_sys_layout.inc").lines() {
+    let layout_src = fs::read_to_string("../../../postgres/pg_sys_layout.inc")?;
+    for line in layout_src.lines() {
         let (kind, args) = line.trim_end_matches(')').split_once('(').ok_or(io::ErrorKind::InvalidData)?;
         let args = args.split(", ").collect::<Vec<_>>();
         let (name, ty) = match (kind, args.as_slice()) {
