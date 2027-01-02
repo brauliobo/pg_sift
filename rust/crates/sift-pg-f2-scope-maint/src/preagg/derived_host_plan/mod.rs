@@ -116,16 +116,16 @@ use crate::f2::preagg::common::{sift_f2c_phase_visit, sift_manifest_new_gen};
 use crate::f2::preagg::derived_run::sift_col_meta_read;
 use crate::host::{sift_col_meta_note_ok, sift_f2_progress_parts, sift_f2_progress_phase};
 /* ---- 1. Public C-ABI derived source helpers ---- */
-pub(crate) unsafe fn sift_derived_source_part(
+pub(crate) fn sift_derived_source_part(
     base: Option<&sift_abi::HostRel>,
     plan: &CPlanSnapshot,
     i: c_int,
-    part: *const SiftPartDesc,
+    part: &SiftPartDesc,
     att_bloom: u64,
-    vis: *mut c_void,
+    vis: &mut [u64; 73],
 ) -> SiftDerivedSourcePart {
     unsafe {
-        let pv = crate::f2::preagg::views::PlanSnapshotView::new(&*plan);
+        let pv = crate::f2::preagg::views::PlanSnapshotView::new(plan);
         let entry = &pv.partitions()[i as usize];
         let tv = &pv.tails()[i as usize];
         let patched = att_bloom != 0
@@ -134,8 +134,8 @@ pub(crate) unsafe fn sift_derived_source_part(
                 base.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
                 core::ptr::from_ref(entry).cast(),
                 core::ptr::from_ref(tv).cast(),
-                part.cast(),
-                vis.cast(),
+                core::ptr::from_ref(part).cast(),
+                vis.as_mut_ptr().cast(),
                 pv.raw().manifest_version,
                 att_bloom,
             ) & att_bloom)
@@ -176,9 +176,9 @@ pub(crate) fn sift_host_derived_collect_sorted_sources(
                             Some(base),
                             plan,
                             i as c_int,
-                            core::ptr::from_ref(part).cast(),
+                            &*core::ptr::from_ref(part).cast::<SiftPartDesc>(),
                             att_bloom,
-                            vis.as_mut_ptr().cast(),
+                            &mut vis,
                         );
                         src.unchanged = unchanged.binary_search(&part.part_gen).is_ok();
                         sift_bsort_put_raw(
@@ -209,19 +209,18 @@ unsafe fn base_sources(
         crate::host::sift_plan_ensure_hydrated(base.as_ptr(), (&raw mut *plan).cast(), sift_f2c_current_mem_ctx());
         let mut vis = [0u64; 73];
         let bloom = open_cd_vis(base, bloom, &mut vis);
-        let vis = vis.as_mut_ptr().cast();
         let pv = PlanSnapshotView::new(&**plan);
         for at in 0..pv.npartitions() {
             let _ = pv.visit_parts(&*base.as_ptr(), at, |part| {
                 if part.level > 0 {
-                    let part = ptr::from_ref(part).cast();
+                    let part = &*ptr::from_ref(part).cast::<SiftPartDesc>();
                     sources.push(sift_derived_source_part(
                         Some(base),
                         &*((*plan).cast()),
                         at as c_int,
                         part,
                         bloom,
-                        vis,
+                        &mut vis,
                     ));
                 }
                 core::ops::ControlFlow::Continue::<()>(())
@@ -242,10 +241,10 @@ pub(crate) fn sift_host_derived_scope_pairs_changed(index: &sift_abi::HostRel, s
         crate::f2::scope::store::am_rt::sift_scope_am_pairs_changed_nowait(index, &one)
     }
 }
-pub(crate) unsafe fn sift_host_derived_inspect_check_dirty(
+pub(crate) fn sift_host_derived_inspect_check_dirty(
     heap: &sift_abi::HostRel,
     index: &sift_abi::HostRel,
-    base: *const u8,
+    base: &CDerivedBase,
     ledger: &SiftDerivedLedger,
     scope_root: Option<&SiftDerivedRecord>,
     state: u8,
@@ -262,7 +261,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_check_dirty(
                     dirty.pairs_dirty = sift_host_derived_scope_pairs_changed(index, root);
                 }
             } else if ops.kind == SIFT_AM_PREAGG && sift_host_derived_index_has_lookup(Some(index)) {
-                let spec = sift_host_derived_ops_prepare(ops, heap, index, &*base.cast()).cast::<CPreaggIndexSpec>();
+                let spec = sift_host_derived_ops_prepare(ops, heap, index, base).cast::<CPreaggIndexSpec>();
                 *spec_out = spec.cast();
                 if !spec.is_null() && !(*spec).lookup.decl.is_null() {
                     sift_lookup_planner_open(index, &(*spec).lookup, lp);
@@ -445,28 +444,27 @@ pub(crate) fn sift_host_derived_inspect_dirty_exact(
     }
 }
 /* ---- 3. Refresh & step direct Rust helpers ---- */
-pub(crate) unsafe fn sift_host_derived_spec_prepare_lookup(
+pub(crate) fn sift_host_derived_spec_prepare_lookup(
     ops: &CDerivedOps,
-    spec: *const CPreaggIndexSpec,
+    spec: &CPreaggIndexSpec,
     defer_busy: bool,
-    build: *mut SiftDerivedBuild<'_>,
+    build: &mut SiftDerivedBuild<'_>,
     status_out: &mut c_int,
 ) -> bool {
     unsafe {
         *status_out = SIFT_LOOKUP_OK;
-        let pa = &*spec;
-        if ops.kind != SIFT_AM_PREAGG || pa.lookup.decl.is_null() {
+        if ops.kind != SIFT_AM_PREAGG || spec.lookup.decl.is_null() {
             return false;
         }
         let view = host_alloc_array::<CDerivedListBuildView>(1, false);
-        *view = sift_derived_list_prepare_on(&*((&raw const pa.lookup).cast()), defer_busy);
+        *view = sift_derived_list_prepare_on(&*((&raw const spec.lookup).cast()), defer_busy);
         *status_out = (*view).status;
         if (*view).status != SIFT_LOOKUP_OK {
             sift_derived_list_view_end(view);
             sift_host_free(view);
             return true;
         }
-        (*build).lookup_view = NonNull::new(view).map(|view| LookupView::new(view));
+        build.lookup_view = NonNull::new(view).map(|view| LookupView::new(view));
         true
     }
 }

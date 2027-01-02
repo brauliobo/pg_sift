@@ -374,20 +374,20 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
         }
     }
 }
-pub(super) unsafe fn cd_apply_rowbuf_exec(
+pub(super) fn cd_apply_rowbuf_exec(
     rb: &mut CRowBuf,
     store: &CF2Store,
-    gm: *const CColDeltaGranMap,
-    want: *const bool,
+    gm: Option<&CColDeltaGranMap>,
+    wanted: &[bool],
     nrows: u32,
 ) -> bool {
     unsafe {
         sift_f2c_phase_visit(67);
-        if gm.is_null() {
+        let Some(gm) = gm else {
             return true;
-        }
+        };
         let mut git = [0u8; 72];
-        sift_col_delta_patches_all(git.as_mut_ptr().cast(), gm.cast());
+        sift_col_delta_patches_all(git.as_mut_ptr().cast(), ptr::from_ref(gm).cast());
         loop {
             let Some(p) = sift_col_delta_patch_next(git.as_mut_ptr().cast()).as_ref() else {
                 break;
@@ -400,7 +400,7 @@ pub(super) unsafe fn cd_apply_rowbuf_exec(
             }
             let mut ctx = RowBufGroupPatchCtx {
                 rb,
-                want,
+                want: wanted.as_ptr(),
                 row: p.row_ordinal,
                 _pad0: 0,
                 nrows,
@@ -425,20 +425,21 @@ pub(super) unsafe fn cd_apply_rowbuf_exec(
                 *rb_ref.nelem.add(ctx.elem_pcol as usize) = offsets[nrows as usize];
             }
         }
-        let wanted = opt_slice(want, (&*rb).ncols.max(0) as usize);
         for (li, &needed) in wanted.iter().enumerate() {
             let leaf = li as i32;
             if !needed {
                 continue;
             }
             let attnum = f2_delta_attnum(store, leaf);
-            if ((*gm).attnum_bloom & cd_att_bit(attnum)) == 0 {
+            if (gm.attnum_bloom & cd_att_bit(attnum)) == 0 {
                 continue;
             }
             let mut it = [0u8; 72];
             sift_col_delta_patches_of(
                 &mut *it.as_mut_ptr().cast(),
-                gm.cast::<sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaGranMap>().as_ref(),
+                ptr::from_ref(gm)
+                    .cast::<sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaGranMap>()
+                    .as_ref(),
                 attnum,
             );
             loop {

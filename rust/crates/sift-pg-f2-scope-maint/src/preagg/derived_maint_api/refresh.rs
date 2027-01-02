@@ -101,7 +101,7 @@ pub(super) unsafe fn build_parts_cb<'a>(
         (*build).previous = previous;
         (*build).plan = plan.cast::<CPlanSnapshot>().as_ref();
         let mut lstatus: c_int = 0;
-        if sift_host_derived_spec_prepare_lookup(ops, spec, info.is_null(), build, &mut lstatus) {
+        if sift_host_derived_spec_prepare_lookup(ops, &*spec, info.is_null(), &mut *build, &mut lstatus) {
             if lstatus == SIFT_LOOKUP_BUSY {
                 return SIFT_MSTEP_BUSY;
             }
@@ -484,11 +484,9 @@ pub(super) fn l1_parts_current_cb(
     sync_stamps: bool,
     unchanged: &[u64],
 ) -> bool {
-    unsafe {
-        if ledger.header.derived_state != SIFT_DERIVED_READY {
-            return false;
-        }
-        let prev_gens = crate::pg_result_val(Some(index), || ledger.source_count());
-        sift_host_derived_l1_parts_current_pg(heap, index, base, ops, ledger, plan, sync_stamps, unchanged, prev_gens)
+    if ledger.header.derived_state != SIFT_DERIVED_READY {
+        return false;
     }
+    let prev_gens = unsafe { crate::pg_result_val(Some(index), || ledger.source_count()) };
+    sift_host_derived_l1_parts_current_pg(heap, index, base, ops, ledger, plan, sync_stamps, unchanged, prev_gens)
 }

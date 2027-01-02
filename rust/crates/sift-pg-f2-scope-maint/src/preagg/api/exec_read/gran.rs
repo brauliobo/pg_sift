@@ -101,7 +101,15 @@ unsafe fn decode_rowbuf_cols(
             c_int::from(nrows),
             sift_pg_base::guard::some_slice(col_want, (*layout).ncols as usize),
         );
-        if !gm.is_null() && !cd_apply_rowbuf_exec(&mut *rb, &*((*input.base).store), gm, col_want, u32::from(nrows)) {
+        if !gm.is_null()
+            && !cd_apply_rowbuf_exec(
+                &mut *rb,
+                &*((*input.base).store),
+                gm.as_ref(),
+                opt_slice(col_want, (*layout).ncols.max(0) as usize),
+                u32::from(nrows),
+            )
+        {
             return Ok(false);
         }
         if !cols_out.is_null() {
@@ -533,7 +541,13 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
                 sift_pg_base::guard::some_slice(want, layout.ncols as usize),
             );
             let snap = sift_corr_row_snapshot_before_fold(corr, &*rb.cast());
-            if !cd_apply_rowbuf_exec(&mut *rb, &*base_ref.store, gm, want, u32::from(gd.nrows)) {
+            if !cd_apply_rowbuf_exec(
+                &mut *rb,
+                &*base_ref.store,
+                gm.as_ref(),
+                opt_slice(want, layout.ncols.max(0) as usize),
+                u32::from(gd.nrows),
+            ) {
                 drop(_mcxt);
                 return false;
             }

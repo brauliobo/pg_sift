@@ -412,7 +412,7 @@ pub unsafe fn sift_rs_derived_retire_records(
                 && (desc.ext_flags & SIFT_PART_EXT_REMOTE) == 0
             {
                 let one = CSiftExtent { start: desc.header_blk, nblocks: 1 };
-                derived_retire_push(index, batch.as_mut_ptr(), &mut nbatch, &one, 1, horizon);
+                derived_retire_push(index, &mut batch, &mut nbatch, &[one], horizon);
                 continue;
             }
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx.cast());
@@ -420,7 +420,13 @@ pub unsafe fn sift_rs_derived_retire_records(
             sift_host_derived_test_track_retired(sift_pg_base::pg::context(part_cx.cast()), &mut *live);
             let mut n: c_int = 0;
             let ext = sift_host_derived_part_blocks(index, &desc, &mut n);
-            derived_retire_push(index, batch.as_mut_ptr(), &mut nbatch, ext, n, horizon);
+            derived_retire_push(
+                index,
+                &mut batch,
+                &mut nbatch,
+                sift_pg_base::guard::opt_slice(ext, n.max(0) as usize),
+                horizon,
+            );
             drop(_mcxt);
             MemoryContextReset(part_cx.cast());
         }
@@ -440,11 +446,11 @@ pub unsafe fn sift_rs_derived_retire_records(
         for &blk in &previous.blocks[..] {
             if sorted_blks.binary_search(&blk).is_err() {
                 let one = CSiftExtent { start: blk, nblocks: 1 };
-                derived_retire_push(index, batch.as_mut_ptr(), &mut nbatch, &one, 1, horizon);
+                derived_retire_push(index, &mut batch, &mut nbatch, &[one], horizon);
             }
         }
         if nbatch > 0 {
-            sift_fsm_release(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), batch.as_ptr(), nbatch, horizon);
+            sift_fsm_release(index, &batch[..nbatch.max(0) as usize], horizon);
         }
     }
 }
@@ -514,7 +520,7 @@ pub(crate) unsafe fn sift_derived_dir_write(
         #[cfg(not(feature = "testing"))]
         let (v4, v3, legacy_21) = (want_v4, true, false);
         if v4 {
-            return sift_derived_v4_dir_write(index, ledger, previous, pgen, guard, blocks, nblocks, below);
+            return sift_derived_v4_dir_write(&*index, ledger, previous, pgen, guard, blocks, nblocks, below);
         }
         let mut pages = DirPages::writing(&*index, guard);
         let prev_old = previous.filter(|prev| prev.keyed && !prev.v4 && !prev.leaf_ends.is_empty());

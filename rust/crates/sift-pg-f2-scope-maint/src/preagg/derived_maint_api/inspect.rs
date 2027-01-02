@@ -186,7 +186,7 @@ fn derived_dirty_summary(
         sift_host_derived_inspect_check_dirty(
             heap,
             index,
-            ptr::from_ref(binding).cast(),
+            binding,
             ledger,
             scope_root,
             state,

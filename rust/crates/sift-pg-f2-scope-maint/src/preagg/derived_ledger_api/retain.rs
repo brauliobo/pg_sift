@@ -76,25 +76,21 @@ pub(crate) fn derived_preserve_validated(
         }
     }
 }
-pub(crate) unsafe fn derived_retire_push(
+pub(crate) fn derived_retire_push(
     index: Option<&sift_abi::HostRel>,
-    batch: *mut CSiftExtent,
+    batch: &mut [CSiftExtent],
     nbatch: &mut c_int,
-    ext: *const CSiftExtent,
-    n: c_int,
+    ext: &[CSiftExtent],
     horizon: u64,
 ) {
-    unsafe {
-        let ext_s = sift_pg_base::guard::opt_slice(ext, (n) as usize);
-        for i in 0..n {
-            if (*nbatch as usize) == SIFT_FSM_QUEUE_CAP {
-                sift_fsm_release(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), batch, *nbatch, horizon);
-                *nbatch = 0;
-            }
-            let at = *nbatch as usize;
-            *nbatch += 1;
-            batch.add(at).write(ext_s[i as usize]);
+    for &e in ext {
+        if (*nbatch as usize) == SIFT_FSM_QUEUE_CAP {
+            sift_fsm_release(index, &batch[..*nbatch as usize], horizon);
+            *nbatch = 0;
         }
+        let at = *nbatch as usize;
+        *nbatch += 1;
+        batch[at] = e;
     }
 }
 /// The generations, sorted, that the sources in `pending` were made from.

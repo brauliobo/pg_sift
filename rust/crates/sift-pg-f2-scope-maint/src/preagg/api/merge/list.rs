@@ -234,7 +234,7 @@ impl<'j, 'a> ListMerge<'j, 'a> {
                 sift_derived_list_begin_on_view(source, &spec.plan, ngranules, view, true, false, build.budget)
             })?;
             let list = ptr::from_mut(list);
-            if !self.add_granules(cx, list, &inputs, sections, build)? {
+            if !self.add_granules(cx, &mut *list, &inputs, sections, build)? {
                 guard(|| sift_derived_list_abort(list.as_mut()))?;
                 return Ok(None);
             }
@@ -276,10 +276,10 @@ impl<'j, 'a> ListMerge<'j, 'a> {
     }
 
     /// Copies the stored granules to the new list, and reads the others.
-    unsafe fn add_granules(
+    fn add_granules(
         &self,
         cx: McxtRef<'_>,
-        list: *mut SiftDerivedListBuild,
+        list: &mut SiftDerivedListBuild,
         inputs: &MergeInputs<'_>,
         sections: &[*const c_char],
         build: &mut SiftDerivedBuild<'_>,
@@ -301,7 +301,7 @@ impl<'j, 'a> ListMerge<'j, 'a> {
                         let len = (*self.stored[place.stored].cubes()).sec_len as usize;
                         let bytes = sift_pg_base::guard::opt_slice(section.cast(), len);
                         sift_derived_list_copy_granule_remap(
-                            &mut *list,
+                            list,
                             stored,
                             bytes,
                             place.slot,
@@ -311,7 +311,7 @@ impl<'j, 'a> ListMerge<'j, 'a> {
                             place.recompute_routes,
                         )
                     })?,
-                    (None, Some(reader)) => reader.add(&mut *list, g, desc, inputs, build)?,
+                    (None, Some(reader)) => reader.add(list, g, desc, inputs, build)?,
                     (None, None) => false,
                 };
                 if !added {
