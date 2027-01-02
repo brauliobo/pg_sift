@@ -24,18 +24,7 @@ pub struct CDvCursor {
     pub gran: *const crate::f2::storage::l0::delvec::CDvGran,
     pub pos: c_int,
 }
-#[repr(C)]
-struct CPendDelIndexFull {
-    tid_min: u64,
-    tid_max: u64,
-    blk_bloom: u64,
-    n: u32,
-    mask: u32,
-    htab: *const u64,
-    lookup: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
-    arg: *mut c_void,
-    parent: *const CPendDelIndexFull,
-}
+use sift_pg_table::types::CSiftPendDelIndex as CPendDelIndexFull;
 #[repr(C)]
 #[allow(missing_debug_implementations)]
 pub struct CXidHorizonPrefix {
@@ -238,28 +227,7 @@ pub fn sift_f2d_pdel_idx_may_hit(px: &sift_abi::HostPendingIndex, ix: &CSiftTidI
 }
 #[inline]
 pub unsafe fn sift_f2d_pdel_idx_has(px: *const c_void, tid: u64) -> bool {
-    unsafe {
-        let mut cur = px.cast::<CPendDelIndexFull>();
-        while !cur.is_null() {
-            let p = &*cur;
-            if let Some(lookup) = p.lookup {
-                return lookup(p.arg, tid);
-            }
-            let mut slot = ((tid.wrapping_mul(0x9E37_79B9_7F4A_7C15)) >> 32) as u32 & p.mask;
-            loop {
-                let v = *p.htab.add(slot as usize);
-                if v == 0 {
-                    break;
-                }
-                if v == tid {
-                    return true;
-                }
-                slot = (slot + 1) & p.mask;
-            }
-            cur = p.parent;
-        }
-        false
-    }
+    unsafe { crate::storage::store::op_dispatch::pdel_has(px.cast::<CPendDelIndexFull>().as_ref(), tid) }
 }
 #[inline]
 pub fn sift_f2d_dv_cursor_init(dc: &mut CDvCursor, dg: Option<&CDvGran>) {

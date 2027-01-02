@@ -108,40 +108,7 @@ pub fn sift_rs_fold_idx_gran_patches(x: Option<&SiftRsFoldIdx>, gen_idx: c_int, 
 }
 #[inline]
 fn next_patch_from_iter(it: &mut CSiftColDeltaPatchIter) -> Option<&FmPatch> {
-    let n = it.n.max(0) as usize;
-    if n == 0 {
-        return None;
-    }
-    unsafe {
-        if n == 1 {
-            if it.at[0] == it.end[0] {
-                return None;
-            }
-            let p = &*it.at[0];
-            it.at[0] = it.at[0].add(1);
-            return Some(p);
-        }
-        let mut best: Option<(i16, u16, *const FmPatch)> = None;
-        for i in 0..n {
-            if it.at[i] != it.end[i] {
-                let cur = &*it.at[i];
-                let key = (cur.attnum, cur.row_ordinal);
-                if best.is_none_or(|(ba, br, _)| key < (ba, br)) {
-                    best = Some((key.0, key.1, it.at[i]));
-                }
-            }
-        }
-        let (ba, br, best_ptr) = best?;
-        for i in 0..n {
-            if it.at[i] != it.end[i] {
-                let cur = &*it.at[i];
-                if cur.attnum == ba && cur.row_ordinal == br {
-                    it.at[i] = it.at[i].add(1);
-                }
-            }
-        }
-        Some(&*best_ptr)
-    }
+    it.next_patch()
 }
 #[inline]
 fn fm_patch_bits(p: &FmPatch) -> i64 {

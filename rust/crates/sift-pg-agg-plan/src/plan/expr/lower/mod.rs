@@ -552,6 +552,19 @@ pub unsafe extern "C" fn sift_agg_input_add_text(inp: *mut CSiftAggInput, v: *co
 pub unsafe extern "C" fn sift_agg_input_add_value(inp: *mut CSiftAggInput, v: *const sift_pg_sys::pg::Var) -> c_int {
     unsafe { input_add_var_mode(&mut *inp, PgRef::from_raw(v.cast()), 2) }
 }
+macro_rules! run_vexpr_compile {
+    ($body:expr) => {{
+        let mut ok = false;
+        tgv_pg_rs_call(ptr::null_mut(), |eb| {
+            sift_pg_base::guard::run_ffi(eb, || {
+                ok = $body?;
+                Ok(())
+            })
+        });
+        ok
+    }};
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_vexpr_compile(
     cxt: Option<PgRef<'_, HostMemCtx>>,
@@ -561,26 +574,21 @@ pub extern "C" fn sift_agg_vexpr_compile(
     inp: Option<&mut CSiftAggInput>,
     out: Option<&mut string_lowering::CSiftAggVexprFull>,
 ) -> bool {
-    let mut ok = false;
     unsafe {
-        tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            sift_pg_base::guard::run_ffi(eb, || {
-                let memory = cxt.ok_or_else(|| SiftError::invalid("sift: null vexpr context"))?;
-                let inp = inp.ok_or_else(|| SiftError::invalid("sift: null vexpr input"))?;
-                let out = out.ok_or_else(|| SiftError::invalid("sift: null vexpr output"))?;
-                ok = conv::compile_single(
-                    memory,
-                    PgRef::from_raw(e.as_ptr().cast()),
-                    relid,
-                    PgRef::from_raw(params.as_ptr().cast()),
-                    inp,
-                    out,
-                )?;
-                Ok(())
-            })
-        });
+        run_vexpr_compile!({
+            let memory = cxt.ok_or_else(|| SiftError::invalid("sift: null vexpr context"))?;
+            let inp = inp.ok_or_else(|| SiftError::invalid("sift: null vexpr input"))?;
+            let out = out.ok_or_else(|| SiftError::invalid("sift: null vexpr output"))?;
+            conv::compile_single(
+                memory,
+                PgRef::from_raw(e.as_ptr().cast()),
+                relid,
+                PgRef::from_raw(params.as_ptr().cast()),
+                inp,
+                out,
+            )
+        })
     }
-    ok
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vexpr_quals(
@@ -591,24 +599,19 @@ pub unsafe extern "C" fn sift_agg_vexpr_quals(
     inp: *mut CSiftAggInput,
     out: *mut sift_abi::handles::SiftAggVexpr,
 ) -> bool {
-    let mut ok = false;
     unsafe {
-        tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            sift_pg_base::guard::run_ffi(eb, || {
-                let memory = PgRef::from_raw(cxt).ok_or_else(|| SiftError::invalid("sift: null vexpr context"))?;
-                ok = conv::compile_quals(
-                    memory,
-                    PgListRef::<Node>::from_raw(clauses.cast()),
-                    relid,
-                    PgRef::from_raw(params.cast()),
-                    &mut *inp,
-                    &mut *out.cast(),
-                )?;
-                Ok(())
-            })
-        });
+        run_vexpr_compile!({
+            let memory = PgRef::from_raw(cxt).ok_or_else(|| SiftError::invalid("sift: null vexpr context"))?;
+            conv::compile_quals(
+                memory,
+                PgListRef::<Node>::from_raw(clauses.cast()),
+                relid,
+                PgRef::from_raw(params.cast()),
+                &mut *inp,
+                &mut *out.cast(),
+            )
+        })
     }
-    ok
 }
 /// C-ABI mirror of `SiftAggBatch` (`src/agg/planning.h`, 48 bytes).
 #[repr(C)]

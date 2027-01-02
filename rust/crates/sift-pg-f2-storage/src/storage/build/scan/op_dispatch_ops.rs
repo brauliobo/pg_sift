@@ -550,6 +550,13 @@ pub(super) fn scan_stride_begin_and_seed(
         })
     }
 }
+macro_rules! scan_part_answer_call {
+    ($pin:expr, $px:expr, |$pin_ptr:ident, $px_ptr:ident| $call:expr) => {{
+        let ($pin_ptr, $px_ptr) = (from_mut($pin), opt_px($px));
+        unsafe { pg_try(move || $call) }
+    }};
+}
+
 pub(super) fn scan_part_dicts_answer(
     rel: &HostRel,
     s: &HostF2Scan,
@@ -558,19 +565,14 @@ pub(super) fn scan_part_dicts_answer(
     pin: &mut CSiftF2PartPin,
     px: Option<&HostPendingIndex>,
 ) -> Result<bool, SiftError> {
-    let (pin_ptr, px_ptr) = (from_mut(pin), opt_px(px));
-    unsafe {
-        pg_try(move || {
-            (crate::host::bindings().agg.sift_f2_part_dicts_answer)(
-                rel.as_ptr(),
-                s.as_ptr(),
-                from_ref(e).cast(),
-                has_cd,
-                pin_ptr.cast(),
-                px_ptr,
-            )
-        })
-    }
+    scan_part_answer_call!(pin, px, |pin_ptr, px_ptr| (crate::host::bindings().agg.sift_f2_part_dicts_answer)(
+        rel.as_ptr(),
+        s.as_ptr(),
+        from_ref(e).cast(),
+        has_cd,
+        pin_ptr.cast(),
+        px_ptr,
+    ))
 }
 pub(super) fn scan_zones_answer(
     rel: &HostRel,
@@ -581,20 +583,15 @@ pub(super) fn scan_zones_answer(
     desc: &CSiftPartDesc,
     px: Option<&HostPendingIndex>,
 ) -> Result<bool, SiftError> {
-    let (pin_ptr, px_ptr) = (from_mut(pin), opt_px(px));
-    unsafe {
-        pg_try(move || {
-            (crate::host::bindings().agg.sift_f2_zones_answer)(
-                rel.as_ptr(),
-                s.as_ptr(),
-                pin_ptr.cast(),
-                from_ref(e).cast(),
-                has_cd,
-                from_ref(desc).cast(),
-                px_ptr,
-            )
-        })
-    }
+    scan_part_answer_call!(pin, px, |pin_ptr, px_ptr| (crate::host::bindings().agg.sift_f2_zones_answer)(
+        rel.as_ptr(),
+        s.as_ptr(),
+        pin_ptr.cast(),
+        from_ref(e).cast(),
+        has_cd,
+        from_ref(desc).cast(),
+        px_ptr,
+    ))
 }
 pub(super) fn scan_granule_spans(
     rel: &HostRel,

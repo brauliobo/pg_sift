@@ -69,48 +69,7 @@ use sift_pg_core::sys::root::extent::{ReleaseExtents, SiftExtVec};
 use sift_shm::RelFileLocator;
 use sift_table_f2::col_delta::group_payload::fold_group;
 fn patch_iter_next(it: &mut CSiftColDeltaPatchIter) -> Option<CSiftColDeltaPatch> {
-    let n = it.n.max(0) as usize;
-    if n == 0 {
-        return None;
-    }
-    unsafe {
-        if n == 1 {
-            if it.at[0] == it.end[0] {
-                return None;
-            }
-            let p = it.at[0];
-            it.at[0] = p.add(1);
-            return Some(*p);
-        }
-        let mut best: Option<usize> = None;
-        for i in 0..n {
-            if it.at[i] == it.end[i] {
-                continue;
-            }
-            let cur = &*it.at[i];
-            best = match best {
-                None => Some(i),
-                Some(bi) => {
-                    let bp = &*it.at[bi];
-                    if (cur.attnum, cur.row_ordinal) < (bp.attnum, bp.row_ordinal) { Some(i) } else { Some(bi) }
-                }
-            };
-        }
-        let bi = best?;
-        let winner = it.at[bi];
-        let wk = ((*winner).attnum, (*winner).row_ordinal);
-        it.at[bi] = it.at[bi].add(1);
-        for i in 0..n {
-            while it.at[i] != it.end[i] {
-                let p = &*it.at[i];
-                if (p.attnum, p.row_ordinal) != wk {
-                    break;
-                }
-                it.at[i] = it.at[i].add(1);
-            }
-        }
-        Some(*winner)
-    }
+    it.next_patch().copied()
 }
 sift_pg_base::pg_backend_local! {
     static FOREIGN_REGISTERED: Cell<bool> = const { Cell::new(false) };

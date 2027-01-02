@@ -292,37 +292,38 @@ pub(crate) fn dt_fused_spill_finish(
         Ok(())
     }
 }
-fn emit_fused_mask_bits(
-    g: &mut CSiftAggGroup,
-    set: SetIndex,
-    dslots: &[u32],
-    kbuf: Option<&mut CSiftBytes>,
-    slot_key: Option<&[u64; 2]>,
-    (val, mut mask): (u64, u64),
-    (mut put_pair, mut put_scalar): (
-        impl FnMut(
-            &mut CSiftAggGroup,
-            SetIndex,
-            u32,
-            Option<&mut CSiftBytes>,
-            &[u64; 2],
-            i64,
-        ) -> Result<(), sift_host::SiftError>,
-        impl FnMut(&mut CSiftAggGroup, SetIndex, u32, Option<&mut CSiftBytes>, i64) -> Result<(), sift_host::SiftError>,
-    ),
-) -> Result<(), sift_host::SiftError> {
-    let mut kbuf = kbuf;
-    while mask != 0 {
-        let bit = mask.trailing_zeros() as usize;
-        mask &= mask - 1;
-        let dslot = dslots[bit];
-        if let Some(key) = slot_key {
-            put_pair(g, set, dslot, kbuf.as_deref_mut(), key, val as i64)?;
-        } else {
-            put_scalar(g, set, dslot, kbuf.as_deref_mut(), val as i64)?;
+macro_rules! emit_fused_mask_bits {
+    ($g:expr, $set:expr, $dslots:expr, $kbuf:expr, $slot_key:expr, $val:expr, $mask:expr) => {{
+        let mut kbuf: Option<&mut CSiftBytes> = $kbuf;
+        let mut mask: u64 = $mask;
+        let val: i64 = $val as i64;
+        let mut res: Result<(), sift_host::SiftError> = Ok(());
+        while mask != 0 {
+            let bit = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            let dslot = $dslots[bit];
+            res = if let Some(key) = $slot_key {
+                crate::leaf::dist_rows::group_dist_add_pair($g, $set, dslot, kbuf.as_deref_mut(), key, val)
+            } else {
+                let kb = match kbuf.as_deref_mut() {
+                    Some(kb) => kb,
+                    None => &mut $g.dkey,
+                };
+                sift_dkey_reset(kb);
+                match crate::distinct::key::integer(kb, val) {
+                    Ok(()) => {
+                        let (buf, len) = (kb.buf, kb.len as usize);
+                        crate::leaf::dist::call_dist_put($g, $set, dslot, crate::guard::opt_slice(buf, len))
+                    }
+                    Err(e) => Err(e),
+                }
+            };
+            if res.is_err() {
+                break;
+            }
         }
-    }
-    Ok(())
+        res
+    }};
 }
 
 pub(crate) fn dt_fused_flush_to_dist(g: &mut CSiftAggGroup, set: SetIndex, f: i32) -> Result<(), sift_host::SiftError> {
@@ -352,30 +353,7 @@ pub(crate) fn dt_fused_flush_to_dist(g: &mut CSiftAggGroup, set: SetIndex, f: i3
                     return super::direct::try_pg(|| fp(g.dist_arg, set.ordinal(), f as u32, s, val, mask));
                 }
                 let slot_key = (set.get(g).nk != 0).then(|| (*s).key);
-                emit_fused_mask_bits(
-                    g,
-                    set,
-                    &dslots,
-                    Some(&mut k),
-                    slot_key.as_ref(),
-                    (val, mask),
-                    (
-                        |g, set, dslot, kb, key, v| {
-                            crate::leaf::dist_rows::group_dist_add_pair(g, set, dslot, kb, key, v)
-                        },
-                        |g, set, dslot, kb, v| {
-                            let Some(kb) = kb else { return Ok(()) };
-                            sift_dkey_reset(kb);
-                            crate::distinct::key::integer(kb, v)?;
-                            crate::leaf::dist::call_dist_put(
-                                g,
-                                set,
-                                dslot,
-                                crate::guard::opt_slice(kb.buf, kb.len as usize),
-                            )
-                        },
-                    ),
-                )
+                emit_fused_mask_bits!(g, set, &dslots, Some(&mut k), slot_key.as_ref(), val, mask)
             })
         } else {
             with_fused_spill(g, set, f, None, |g, spill| {
@@ -427,26 +405,6 @@ pub fn sift_r3_dt_fused_emit_mask_to_dist(
                 spill.put(opt_slice(k.buf, k.len as usize), val, mask)
             });
         }
-        emit_fused_mask_bits(
-            g,
-            set,
-            &dslots,
-            None,
-            s.map(|slot| &slot.key),
-            (val, mask),
-            (
-                |g, set, dslot, kb, key, v| crate::leaf::dist_rows::group_dist_add_pair(g, set, dslot, kb, key, v),
-                |g, set, dslot, _, v| {
-                    sift_dkey_reset(&mut g.dkey);
-                    crate::distinct::key::integer(&mut g.dkey, v)?;
-                    crate::leaf::dist::call_dist_put(
-                        g,
-                        set,
-                        dslot,
-                        crate::guard::opt_slice(g.dkey.buf, g.dkey.len as usize),
-                    )
-                },
-            ),
-        )
+        emit_fused_mask_bits!(g, set, &dslots, None, s.map(|slot| &slot.key), val, mask)
     }
 }

@@ -68,6 +68,46 @@ pub struct CSiftColDeltaPatchIter {
     pub end: [*const sift_pg_base::abi::sift_types::CSiftColDeltaPatch; crate::types::SIFT_COL_DELTA_MAP_LAYERS],
 }
 sift_pg_base::from_zeros!(CSiftColDeltaPatchIter);
+impl CSiftColDeltaPatchIter {
+    #[inline]
+    pub fn next_patch<'a>(&mut self) -> Option<&'a sift_pg_base::abi::sift_types::CSiftColDeltaPatch> {
+        let n = self.n.max(0) as usize;
+        if n == 0 {
+            return None;
+        }
+        unsafe {
+            if n == 1 {
+                if self.at[0] == self.end[0] {
+                    return None;
+                }
+                let p = &*self.at[0];
+                self.at[0] = self.at[0].add(1);
+                return Some(p);
+            }
+            let mut best: Option<(i16, u16, *const sift_pg_base::abi::sift_types::CSiftColDeltaPatch)> = None;
+            for i in 0..n {
+                if self.at[i] != self.end[i] {
+                    let cur = &*self.at[i];
+                    let key = (cur.attnum, cur.row_ordinal);
+                    if best.is_none_or(|(ba, br, _)| key < (ba, br)) {
+                        best = Some((key.0, key.1, self.at[i]));
+                    }
+                }
+            }
+            let (ba, br, best_ptr) = best?;
+            for i in 0..n {
+                while self.at[i] != self.end[i] {
+                    let cur = &*self.at[i];
+                    if cur.attnum != ba || cur.row_ordinal != br {
+                        break;
+                    }
+                    self.at[i] = self.at[i].add(1);
+                }
+            }
+            Some(&*best_ptr)
+        }
+    }
+}
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct Collected {
