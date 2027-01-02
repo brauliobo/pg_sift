@@ -771,7 +771,13 @@ pub fn sift_test_shared_spill(call: SqlCall<'_>) -> Result<i64, SiftError> {
             }
             return Ok(sum);
         }
-        3 => SpillFile::open_in(set, c"part")?.write(&[0])?,
+        3 => match SpillFile::open_in(set, c"part")?.write(&[0]) {
+            Ok(()) => {}
+            Err(err) if matches!(err.kind(), sift_host::SiftErrorKind::Invariant { .. }) => {
+                return Err(SiftError::invalid(err.to_string()));
+            }
+            Err(err) => return Err(err),
+        },
         6 => set.delete(c"part")?,
         // SAFETY: the set is valid, and no process has a file of it open.
         4 => guard(|| unsafe { FileSetDeleteAll(&raw mut files) })?,

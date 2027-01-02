@@ -22,7 +22,7 @@ SELECT sift._test_shared_spill(2, :files) AS sum_in_worker;
 
 -- A finished file is read only, and closing it does not remove it.
 SELECT sift._test_shared_spill(3, :files);
-ERROR:  XX000
+ERROR:  22023
 SELECT sift._test_shared_spill(2, :files) AS sum_in_worker;
  sum_in_worker 
 ---------------
