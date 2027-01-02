@@ -189,7 +189,6 @@ fn probe_arms(
 }
 crate::scan::pg_safe_fns! {
     begin_and_pull_next(ur: &mut CTwoUnRun, snap: Option<&HostSnap>, ps: &crate::two::core::abi::CTwoPullSpec,) -> Result<Option<ptr::NonNull<CSiftF2ExtBatch>>, SiftError> => {
-    {
         if ur.pull.is_null() {
             ur.pull = sift_r3_rs_pull_begin(
                 &*ur.host.cast(),
@@ -199,7 +198,6 @@ crate::scan::pg_safe_fns! {
         }
         let bp = sift_r3_rs_pull_next(ur.pull)?;
         Ok(ptr::NonNull::new(bp.cast_mut()))
-    }
     };
 }
 #[allow(clippy::too_many_arguments)]
@@ -358,7 +356,8 @@ fn unnest_two_level_multi_inner(
                 )?
             };
             let sh_raw: *mut c_void = (&mut *sh as *mut TwoSharedScanState).cast();
-            for (i, a) in opt_slice_mut(arms, n).iter_mut().enumerate() {
+            let (ctxs_sl, runs_sl) = (opt_slice_mut(ctxs, n), opt_slice_mut(runs, n));
+            for (i, ((a, ctx_i), run_i)) in opt_slice_mut(arms, n).iter_mut().zip(ctxs_sl).zip(runs_sl).enumerate() {
                 let ext = a
                     .plan
                     .cast::<CSiftTwoExtPlan>()
@@ -371,8 +370,8 @@ fn unnest_two_level_multi_inner(
                 a.handled = false;
                 a.bailed = false;
                 let init_ok = sift_r3_pg_two_preagg_ctx_init(
-                    &mut *ctxs.add(i),
-                    &mut *runs.add(i),
+                    ctx_i,
+                    run_i,
                     &*a.outer_spec.cast(),
                     ptr::NonNull::new(a.outer_group.cast()),
                     &*a.plan.cast(),
@@ -658,8 +657,8 @@ fn unnest_two_level_multi_inner(
             Ok(run_ok)
         })();
         let mut cl_res: Result<(), SiftError> = Ok(());
-        for i in (0..n_init).rev() {
-            let r = sift_r3_pg_two_preagg_ctx_finish(&mut *ctxs.add(i));
+        for ctx_i in opt_slice_mut(ctxs, n_init).iter_mut().rev() {
+            let r = sift_r3_pg_two_preagg_ctx_finish(ctx_i);
             if cl_res.is_ok() {
                 cl_res = r;
             }

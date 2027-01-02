@@ -56,7 +56,6 @@ fn col_def_is_wide(d: &CColDef) -> bool {
 }
 crate::scan::pg_safe_fns! {
     f2as_range_col(agg_input: &CSiftAggInput, schema: &CSiftColSchema, first: &[c_int], n: Option<&sift_abi::PgNode>,) -> Result<*const CColDef, SiftError> => {
-    {
         let nr = crate::scan::zones_dyn::read_node(n)?;
         if nr.kind != 3 {
             return Ok(ptr::null());
@@ -72,12 +71,11 @@ crate::scan::pg_safe_fns! {
             let ka: i32 = if is_table { (a + 1) as i32 } else { i32::from(agg_input.keys[a]) };
             let fa = first[a + 1];
             if ka == nr.attribute && fa >= 0 {
-                let d = schema.cols_ptr().add(fa as usize);
-                return Ok(if is_table || col_def_is_range_shape(&*d) { d } else { ptr::null() });
+                let d = &schema.cols()[fa as usize];
+                return Ok(if is_table || col_def_is_range_shape(d) { ptr::from_ref(d) } else { ptr::null() });
             }
         }
         Ok(ptr::null())
-    }
     };
 }
 fn fill_bounds(preds: &mut [CColPred], vals: &mut [CColValue], col: i32, bounds: &[(i64, u32)]) {
@@ -207,14 +205,15 @@ pub fn sift_r3_pg_agg_range_test(
                 f2_palloc_in(ptr::null_mut(), nargs.max(1) as usize * size_of::<CSiftColPrune>(), true, eb)
             })?
             .cast::<CSiftColPrune>();
-            let mut n = 0;
+            let kids_sl = sift_pg_base::guard::opt_slice_mut(kids, nargs.max(0) as usize);
+            let mut n = 0usize;
             for a in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(args.cast()).take(nargs.max(0) as usize) {
                 if sift_r3_pg_agg_range_test(
                     agg_input,
                     schema,
                     first,
                     a.cast::<sift_abi::PgNode>().as_ref(),
-                    &mut *kids.add(n as usize),
+                    &mut kids_sl[n],
                 )? {
                     n += 1;
                 } else if any {
@@ -225,7 +224,7 @@ pub fn sift_r3_pg_agg_range_test(
                 *out_ref = sift_pg_base::zero::FromZeros::new_zeroed();
                 out_ref.any = any;
                 out_ref.kids = kids.cast();
-                out_ref.nkids = n;
+                out_ref.nkids = n as c_int;
                 return Ok(true);
             }
         }
@@ -234,16 +233,15 @@ pub fn sift_r3_pg_agg_range_test(
 }
 crate::scan::pg_safe_fns! {
     f2as_sample_admits(view: &mut sift_abi::handles::SiftCardStatsView, schema: &CSiftColSchema, test: &CSiftColPrune, g: u32,) -> Result<bool, SiftError> => {
-    {
         for pred in opt_slice(test.preds, test.npreds.max(0) as usize) {
             let col = pred.col;
-            let d = schema.cols_ptr().add(col as usize);
+            let d = &schema.cols()[col as usize];
             let mut r = expr::F2AsZoneEmpty {
                 index: col,
-                column: col - i32::from((*d).lane),
+                column: col - i32::from(d.lane),
                 sample: g,
                 view: ptr::from_mut(view).cast(),
-                predicates: d.cast_mut().cast(),
+                predicates: ptr::from_ref(d).cast_mut().cast(),
                 spec: crate::common::host_arg(core::ptr::from_ref(pred)),
                 ..Default::default()
             };
@@ -258,7 +256,6 @@ crate::scan::pg_safe_fns! {
             }
         }
         Ok(!test.any)
-    }
     };
 }
 pub unsafe extern "C" fn sift_f2_agg_range_prune(indexoid: u32, quals: *const sift_abi::PgList) -> f64 {
@@ -399,16 +396,14 @@ pub fn sift_r3_pg_agg_time_bound_zones(
             let mut leaf = -1;
             if att > 0 {
                 let fa = first[att as usize];
-                if fa >= 0 && fa < col_schema.ncols_raw() {
-                    let d = &*col_schema.cols_ptr().add(fa as usize);
-                    if d.parent < 0
-                        && d.lane == 0
-                        && d.store == SIFT_COLS_INT
-                        && !col_def_is_wide(d)
-                        && (d.flags & SIFT_COLD_LOSSY) == 0
-                    {
-                        leaf = fa;
-                    }
+                if let Some(d) = usize::try_from(fa).ok().and_then(|l| col_schema.cols().get(l))
+                    && d.parent < 0
+                    && d.lane == 0
+                    && d.store == SIFT_COLS_INT
+                    && !col_def_is_wide(d)
+                    && (d.flags & SIFT_COLD_LOSSY) == 0
+                {
+                    leaf = fa;
                 }
             }
             if leaf < 0 {

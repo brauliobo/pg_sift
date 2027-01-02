@@ -380,7 +380,6 @@ pub(crate) fn two_preagg_cell_accs_with_descs(
 }
 crate::scan::pg_safe_fns! {
     pub(crate) two_preagg_scale_accs(ctx: &CTwoPreaggCtx, ac: &mut [Acc], mult: u64) -> Result<(), SiftError> => {
-    {
         let na = (&*ctx.outer_spec).calls.count().clamp(0, TWO_MAX_AGGS as i32) as usize;
         let mut descs = [core::mem::MaybeUninit::<TwoAggDesc>::uninit(); TWO_MAX_AGGS];
         let mut tvec = [core::mem::MaybeUninit::<TwoAcc>::uninit(); TWO_MAX_AGGS];
@@ -401,8 +400,7 @@ crate::scan::pg_safe_fns! {
         for (a, t) in ac.iter_mut().zip(tvec_init) {
             (a.n, a.v0, a.v1) = (t.n, t.v0, t.v1);
         }
-    }
-    Ok(())
+        Ok(())
     };
 }
 pub(super) fn native_keys(ctx: &CTwoPreaggCtx) -> u32 {
@@ -592,7 +590,6 @@ fn project_native(ctx: &CTwoPreaggCtx, f: &TwoFoldGran, grp: &CSiftPreaggGroupHd
 }
 crate::scan::pg_safe_fns! {
     pub(super) fold_gran(ctx: &mut CTwoPreaggCtx, f: &TwoFoldGran) -> Result<(), SiftError> => {
-    {
         let cd = &(&*f.bind.pp).cube[f.bind.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
         let o = GranuleOffer::of_granule(f.g, &f.gd);
         ctx.pb = f.bind;
@@ -605,7 +602,6 @@ crate::scan::pg_safe_fns! {
             .and_then(|()| if ctx.pb.has_dist { two_preagg_fold_dist(ctx, &o, &*cd, f, true) } else { Ok(()) });
         ctx.has_period_row = false;
         result
-    }
     };
 }
 crate::scan::pg_safe_fns! {
@@ -708,24 +704,28 @@ fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
         let key_ok_sl = opt_slice_mut(f.key_ok, nc);
         let zmask_sl = opt_slice(f.null_sub_zero_mask, nc);
         let acc_ok_sl = opt_slice_mut(f.acc_ok, nc);
+        let acc_sl = opt_slice_mut(f.acc, nc * naggs);
         let sets_sl = opt_slice_mut(f.sets, nc * nsets);
+        let lookup_sl = opt_slice_mut(f.lookup, nc);
+        let stride = f.month_stride as usize;
+        let month_count_sl = opt_slice_mut(f.month_count, nc);
+        let month_rows_sl = opt_slice_mut(f.month_rows, nc * stride);
+        let pass_sl = opt_slice_mut(f.pass, nc);
         let overrides = opt_slice(f.null_sub_overrides, f.null_sub_noverrides as usize);
         for &c in opt_slice(f.sel, f.nsel as usize) {
             let cu = c as usize;
             let stored = PreaggCells::new(&f.gran, cd).get(c);
             let grp = stored.header();
-            let lookup_fail = opt_slice_mut(f.lookup, nc)
-                .get_mut(cu)
-                .is_some_and(|lk| !two_preagg_lookup_rows(ctx, &f.bind, &o, grp, lk));
-            let month_fail = !lookup_fail && !f.month_count.is_null() && {
-                let stride = f.month_stride as usize;
-                let out = opt_slice_mut(f.month_rows.add(cu * stride), stride);
+            let lookup_fail =
+                lookup_sl.get_mut(cu).is_some_and(|lk| !two_preagg_lookup_rows(ctx, &f.bind, &o, grp, lk));
+            let month_fail = !lookup_fail && !month_count_sl.is_empty() && {
+                let out = &mut month_rows_sl[cu * stride..(cu + 1) * stride];
                 let n = two_preagg_month_matches(ctx.range_table(), ctx.period_pays(), &f.bind, grp, out);
-                *f.month_count.add(cu) = n.unwrap_or(0);
+                month_count_sl[cu] = n.unwrap_or(0);
                 n.is_none()
             };
             if lookup_fail || month_fail {
-                *f.pass.add(cu) = false;
+                pass_sl[cu] = false;
                 continue;
             }
             if !f.keys.is_null()
@@ -752,7 +752,7 @@ fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
                     exact_float,
                     true,
                     descs,
-                    opt_slice_mut(f.acc.add(cu * naggs), naggs),
+                    &mut acc_sl[cu * naggs..(cu + 1) * naggs],
                 );
             }
             if !f.sets.is_null() {

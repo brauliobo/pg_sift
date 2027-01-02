@@ -41,7 +41,7 @@ pub(crate) fn setup_derived(sr: &mut CAggScan<'_>, headerless: bool) -> Result<(
                     break;
                 }
                 if sift_vn_prefix_of(ptr::addr_of!(spec.derive[j]), d) {
-                    dv.prefix = sr.derived.as_mut_ptr().add(j);
+                    dv.prefix = ptr::from_mut(&mut sr.derived[j]);
                 }
             }
             let dr = &*d;
@@ -137,17 +137,17 @@ pub(crate) fn setup_pipe(sr: &mut CAggScan<'_>, headerless: bool) -> Result<(), 
         for i in 0..(x.nrcol.max(0) as usize) {
             pr.rslot[i] = slot_of(sr, &x.rcol[i], false, headerless)?;
         }
-        for i in 0..spec.keys.len() {
-            let takes = sift_agg_key_takes_nan(spec, i as i32);
-            *pr.key_slot.add(i) = slot_of(sr, &spec.keys[i], takes, headerless)?;
+        let key_slots = sift_pg_base::guard::opt_slice_mut(pr.key_slot, spec.keys.len());
+        for (dst, key) in key_slots.iter_mut().zip(&*spec.keys).enumerate().map(|(i, (d, k))| (d, (i, k))) {
+            let takes = sift_agg_key_takes_nan(spec, key.0 as i32);
+            *dst = slot_of(sr, key.1, takes, headerless)?;
         }
         for (slot, bn) in (nbin..).zip(&*sr.bins) {
-            *pr.key_slot.add(bn.key as usize) = slot;
+            key_slots[bn.key as usize] = slot;
         }
-        for v in 0..spec.vectors() {
+        for (v, dst) in sift_pg_base::guard::opt_slice_mut(pr.arg_slot, spec.vectors()).iter_mut().enumerate() {
             let vc = sift_agg_vec_col(spec, v as i32);
-            *pr.arg_slot.add(v) =
-                if vc.is_null() { -1 } else { slot_of(sr, &*vc, vec_takes_nan(spec, v as i32), headerless)? };
+            *dst = if vc.is_null() { -1 } else { slot_of(sr, &*vc, vec_takes_nan(spec, v as i32), headerless)? };
         }
         sr.fact = ScanArray::with_capacity_in(
             McxtRef::from_raw(sr.cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr())),

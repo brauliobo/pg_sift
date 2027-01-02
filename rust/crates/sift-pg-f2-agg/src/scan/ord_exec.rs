@@ -20,6 +20,7 @@ use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
 use sift_f2_agg::scan::{OrdWin, push_unique_leaf};
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::gateway::repalloc_checked;
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_base::pg::mem::{alloc_typed_in, palloc_aligned_in_checked};
@@ -135,6 +136,7 @@ pub(crate) fn ord_sink_impl(cursor: &mut OrderedCursor, b_ptr: &CF2Batch) -> Res
                     res?;
                     continue;
                 }
+                let cols = schema.cols();
                 let ret_arr = o_ptr.add(OFF_ORDROW_RET).cast::<u64>();
                 for j in 0..nret {
                     let slot = ordered.ret_slot[j];
@@ -143,8 +145,8 @@ pub(crate) fn ord_sink_impl(cursor: &mut OrderedCursor, b_ptr: &CF2Batch) -> Res
                         let att = state.ret_att[j].get();
                         let ok = call_eb(|eb| {
                             sift_f2as_pg_view_datum_idx(
-                                schema.cols_ptr().add(lf).cast(),
-                                b.views.add(lf),
+                                ptr::from_ref(&cols[lf]).cast(),
+                                &views[lf],
                                 r as i32,
                                 ret_arr.add(slot as usize),
                                 state.itupdesc.get().cast(),
@@ -173,8 +175,8 @@ pub(crate) fn ord_cur_load_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let os = ptr::from_mut(ordered).cast::<c_void>();
-        let c = ordered.cur.add(idx).cast::<c_void>();
-        let cursor = &mut *ordered.cur.add(idx);
+        let cursor = &mut opt_slice_mut(ordered.cur, ordered.ncur as usize)[idx];
+        let c = ptr::from_mut(cursor).cast::<c_void>();
         let s = ordered.s.cast::<sift_abi::HostF2Scan>();
         let state = ScanState::of(&*s.cast());
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(state.cx.get());
@@ -275,28 +277,23 @@ pub(crate) fn ord_cur_load_impl(
 }
 crate::scan::pg_safe_fns! {
     pub(crate) ord_slab_restore_impl(cursor: &mut OrderedCursor, slab_cursor: i64) -> Result<(), SiftError> => {
-    {
         let (op, next) = if slab_cursor >= 0 { (3, slab_cursor) } else { (1, -1) };
         call_eb(|eb| sift_f2as_pg_tuplesort_op(cursor.slab_sort, op, eb))?;
         cursor.slab_cursor = next;
         Ok(())
-    }
     };
 }
 crate::scan::pg_safe_fns! {
     pub(crate) ord_slab_seek_impl(ordered: &mut OrderedScan, idx: usize, want: i64) -> Result<(), SiftError> => {
-    {
         let cursor = &mut *ordered.cur.add(idx);
         if cursor.slab_cursor != want || !cursor.slab_slot_valid {
             sift_f2as_pg_ord_slab_seek(ordered, cursor, want)?;
         }
         Ok(())
-    }
     };
 }
 crate::scan::pg_safe_fns! {
     pub(crate) ord_end_slabs_impl(ordered: &mut OrderedScan) -> Result<(), SiftError> => {
-    {
         for cursor in ordered.cursors_mut() {
             let ssort = cursor.slab_sort;
             if !ssort.is_null() {
@@ -308,7 +305,6 @@ crate::scan::pg_safe_fns! {
             }
         }
         Ok(())
-    }
     };
 }
 pub(crate) fn ord_part_cursors_impl(
@@ -371,13 +367,14 @@ pub(crate) fn ord_part_cursors_impl(
             }
             let count = (end - first) as usize;
             let descs_ptr = alloc_typed_in::<CSiftPartDesc>(pcx, count.max(1), false)?;
+            let descs_sl = sift_pg_base::guard::opt_slice_mut(descs_ptr, count);
             let mut at = 0;
             let _ = plan.visit_parts(&*rel.cast::<sift_abi::HostRel>(), iu, |d| {
                 if at >= end {
                     return core::ops::ControlFlow::Break(());
                 }
                 if at >= first {
-                    descs_ptr.add((at - first) as usize).write(*d);
+                    descs_sl[(at - first) as usize] = *d;
                 }
                 at += 1;
                 core::ops::ControlFlow::Continue(())
@@ -385,8 +382,8 @@ pub(crate) fn ord_part_cursors_impl(
             if at < end {
                 return Err(SiftError::invariant("ordered scan exceeds partition part count"));
             }
-            for p in first..end {
-                let d = descs_ptr.add((p - first) as usize);
+            for d_ref in descs_sl.iter_mut() {
+                let d = ptr::from_mut(d_ref);
                 if !in_window
                     || !sift_f2_part_overlaps(d.cast(), keys.cast())
                     || !sift_f2_part_meets_time(d.cast(), &win)
@@ -426,14 +423,14 @@ pub(crate) fn ord_part_cursors_impl(
                     let span_ends = if nspans > SIFT_F2_MAX_RANGES as i32 {
                         let se = alloc_typed_in::<u32>(pcx, nspans as usize, false)?;
                         cursor.span_ends = se;
-                        se
+                        sift_pg_base::guard::opt_slice_mut(se, nspans as usize)
                     } else {
-                        ptr::null_mut()
+                        &mut []
                     };
                     for (i, &sp) in sift_pg_base::guard::opt_slice(items, nspans as usize).iter().enumerate() {
                         ngran += sp[1] - sp[0];
-                        if !span_ends.is_null() {
-                            *span_ends.add(i) = ngran;
+                        if let Some(slot) = span_ends.get_mut(i) {
+                            *slot = ngran;
                         }
                     }
                     cursor.cands = state.cands.replace(ptr::null());
