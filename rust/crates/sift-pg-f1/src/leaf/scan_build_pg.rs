@@ -19,6 +19,7 @@ use sift_abi::handles::{ColScanAcc, SiftColBatch, SiftDirectoryData, SiftMetaPag
 use sift_abi::{HostMemCtx, HostMemTracker, HostReadStream, HostRel, HostSnap, HostWriteTarget, PgIndexInfo};
 use sift_f1_store::store_abi_types::CSiftF1MetaPage;
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::build_scan::IndexBuildCallback;
 use sift_pg_base::pg::pg_try_call;
@@ -114,7 +115,7 @@ unsafe extern "C-unwind" fn f1a1_probe_next(_s: *mut ReadStream, d: *mut c_void,
 
 unsafe extern "C-unwind" fn f1a1_feed_next(_s: *mut ReadStream, d: *mut c_void, pb: *mut c_void) -> u32 {
     // SAFETY: `d` and `pb` come directly from PostgreSQL's `read_stream_next_buffer`.
-    unsafe { f1a1_cb_call(7, d, pb) as u32 }
+    unsafe { f1a1_cb_call(7, PgRef::from_raw(d), PgRef::from_raw(pb)) as u32 }
 }
 
 unsafe extern "C" fn f1a1_scan_add(
@@ -154,14 +155,16 @@ unsafe extern "C" fn f1a1_publish_cb(
     unsafe {
         let p = &*arg.cast::<F1A1Publish>();
         let m = &mut *meta.cast::<CSiftF1MetaPage>();
-        let d = dir.cast::<CSiftF1DirHeader>();
-        let dst_segs = d.add(1).cast::<SiftSegEntryC>();
-        if p.nsegs > 0 {
-            ptr::copy_nonoverlapping(p.segs, dst_segs, p.nsegs as usize);
+        let n = p.nsegs.max(0) as usize;
+        let src = opt_slice(p.segs, n);
+        let hdr_sz = size_of::<CSiftF1DirHeader>();
+        let seg_bytes = n * size_of::<SiftSegEntryC>();
+        let (hdr, dst) = opt_slice_mut(dir.cast::<u8>(), hdr_sz + seg_bytes).split_at_mut(hdr_sz);
+        if n > 0 {
+            dst.copy_from_slice(opt_slice(src.as_ptr().cast::<u8>(), seg_bytes));
         }
-        (*d).nsegs = p.nsegs as u16;
-        for i in 0..p.nsegs.max(0) as usize {
-            let s = &*p.segs.add(i);
+        (*hdr.as_mut_ptr().cast::<CSiftF1DirHeader>()).nsegs = n as u16;
+        for s in src {
             if (s.flags & SIFT_SEG_SCOPE) == 0 {
                 m.ndocs = m.ndocs.wrapping_add(s.ndocs);
             }
@@ -192,13 +195,10 @@ pub(super) fn item_id_off(id: &ItemIdData) -> usize {
 }
 
 #[inline]
-pub(super) unsafe fn page_max_offset(pg: *const c_char) -> u16 {
-    // SAFETY: `pg` is a valid PostgreSQL page buffer.
-    unsafe {
-        let lower = usize::from((*pg.cast::<PageHeaderData>()).pd_lower);
-        let hdr = offset_of!(PageHeaderData, pd_linp);
-        if lower <= hdr { 0 } else { ((lower - hdr) / size_of::<ItemIdData>()) as u16 }
-    }
+pub(super) fn page_max_offset(pg: &PageHeaderData) -> u16 {
+    let lower = usize::from(pg.pd_lower);
+    let hdr = offset_of!(PageHeaderData, pd_linp);
+    if lower <= hdr { 0 } else { ((lower - hdr) / size_of::<ItemIdData>()) as u16 }
 }
 
 pub(crate) fn wt_begin(ptr2: &HostRel, mode: i32) -> Result<*mut HostWriteTarget, SiftError> {
@@ -359,7 +359,7 @@ pub(crate) fn scan_read_buffer(heap: &HostRel, blk: u32) -> Result<u64, SiftErro
             let buf = ReadBuffer(heap.as_ptr().cast(), blk);
             LockBuffer(buf, BufferLockMode::BUFFER_LOCK_SHARE);
             let pg = BufferGetPage(buf);
-            let last = page_max_offset(pg);
+            let last = page_max_offset(&*pg.cast::<PageHeaderData>());
             let mut cnt = 0u64;
             for off in FirstOffsetNumber as u16..=last {
                 let id = &*PageGetItemId(pg, off);
@@ -427,10 +427,9 @@ pub(crate) fn prepare_temp_tablespaces() -> Result<(f64, i32, i32), SiftError> {
                 let mut sv: Statvfs = core::mem::zeroed();
                 let mut ok = statvfs(path.as_ptr(), &mut sv) == 0;
                 if !ok {
-                    let bytes = core::slice::from_raw_parts_mut(path.as_mut_ptr().cast::<u8>(), path.len());
-                    let nul = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-                    if let Some(sl) = bytes[..nul].iter().rposition(|&b| b == b'/') {
-                        bytes[sl] = 0;
+                    let nul = path.iter().position(|&b| b == 0).unwrap_or(path.len());
+                    if let Some(sl) = path[..nul].iter().rposition(|&b| b == b'/' as c_char) {
+                        path[sl] = 0;
                         ok = statvfs(path.as_ptr(), &mut sv) == 0;
                     }
                 }

@@ -12,6 +12,7 @@ use sift_abi::{
 };
 use sift_host::SiftError;
 use sift_pg_base::abi::shared_types::{CCacheKind, SyncCacheKind};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg::{
@@ -70,21 +71,10 @@ const INT8_GREATER_OPERATOR: Oid = 413;
 #[cfg(feature = "testing")]
 const SIFT_TEST_PHASE_COL_BUILD_WRITE: i32 = 3;
 
-pub(super) unsafe fn f1a1_cb_call(id: u32, a: *mut c_void, b: *mut c_void) -> u64 {
+pub(super) fn f1a1_cb_call(id: u32, a: Option<PgRef<'_, c_void>>, b: Option<PgRef<'_, c_void>>) -> u64 {
     let mut out = 0u64;
     let mut eb = SiftErrBuf::default();
-    let st = sift_rs_f1a1_cb_try(
-        id,
-        // SAFETY: forwarded from PostgreSQL planner/read-stream callback.
-        unsafe { PgRef::from_raw(a) },
-        // SAFETY: forwarded from PostgreSQL planner/read-stream callback.
-        unsafe { PgRef::from_raw(b) },
-        None,
-        None,
-        0,
-        Some(&mut out),
-        &mut eb,
-    );
+    let st = sift_rs_f1a1_cb_try(id, a, b, None, None, 0, Some(&mut out), &mut eb);
     if st != SiftStatus::Ok {
         // SAFETY: raises PostgreSQL `ereport` from the non-OK error buffer.
         unsafe { sift_pg_base::pg::externs::sift_pg_raise_status(ptr::null_mut(), st, &eb) };
@@ -119,11 +109,13 @@ impl RelInfoCallback for ColScanRelInfoHook {
     }
 
     fn on_rel(root: Option<&PlannerInfo>, rel: Option<&RelOptInfo>) {
-        let root_p = root.map_or(ptr::null_mut(), |r| ptr::from_ref(r).cast_mut().cast());
-        let rel_p = rel.map_or(ptr::null_mut(), |r| ptr::from_ref(r).cast_mut().cast());
-        // SAFETY: `root_p` and `rel_p` come directly from PostgreSQL's planner hook.
+        // SAFETY: `root` and `rel` are live PostgreSQL planner objects for the duration of the hook.
         unsafe {
-            let _ = f1a1_cb_call(1, root_p, rel_p);
+            let _ = f1a1_cb_call(
+                1,
+                root.and_then(|r| PgRef::from_raw(ptr::from_ref(r).cast())),
+                rel.and_then(|r| PgRef::from_raw(ptr::from_ref(r).cast())),
+            );
         }
     }
 }
@@ -140,7 +132,7 @@ unsafe extern "C-unwind" fn f1a1_set_rel_pathlist(
             prev(root, rel, rti, rte);
         }
         if (&raw const sift_enable_col_scan).read() {
-            let _ = f1a1_cb_call(13, root.cast(), rel.cast());
+            let _ = f1a1_cb_call(13, PgRef::from_raw(root.cast()), PgRef::from_raw(rel.cast()));
         }
     }
 }
@@ -423,7 +415,7 @@ pub(crate) fn sk_argument(scan: &HostIndexScan, num: i32) -> (i32, i32, i32, u64
     // SAFETY: `scan` is a live `IndexScanDesc` and `num` is within `0..numberOfKeys`.
     unsafe {
         let sc: IndexScanDesc = ptr::from_ref(scan).cast_mut().cast();
-        let sk = &*(*sc).keyData.add(num as usize);
+        let sk = &opt_slice((*sc).keyData, (*sc).numberOfKeys.max(0) as usize)[num as usize];
         (i32::from(sk.sk_attno), i32::from(sk.sk_strategy), sk.sk_flags, sk.sk_argument as u64)
     }
 }
@@ -531,10 +523,10 @@ pub(crate) fn ord_sort_create(
             let sort = tuplesort_begin_heap(
                 td,
                 (3 - sk) as c_int,
-                att.as_mut_ptr().add(sk),
-                ops.as_mut_ptr().add(sk),
-                coll.as_mut_ptr().add(sk),
-                nf.as_mut_ptr().add(sk),
+                att[sk..].as_mut_ptr(),
+                ops[sk..].as_mut_ptr(),
+                coll[sk..].as_mut_ptr(),
+                nf[sk..].as_mut_ptr(),
                 mem_kb as c_int,
                 ptr::null_mut(),
                 TUPLESORT_NONE as c_int,
@@ -558,14 +550,9 @@ pub(crate) fn ord_sort_put(
         pg_try_call(|| {
             let sl: *mut TupleTableSlot = ptr::from_ref(sput).cast_mut().cast();
             sift_pg_sys::pg::ExecClearTuple(sl);
-            let vals = (*sl).tts_values;
-            let nulls = (*sl).tts_isnull;
-            *vals.add(0) = num as Datum;
-            *vals.add(1) = num2 as Datum;
-            *vals.add(2) = tid as Datum;
-            *nulls.add(0) = false;
-            *nulls.add(1) = knull;
-            *nulls.add(2) = false;
+            let n = (*(*sl).tts_tupleDescriptor).natts.max(0) as usize;
+            opt_slice_mut((*sl).tts_values, n)[..3].copy_from_slice(&[num as Datum, num2 as Datum, tid as Datum]);
+            opt_slice_mut((*sl).tts_isnull, n)[..3].copy_from_slice(&[false, knull, false]);
             sift_pg_sys::pg::ExecStoreVirtualTuple(sl);
             tuplesort_puttupleslot(sort, sl);
         })
@@ -585,13 +572,10 @@ pub(crate) fn ord_sort_next(
                 return (false, 0, false, 0, 0);
             }
             slot_getsomeattrs(sl, (*(*sl).tts_tupleDescriptor).natts);
-            let vals = (*sl).tts_values;
-            let nulls = (*sl).tts_isnull;
-            let num = *vals.add(0) as i64;
-            let is_null = *nulls.add(1);
-            let num2 = if is_null { 0 } else { *vals.add(1) as i64 };
-            let val = *vals.add(2) as u64;
-            (true, num, is_null, num2, val)
+            let n = (*(*sl).tts_tupleDescriptor).natts.max(0) as usize;
+            let (vals, nulls) = (opt_slice((*sl).tts_values, n), opt_slice((*sl).tts_isnull, n));
+            let is_null = nulls[1];
+            (true, vals[0] as i64, is_null, if is_null { 0 } else { vals[1] as i64 }, vals[2] as u64)
         })
     }
 }

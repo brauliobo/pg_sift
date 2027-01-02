@@ -21,7 +21,7 @@ use sift_host::pg_consts::{ERRCODE_FEATURE_NOT_SUPPORTED, pg_sqlstate};
 use sift_pg_base::abi::consts::MCXT_ALLOC_HUGE;
 use sift_pg_base::abi::engine::CSiftDirSnapshot;
 use sift_pg_base::cstr::cstr_lossy;
-use sift_pg_base::guard::write_error;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut, write_error};
 use sift_pg_base::pg::{externs, pg_try_eb, server};
 use sift_pg_sys::pg;
 
@@ -653,11 +653,12 @@ bm25_c_exports! {
         if sub == 0 {
             let d = &*arg_p0.cast::<CSiftDirSnapshot>();
             let meta = &*d.meta.as_ptr().cast::<MetaPageHead>();
-            let segs = arg_p0.cast::<u8>().add(size_of::<CSiftDirSnapshot>());
-            *arg_p1 = segs.cast();
+            let hdr_sz = size_of::<CSiftDirSnapshot>();
+            let total = hdr_sz + (d.nsegs.max(0) as usize) * size_of::<SiftSegEntry>();
+            *arg_p1 = opt_slice(arg_p0.cast::<u8>(), total)[hdr_sz..].as_ptr().cast_mut().cast();
             *arg_i1 = i64::from(d.nsegs);
             *arg_u0 = u64::from(d.version);
-            *arg_u1 = (size_of::<CSiftDirSnapshot>() + (d.nsegs as usize) * size_of::<SiftSegEntry>()) as u64;
+            *arg_u1 = total as u64;
             *arg_f0 = f64::from(meta.k1);
             *arg_f1 = f64::from(meta.b);
             SiftStatus::Ok
@@ -670,8 +671,12 @@ bm25_c_exports! {
         } else if sub == 6 {
             let d = &*(*arg_p1).cast::<CSiftDirSnapshot>();
             let meta = &*d.meta.as_ptr().cast::<MetaPageHead>();
-            let segs = (*arg_p1).cast::<u8>().add(size_of::<CSiftDirSnapshot>()).cast::<SiftSegEntry>();
-            let has_layout = (0..d.nsegs as usize).any(|i| matches!((*segs.add(i)).kind, 1 | 2 | 3));
+            let n = d.nsegs.max(0) as usize;
+            let hdr_sz = size_of::<CSiftDirSnapshot>();
+            let bytes = opt_slice((*arg_p1).cast::<u8>(), hdr_sz + n * size_of::<SiftSegEntry>());
+            let has_layout = opt_slice(bytes[hdr_sz..].as_ptr().cast::<SiftSegEntry>(), n)
+                .iter()
+                .any(|s| matches!(s.kind, 1 | 2 | 3));
             if meta.analyzer_hash != *arg_u0 as u32 && has_layout {
                 let rd = (*arg_p0.cast::<pg::RelationData>()).rd_rel;
                 let rel_name = cstr_lossy((*rd).relname.data.as_ptr());
@@ -700,12 +705,12 @@ bm25_c_exports! {
             return write_error(&mut *err, &e);
         } else if sub == 3 {
             let bsb = &*(*arg_p0).cast::<SiftTidBridgeSB<SIFT_PAGEMASK_WORDS>>();
-            let pages = (*arg_p1).cast::<u64>();
-            let out = arg_p2.cast::<u64>();
+            let pages = opt_slice((*arg_p1).cast::<u64>(), SIFT_PAGEMASK_WORDS);
+            let out = opt_slice_mut(arg_p2.cast::<u64>(), SIFT_PAGEMASK_WORDS);
             let mut any = 0u64;
-            for w in 0..SIFT_PAGEMASK_WORDS {
-                let v = *pages.add(w) & bsb.page_mask[w];
-                *out.add(w) = v;
+            for ((o, &p), &m) in out.iter_mut().zip(pages).zip(&bsb.page_mask) {
+                let v = p & m;
+                *o = v;
                 any |= v;
             }
             *arg_b0 = any != 0;

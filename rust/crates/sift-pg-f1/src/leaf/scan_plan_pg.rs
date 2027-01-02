@@ -11,7 +11,8 @@ use sift_abi::{
     PgExecutorState, PgExprContext, PgIndexInfo, PgList, PgNode,
 };
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg::{
     _bt_get_endpoint, AccessShareLock, Anum_pg_class_oid, ArrayGetNItems, ArrayType, BT_IS_POSTING, BT_OFFSET_MASK,
@@ -136,14 +137,9 @@ unsafe extern "C-unwind" fn exec_param_of_parent_walker(n: *mut Node, ctx: *mut 
             if (*p).paramkind == ParamKind::PARAM_EXEC {
                 let mut up = (*ctx.cast::<PlannerInfo>()).parent_root;
                 while !up.is_null() {
-                    let list = (*up).plan_params;
-                    if !list.is_null() {
-                        let len = (*list).length.max(0) as usize;
-                        for i in 0..len {
-                            let ppi = (*(*list).elements.add(i)).ptr_value.cast::<PlannerParamItem>();
-                            if (*ppi).paramId == (*p).paramid {
-                                return true;
-                            }
+                    for ppi in PgListRef::<PlannerParamItem>::from_raw((*up).plan_params).iter().flatten() {
+                        if (*ppi.as_ptr()).paramId == (*p).paramid {
+                            return true;
                         }
                     }
                     up = (*up).parent_root;
@@ -304,7 +300,7 @@ pub(crate) fn planner_rt_fetch(rel_r: u32, root: &HostPlannerInfo) -> (u32, bool
     // SAFETY: `rel_r` is a valid 1-based RTI in `root->simple_rte_array`.
     unsafe {
         let r = ptr::from_ref(root).cast::<PlannerInfo>();
-        let rte = *(*r).simple_rte_array.add(rel_r as usize);
+        let rte = opt_slice((*r).simple_rte_array, (*r).simple_rel_array_size.max(0) as usize)[rel_r as usize];
         ((*rte).relid, (*rte).inh)
     }
 }
@@ -320,8 +316,9 @@ pub(crate) fn datum_get_array_type_p(
             let et = (*arr).elemtype;
             let varsize = VARSIZE(arr.cast()) as u32;
             let ndim = (*arr).ndim;
-            let dims = arr.add(1).cast::<c_int>();
-            let nitems = ArrayGetNItems(ndim, dims);
+            let hdr_sz = size_of::<ArrayType>();
+            let arr_bytes = opt_slice(arr.cast::<u8>(), hdr_sz + ndim.max(0) as usize * size_of::<c_int>());
+            let nitems = if ndim <= 0 { 0 } else { ArrayGetNItems(ndim, arr_bytes[hdr_sz..].as_ptr().cast()) };
             let mut el: *mut Datum = ptr::null_mut();
             let mut nl: *mut bool = ptr::null_mut();
             let mut n: c_int = 0;
@@ -385,17 +382,12 @@ pub(crate) unsafe fn copy_index(
             (*oi).type_ = NodeTag::T_IndexOptInfo;
             (*oi).amhasgettuple = true;
             (*oi).indextlist = ptr::null_mut();
-            let src = (*ii).indextlist;
-            if !src.is_null() {
-                let len = (*src).length.max(0) as usize;
-                for i in 0..len {
-                    let te = (*(*src).elements.add(i)).ptr_value.cast::<TargetEntry>();
-                    let copy = flatCopyTargetEntry(te);
-                    if (*oi).indextlist.is_null() {
-                        (*copy).resname = pstrdup(ptr2);
-                    }
-                    (*oi).indextlist = lappend((*oi).indextlist, copy.cast());
+            for te in PgListRef::<TargetEntry>::from_raw((*ii).indextlist).iter().flatten() {
+                let copy = flatCopyTargetEntry(te.as_ptr());
+                if (*oi).indextlist.is_null() {
+                    (*copy).resname = pstrdup(ptr2);
                 }
+                (*oi).indextlist = lappend((*oi).indextlist, copy.cast());
             }
             oi.cast()
         })
@@ -539,13 +531,14 @@ pub(crate) fn bt_get_endpoint(
                 return (buf, false, ptr::null_mut(), 0, false, 0, 0);
             }
             let pg = BufferGetPage(buf);
-            let special = usize::from((*pg.cast::<PageHeaderData>()).pd_special);
-            let opq = &*pg.add(special).cast::<BTPageOpaqueData>();
+            let page = opt_slice(pg.cast::<u8>(), sift_abi::pg::BLCKSZ);
+            let hdr = &*page.as_ptr().cast::<PageHeaderData>();
+            let opq = &*page[usize::from(hdr.pd_special)..].as_ptr().cast::<BTPageOpaqueData>();
             let flags = opq.btpo_flags;
             let ignore = (flags & (BTP_DELETED | BTP_HALF_DEAD) as u16) != 0;
             let is_leaf = (flags & BTP_LEAF as u16) != 0;
             let first = if opq.btpo_next == P_NONE as u32 { P_HIKEY as u32 } else { P_FIRSTKEY as u32 };
-            let max_off = u32::from(page_max_offset(pg));
+            let max_off = u32::from(page_max_offset(hdr));
             (buf, true, pg, opq.btpo_next, !ignore && is_leaf, first, max_off)
         })
     }
@@ -564,7 +557,8 @@ pub(crate) unsafe fn page_get_item_id(
         if dead {
             return (true, ptr::null_mut(), false, 0, 0, 0, false);
         }
-        let itup: IndexTuple = pg.add(item_id_off(id)).cast();
+        let itup_slice = &opt_slice(pg.cast::<u8>(), sift_abi::pg::BLCKSZ)[item_id_off(id)..];
+        let itup: IndexTuple = itup_slice.as_ptr().cast_mut().cast();
         let posting =
             ((*itup).t_info & INDEX_ALT_TID_MASK as u16) != 0 && ((*itup).t_tid.ip_posid & BT_IS_POSTING as u16) != 0;
         let n = if posting { i32::from((*itup).t_tid.ip_posid & BT_OFFSET_MASK as u16) } else { 1 };
@@ -575,13 +569,10 @@ pub(crate) unsafe fn page_get_item_id(
             let desc = (*bt.cast::<RelationData>()).rd_att;
             if ((*itup).t_info & INDEX_NULL_MASK as u16) == 0 {
                 key = nocache_index_getattr(itup, 1, desc) as u64;
+            } else if (itup_slice[size_of::<IndexTupleData>()] & 1) == 0 {
+                isnull = true;
             } else {
-                let bitmap = itup.cast::<u8>().add(size_of::<IndexTupleData>());
-                if (*bitmap & 1) == 0 {
-                    isnull = true;
-                } else {
-                    key = nocache_index_getattr(itup, 1, desc) as u64;
-                }
+                key = nocache_index_getattr(itup, 1, desc) as u64;
             }
         }
         (false, itup, posting, n, blk, key, isnull)
@@ -591,9 +582,10 @@ pub(crate) unsafe fn page_get_item_id(
 pub(crate) fn item_pointer_get_block_number(rit: &IndexTupleData, pi: i32) -> u32 {
     // SAFETY: `rit` is a btree posting tuple and `pi` is within `0..nposting`.
     unsafe {
-        let off = tid_block(&rit.t_tid) as usize;
-        let tids = ptr::from_ref(rit).cast::<u8>().add(off).cast::<ItemPointerData>();
-        tid_block(&*tids.add(pi as usize))
+        let tuple_len = usize::from(rit.t_info & sift_pg_sys::pg::INDEX_SIZE_MASK as u16);
+        let pos = tid_block(&rit.t_tid) as usize + (pi as usize) * size_of::<ItemPointerData>();
+        let bytes = opt_slice(ptr::from_ref(rit).cast::<u8>(), tuple_len);
+        tid_block(&*bytes[pos..pos + size_of::<ItemPointerData>()].as_ptr().cast::<ItemPointerData>())
     }
 }
 
@@ -817,15 +809,16 @@ pub(crate) unsafe fn reindex_is_processing_index(
                     if tp.is_null() {
                         break;
                     }
-                    let hdr = (*tp).t_data;
-                    let f = hdr.cast::<u8>().add(usize::from((*hdr).t_hoff)).cast::<FormData_pg_class>();
+                    let hdr = &*(*tp).t_data;
+                    let tup = opt_slice((*tp).t_data.cast::<u8>(), (*tp).t_len as usize);
+                    let f = &*tup[usize::from(hdr.t_hoff)..].as_ptr().cast::<FormData_pg_class>();
                     let _ = sift_rs_f1a1_cb(
                         14,
                         PgRef::from_raw(vers),
-                        PgRef::from_raw((*f).relfilenode as usize as *mut c_void),
-                        PgRef::from_raw((*f).reltablespace as usize as *mut c_void),
+                        PgRef::from_raw(f.relfilenode as usize as *mut c_void),
+                        PgRef::from_raw(f.reltablespace as usize as *mut c_void),
                         PgRef::from_raw(tid_key(&(*tp).t_self) as usize as *mut c_void),
-                        tid_key(&(*hdr).t_ctid),
+                        tid_key(&hdr.t_ctid),
                     );
                 }
                 systable_endscan(sc);

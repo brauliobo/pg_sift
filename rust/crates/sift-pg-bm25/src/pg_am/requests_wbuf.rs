@@ -7,7 +7,6 @@ use super::hooks_maint::{
 use super::*;
 use crate::bm25::sift_maint_kind_backoff_ms;
 use crate::planner_maintenance::exports::{bm25_stamp_failure, bm25_wbuf_dsm_init_cb};
-use core::mem::MaybeUninit;
 use sift_abi::handles::SiftMetaPageData as AbiMetaPage;
 use sift_page::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SiftPageOpaque, page_layout_ok, page_set_used, page_used};
 use sift_pg_sys::pg::{
@@ -248,15 +247,9 @@ bm25_c_exports! {
         meta.maint_requested_at = now;
         meta.maint_failed_at = now;
         meta.maint_errcode = (*fn_cb.err).sqlerrcode as u32;
-        let msg = (*fn_cb.err).message;
-        let cap = meta.maint_errmsg.len() - 1;
-        let mut n = 0usize;
-        if !msg.is_null() {
-            while n < cap && *msg.add(n) != 0 {
-                meta.maint_errmsg[n] = *msg.add(n) as u8;
-                n += 1;
-            }
-        }
+        let bytes = sift_pg_base::guard::opt_cstr_bytes((*fn_cb.err).message);
+        let n = bytes.len().min(meta.maint_errmsg.len() - 1);
+        meta.maint_errmsg[..n].copy_from_slice(&bytes[..n]);
         meta.maint_errmsg[n] = 0;
         let backoff = sift_maint_kind_backoff_ms(Some(&*ptr::from_mut(meta_raw).cast::<AbiMetaPage>()), fn_cb.p0_drain);
         fn_cb.next_retry = now + backoff * 1000;
@@ -268,10 +261,10 @@ bm25_c_exports! {
     };
     bm25_make_bytea(p: *const u8, n: usize) -> *mut pg::varlena => {
         let b = pg::palloc(4 + n).cast::<u8>();
-        pg::SET_VARSIZE(b.cast(), 4 + n);
         if n > 0 && !p.is_null() {
-            ptr::copy_nonoverlapping(p, b.add(4), n);
+            sift_pg_base::guard::opt_slice_mut(b, 4 + n)[4..].copy_from_slice(sift_pg_base::guard::opt_slice(p, n));
         }
+        pg::SET_VARSIZE(b.cast(), 4 + n);
         b.cast()
     };
     bm25_make_bytea_try(p: *const u8, n: usize, out: &mut u64, err: &mut SiftErrBuf) -> SiftStatus => {
@@ -465,9 +458,9 @@ bm25_c_exports! {
             let hp = pg::BufferGetPage(hb).cast::<u8>();
             let page = &*hp.cast::<[u8; BLCKSZ]>();
             let ok = page_layout_ok(page);
-            let opaque = &*hp.add(BLCKSZ - size_of::<SiftPageOpaque>()).cast::<SiftPageOpaque>();
+            let opaque = &*page[BLCKSZ - size_of::<SiftPageOpaque>()..].as_ptr().cast::<SiftPageOpaque>();
             *result = ReadLane {
-                data: hp.add(SIFT_PAGE_DATA_OFFSET),
+                data: page[SIFT_PAGE_DATA_OFFSET..].as_ptr().cast_mut(),
                 buffer: i64::from(hb),
                 page_type: if ok { u64::from(opaque.page_type) } else { 0 },
                 generation: if ok { opaque.generation } else { 0 },
@@ -483,14 +476,14 @@ bm25_c_exports! {
             let page = &*hp.cast::<[u8; BLCKSZ]>();
             let ok = page_layout_ok(page);
             sift_store_check_page(index, hb, SIFT_PT_WBUFHEADER, generation);
-            let opaque = &*hp.add(BLCKSZ - size_of::<SiftPageOpaque>()).cast::<SiftPageOpaque>();
-            let hdr = &*hp.add(SIFT_PAGE_DATA_OFFSET).cast::<WbufHeaderData>();
+            let opaque = &*page[BLCKSZ - size_of::<SiftPageOpaque>()..].as_ptr().cast::<SiftPageOpaque>();
+            let hdr = &*page[SIFT_PAGE_DATA_OFFSET..].as_ptr().cast::<WbufHeaderData>();
             let mut npages = 1u64;
             for l in &hdr.lanes {
                 npages += u64::from(l.npages);
             }
             *result = ReadHeader {
-                data: hp.add(SIFT_PAGE_DATA_OFFSET),
+                data: page[SIFT_PAGE_DATA_OFFSET..].as_ptr().cast_mut(),
                 buffer: i64::from(hb),
                 page_type: if ok { u64::from(opaque.page_type) } else { 0 },
                 pages: npages,
@@ -503,9 +496,11 @@ bm25_c_exports! {
         sift_pg_base::pg::pg_try_eb(err, || {
             let st = pg::GenericXLogStart(index.cast());
             let hp = pg::GenericXLogRegisterBuffer(st, buffer as i32, 0).cast::<u8>();
-            ptr::copy_nonoverlapping(summary, hp.add(SIFT_PAGE_DATA_OFFSET + SIFT_WBUF_SUMMARY_OFF), SIFT_WBUF_SUMMARY_SIZE);
+            let slice = sift_pg_base::guard::opt_slice_mut(hp, BLCKSZ);
+            let off = SIFT_PAGE_DATA_OFFSET + SIFT_WBUF_SUMMARY_OFF;
+            slice[off..off + SIFT_WBUF_SUMMARY_SIZE]
+                .copy_from_slice(sift_pg_base::guard::opt_slice(summary, SIFT_WBUF_SUMMARY_SIZE));
             if extend {
-                let slice = core::slice::from_raw_parts_mut(hp, BLCKSZ);
                 page_set_used(slice, SIFT_WBUF_SUMMARY_OFF + SIFT_WBUF_SUMMARY_SIZE);
             }
             let _ = pg::GenericXLogFinish(st);
@@ -546,13 +541,14 @@ bm25_c_exports! {
                 if format >= SIFT_WBUF_FORMAT_FIELDS {
                     bm25_page_edit_extra(&mut *ed, SIFT_PAGE_DATA_OFFSET + SIFT_WBUF_WIDE_HDR_SIZE, SIFT_WBUF_FIELD_HDR_SIZE - SIFT_WBUF_WIDE_HDR_SIZE);
                 }
-                let page = *ed.add(8).cast::<*mut u8>();
-                let slice = core::slice::from_raw_parts(page, BLCKSZ);
+                let page = sift_pg_base::guard::opt_slice(ed_buf.as_ptr().cast::<*mut u8>(), ed_buf.len())[1];
+                let slice = sift_pg_base::guard::opt_slice_mut(page, BLCKSZ);
+                let used = page_used(slice) as u64;
                 *result = EditPage {
                     edit: ed,
                     page,
-                    data: page.add(SIFT_PAGE_DATA_OFFSET),
-                    used: page_used(slice) as u64,
+                    data: slice[SIFT_PAGE_DATA_OFFSET..].as_mut_ptr(),
+                    used,
                 };
             });
         })
@@ -679,7 +675,3 @@ bm25_c_exports! {
         })
     };
 }
-
-const _: () = {
-    let _ = MaybeUninit::<pg::ErrorContextCallback>::uninit();
-};

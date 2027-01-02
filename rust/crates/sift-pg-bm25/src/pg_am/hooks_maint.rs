@@ -338,7 +338,9 @@ bm25_unwind_cbs! {
         let is_base = st == UpperRelationKind::UPPERREL_GROUP_AGG
             && !in_rel.is_null()
             && (*in_rel).reloptkind == RelOptKind::RELOPT_BASEREL
-            && (*(*(*r).simple_rte_array.add((*in_rel).relid as usize))).rtekind == RTEKind::RTE_RELATION;
+            && sift_pg_base::guard::opt_slice((*r).simple_rte_array, (*r).simple_rel_array_size.max(0) as usize)
+                .get((*in_rel).relid as usize)
+                .is_some_and(|&rte| !rte.is_null() && (*rte).rtekind == RTEKind::RTE_RELATION);
         sift_rs_bm25_upper_paths(
             r.cast::<sift_abi::HostPlannerInfo>().as_ref(),
             st.0 as c_int,
