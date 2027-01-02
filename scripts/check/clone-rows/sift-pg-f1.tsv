@@ -77,13 +77,13 @@
 4	fn	btree_worker
 5	fn	buf_page_info
 4	fn	can_leave_out
-5	fn	check_interval_wide
+4	fn	check_interval_wide
 5	fn	check_prepared_seg_format
 3	fn	clear
 9	fn	cmp_clause
 8	fn	col_rel_scan_info
 9	fn	collect_group_tids
-3	fn	column_dictionary
+4	fn	column_dictionary
 2	fn	conn_slot_word_rs
 7	fn	conn_text_impl
 6	fn	contains_bytes
@@ -98,7 +98,6 @@
 5	fn	dict_count
 6	fn	dict_peek_or_look
 2	fn	entry_key
-4	fn	f1_limit_get
 5	fn	f1c_err_format_newer_rs
 6	fn	find_bytes
 8	fn	fixed
@@ -140,6 +139,7 @@
 5	fn	open
 2	fn	open_groups
 3	fn	opt_connect
+4	fn	opt_cstr
 3	fn	order_array_options
 21	fn	page_offsets_all_inner
 7	fn	page_rec_analyze_tuple
@@ -179,11 +179,10 @@
 5	fn	sift_cpagg_rollup_syntax
 4	fn	sift_cpg_ch_help_row
 16	fn	sift_cunit_parse
-12	fn	sift_cwbuf_append
+11	fn	sift_cwbuf_append
 3	fn	sift_f1lt_stats_add
 8	fn	sift_f1s_wt_put_page_try
 8	fn	sift_f1s_wt_release_try
-5	fn	sift_lane_blocks
 6	fn	sift_live2_bounds_header
 6	fn	sift_live2_dead
 5	fn	sift_live2_dead_all
@@ -207,13 +206,13 @@
 3	fn	sift_rs_f1_rdr_vet_needed
 3	fn	sift_rs_maint_merge_settled
 1	fn	sift_rs_unit_spare_oldest
-12	fn	sift_scope_groups
+10	fn	sift_scope_members
 11	fn	sift_tbl_load_ring_worker_rs
 8	fn	sift_tbl_scan_getnextslot
 5	fn	sift_tbl_scan_sample_next_block
 5	fn	sift_tbl_scan_sample_next_tuple
 2	fn	sift_tbl_seg_unfrozen
-8	fn	sift_tomb_sync_all
+3	fn	sift_tomb_sync_all
 5	fn	sift_xstamp_inputs
 2	fn	sort_desc
 3	fn	sort_number
@@ -424,8 +423,6 @@
 1	text	The stamps of the % connections and % scopes of the schema a
 1	text	The strings of the global order of leaf % have a malformed b
 1	text	The tombstone pages form a loop.
-1	text	There is no tombstone segment.
-1	text	There is no tombstone segment.
 1	text	There is no tombstone segment.
 1	text	There is no tombstone segment.
 1	text	Tombstone page % lists % entries, % fit.

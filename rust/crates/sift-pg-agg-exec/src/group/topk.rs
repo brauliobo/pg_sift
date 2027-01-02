@@ -270,7 +270,7 @@ pub(crate) fn wants_candidate(
 ) -> Result<bool, SiftError> {
     gtopk_wants_with(t, |i, pos, wv, wn| {
         let (v, null) = value(pos)?;
-        unsafe { sift_r3_gtopk_cmp_item(t, i, v, null, wv, wn) }
+        sift_r3_gtopk_cmp_item(t, i, v, null, wv, wn)
     })
 }
 pub unsafe fn sift_rs_gtopk_wants_compare(
