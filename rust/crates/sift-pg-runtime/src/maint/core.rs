@@ -246,7 +246,7 @@ pub fn host_cut_free_end_try(ops: &HostMaintOps, index: &HostRel, released: bool
 }
 pub fn host_log_rewrite_try(index: &HostRel, all: bool, why: &CStr, start_us: i64) -> Result<(), SiftError> {
     // SAFETY: `why` is a NUL-terminated string.
-    unsafe { pg::log_maint(index, why.as_ptr(), start_us, -1, true, all, u64::MAX) }
+    pg::log_maint(index, why, start_us, -1, true, all, u64::MAX)
 }
 pub fn host_worker_ok_try(index: &HostRel, job: c_int, began_us: i64) -> Result<(), SiftError> {
     // SAFETY: `index` is an open relation; `pg_try_call` catches PG errors.

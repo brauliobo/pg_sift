@@ -120,7 +120,7 @@ fn replace_n(
             pg::switching(ops, index, old, i64::from(nold))?;
             pg::dir_publish(index, &raw mut sw, release, wt, nrelease, nneu.max(1))?;
             pg::switched(ops, index)?;
-            pg::log_maint(index, what, start, docs, false, false, bytes)
+            pg::log_maint(index, crate::csys::sql_api::opt_cstr(what).unwrap_or(c""), start, docs, false, false, bytes)
         });
     }
 }
@@ -259,8 +259,7 @@ fn open_index_table_first(
     missing_ok: bool,
 ) -> Result<*mut sift_abi::HostRel, SiftError> {
     loop {
-        let (rel, retry) =
-            unsafe { pg::rel_missing(i64::from(table_lock), i64::from(index_lock), indexoid, missing_ok)? };
+        let (rel, retry) = pg::rel_missing(i64::from(table_lock), i64::from(index_lock), indexoid, missing_ok)?;
         if !retry {
             return Ok(rel);
         }

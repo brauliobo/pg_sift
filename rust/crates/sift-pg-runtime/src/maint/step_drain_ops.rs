@@ -47,9 +47,9 @@ fn rel_hold_release_matching(committed: bool, min_subxid: u32) {
     pg_call(|| {
         for d in drained.iter().take(n) {
             let settled = u64::from(committed && d.settled);
-            unsafe { pg::maint_wake_here(1, settled, u64::from(d.db), u64::from(d.rel), d.sweep_seq)? };
+            pg::maint_wake_here(1, settled, u64::from(d.db), u64::from(d.rel), d.sweep_seq)?;
         }
-        unsafe { pg::maint_wake_here(0, 0, 0, 0, 0) }
+        pg::maint_wake_here(0, 0, 0, 0, 0)
     });
 }
 pub extern "C" fn sift_rs_maint_rel_hold_xact_cb(kind: c_int, my_sub: u32, parent_sub: u32) {
@@ -141,7 +141,7 @@ pub unsafe extern "C" fn sift_maint_rel_vacuum_end(relid: u32, succeeded: bool, 
 }
 /* ---- 3. Utility Drain Hook ---- */
 pub fn sift_maint_wake_quiet() {
-    pg_call(|| unsafe { pg::maint_wake_here(0, 0, 0, 0, 0) });
+    pg_call(|| pg::maint_wake_here(0, 0, 0, 0, 0));
 }
 fn drain_release_one() -> bool {
     let mut db = 0u32;

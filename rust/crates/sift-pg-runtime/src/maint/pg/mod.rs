@@ -150,37 +150,37 @@ maint_c_safe! {
     test_maint_snapshot_gate => sift_pg_maint_test_maint_snapshot_gate(kind: i64);
     test_wait => sift_pg_maint_test_wait();
     xact_callback_raw => sift_pg_maint_xact_callback(which: i64);
+    maint_rescan_database => sift_pg_maint_maint_rescan_database();
+    maint_wake_here => sift_pg_maint_maint_wake_here(which: i64, u1: u64, u2: u64, u3: u64, u4: u64);
+    process_config_file_raw => sift_pg_maint_process_config_file(update_vac: u64);
+    shm_exit_after_connect_raw => sift_pg_maint_shm_exit_after_connect(db: u64);
+    test_phase_wait_raw => sift_pg_maint_test_phase_wait(scope: u64);
 }
 maint_c_void! {
     bulkdelete_tomb => sift_pg_maint_bulkdelete_tomb(bd: *mut u8, snap: *mut u8, idx: i64);
     pub(super) log_maint_raw => sift_pg_maint_log_maint(rel: &HostRel, what: *const c_char, start: i64, docs: i64, fmt: u64, all: u64, n: u64);
-    maint_rescan_database => sift_pg_maint_maint_rescan_database();
     maint_step_failed => sift_pg_maint_maint_step_failed(p0: *mut u8, p1: *mut u8, which: i64);
-    maint_wake_here => sift_pg_maint_maint_wake_here(which: i64, u1: u64, u2: u64, u3: u64, u4: u64);
     prev_utility => sift_pg_maint_prev_utility(uargs: *mut u8);
-    process_config_file_raw => sift_pg_maint_process_config_file(update_vac: u64);
     rs_maint_vaccleanup_body_cb_raw => sift_pg_maint_rs_maint_vaccleanup_body_cb(p0: *mut u8, p1: *mut u8, which: i64, elevel: i64, oid: u64);
-    shm_exit_after_connect_raw => sift_pg_maint_shm_exit_after_connect(db: u64);
     damage_or_log => sift_pg_maint_sift_damage_other_data(p0: *const c_char, p1: *const c_char, i1: i64, i2: i64, u0: u64, u1: u64, u2: u64, u3: u64, u4: u64);
     switching => sift_pg_maint_switching(ops: Option<&HostMaintOps>, rel: &HostRel, old: *const u64, nold: i64);
-    test_phase_wait_raw => sift_pg_maint_test_phase_wait(scope: u64);
 }
 
 #[inline]
-pub(super) unsafe fn log_maint(
+pub(super) fn log_maint(
     rel: &HostRel,
-    what: *const c_char,
+    what: &CStr,
     start: i64,
     docs: i64,
     fmt: bool,
     all: bool,
     n: u64,
 ) -> Result<(), SiftError> {
-    unsafe { log_maint_raw(rel, what, start, docs, u64::from(fmt), u64::from(all), n) }
+    unsafe { log_maint_raw(rel, what.as_ptr(), start, docs, u64::from(fmt), u64::from(all), n) }
 }
 #[inline]
 pub(super) fn process_config_file(update_vac: bool) -> Result<(), SiftError> {
-    unsafe { process_config_file_raw(u64::from(update_vac)) }
+    process_config_file_raw(u64::from(update_vac))
 }
 #[inline]
 pub(super) unsafe fn rs_maint_vaccleanup_body_cb(
@@ -194,11 +194,11 @@ pub(super) unsafe fn rs_maint_vaccleanup_body_cb(
 }
 #[inline]
 pub(super) fn shm_exit_after_connect(db: u32) -> Result<(), SiftError> {
-    unsafe { shm_exit_after_connect_raw(u64::from(db)) }
+    shm_exit_after_connect_raw(u64::from(db))
 }
 #[inline]
 pub(super) fn test_phase_wait(scope: bool) -> Result<(), SiftError> {
-    unsafe { test_phase_wait_raw(u64::from(scope)) }
+    test_phase_wait_raw(u64::from(scope))
 }
 #[inline]
 pub(super) fn vac_update_relstats(heap: &HostRel, idx: &HostRel, update: bool) -> Result<(), SiftError> {
@@ -422,9 +422,9 @@ pub(super) unsafe fn dsm_code_id(
     Ok(out != 0)
 }
 #[inline]
-pub(super) unsafe fn dsm_try(name: *const c_char, size: usize) -> Result<*mut u8, SiftError> {
+pub(super) fn dsm_try(name: &CStr, size: usize) -> Result<*mut u8, SiftError> {
     let mut out = size as u64;
-    unsafe { host_result!(sift_pg_maint_dsm_try(name, &mut out))? };
+    unsafe { host_result!(sift_pg_maint_dsm_try(name.as_ptr(), &mut out))? };
     Ok(core::ptr::with_exposed_provenance_mut(out as usize))
 }
 #[inline]
@@ -458,9 +458,9 @@ pub(super) fn maint_buffer_above_shrink(ops: &HostMaintOps, rel: &HostRel, eleve
     Ok(out)
 }
 #[inline]
-pub(super) unsafe fn maint_run(yielded: *mut u8, db: u32) -> Result<i64, SiftError> {
+pub(super) fn maint_run(yielded: &mut bool, db: u32) -> Result<i64, SiftError> {
     let mut n = 0i64;
-    unsafe { host_result!(sift_pg_maint_maint_run(yielded, &mut n, u64::from(db)))? };
+    unsafe { host_result!(sift_pg_maint_maint_run(core::ptr::from_mut(yielded).cast(), &mut n, u64::from(db)))? };
     Ok(n)
 }
 #[inline]
@@ -470,13 +470,15 @@ pub(super) fn merge_locked(ops: &HostMaintOps, rel: &HostRel, force: bool) -> Re
     Ok(out as i32)
 }
 #[inline]
-pub(super) unsafe fn quarantine_run(index: &HostRel, ctx: *mut u8, which: i32) -> Result<bool, SiftError> {
+pub(super) fn quarantine_run<T>(index: &HostRel, ctx: &mut T, which: i32) -> Result<bool, SiftError> {
     let mut out = 0u64;
-    unsafe { host_result!(sift_pg_maint_quarantine_run(index, ctx, i64::from(which), &mut out))? };
+    unsafe {
+        host_result!(sift_pg_maint_quarantine_run(index, core::ptr::from_mut(ctx).cast(), i64::from(which), &mut out))?
+    };
     Ok(out != 0)
 }
 #[inline]
-pub(super) unsafe fn rel_missing(
+pub(super) fn rel_missing(
     tbl_lock: i64,
     idx_lock: i64,
     oid: u32,

@@ -126,9 +126,11 @@ pub unsafe fn sift_maint_standby_info(lag_bytes: *mut u64, replay_floor: *mut u6
     }
     r.found
 }
-pub unsafe fn sift_maint_sync_standby_lag(lag_bytes: *mut u64) -> bool {
-    let r = standby_eval(true, !lag_bytes.is_null());
-    unsafe { guard::write_opt(lag_bytes, r.max_lag_bytes) };
+pub fn sift_maint_sync_standby_lag(lag_bytes: Option<&mut u64>) -> bool {
+    let r = standby_eval(true, lag_bytes.is_some());
+    if let Some(slot) = lag_bytes {
+        *slot = r.max_lag_bytes;
+    }
     r.found
 }
 pub extern "C" fn sift_maint_standby_blocks_tail() -> bool {
@@ -201,7 +203,7 @@ pub fn sift_standby_horizon_heartbeat() {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_step_budget() -> u64 {
-    sift_rs_f2_step_budget(unsafe { sift_maint_sync_standby_lag(ptr::null_mut()) })
+    sift_rs_f2_step_budget(sift_maint_sync_standby_lag(None))
 }
 pub fn sift_f2_pace_active() -> bool {
     sift_worker_paced()

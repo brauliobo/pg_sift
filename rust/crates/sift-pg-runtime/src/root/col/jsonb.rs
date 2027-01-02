@@ -96,54 +96,40 @@ fn leaf_type(t: c_int) -> (u8, u8) {
         _ => (SIFT_COLS_INT, SIFT_COLT_INT8),
     }
 }
-unsafe fn take_image_marks(
-    cx: *mut HostMemCtx,
-    paths: *const c_char,
-    attr: *mut ShredAttr,
-    natts: c_int,
-) -> *mut c_char {
-    unsafe {
-        let bytes = sift_pg_base::cstr::cstr_bytes(paths);
-        let mut out = Vec::with_capacity(bytes.len());
-        let (mut depth, mut start) = (0i32, true);
-        for (idx, &b) in bytes.iter().enumerate() {
-            if b == b'{' {
-                depth += 1;
-            } else if b == b'}' {
-                depth -= 1;
-            }
-            if start && depth == 0 && b == b'+' {
-                let rest = &bytes[idx + 1..];
-                let ws = rest.iter().take_while(|&&c| c == b' ').count();
-                let name_slice = &rest[ws..];
-                let name_len = name_slice.iter().take_while(|&&c| c != b'[' && c != b' ').count();
-                let cand = &name_slice[..name_len];
-                if !attr.is_null() {
-                    for i in 1..=(natts as usize) {
-                        let at = &mut *attr.add(i);
-                        if at.array && !at.name.is_null() {
-                            let an = CStr::from_ptr(at.name).to_bytes();
-                            if an == cand {
-                                at.image = true;
-                            }
-                        }
-                    }
-                }
-                continue;
-            }
-            if b != b' ' {
-                start = (b == b',' && depth == 0) || (start && b == b'+');
-            }
-            out.push(b);
+fn take_image_marks(cx: Option<&HostMemCtx>, bytes: &[u8], attrs: &mut [ShredAttr]) -> *mut c_char {
+    let mut out = Vec::with_capacity(bytes.len());
+    let (mut depth, mut start) = (0i32, true);
+    for (idx, &b) in bytes.iter().enumerate() {
+        if b == b'{' {
+            depth += 1;
+        } else if b == b'}' {
+            depth -= 1;
         }
-        host_strdup_bytes(cx, &out)
+        if start && depth == 0 && b == b'+' {
+            let rest = &bytes[idx + 1..];
+            let ws = rest.iter().take_while(|&&c| c == b' ').count();
+            let name_slice = &rest[ws..];
+            let name_len = name_slice.iter().take_while(|&&c| c != b'[' && c != b' ').count();
+            let cand = &name_slice[..name_len];
+            for at in attrs.iter_mut().skip(1) {
+                if at.array && !at.name.is_null() && at.name_bytes() == cand {
+                    at.image = true;
+                }
+            }
+            continue;
+        }
+        if b != b' ' {
+            start = (b == b',' && depth == 0) || (start && b == b'+');
+        }
+        out.push(b);
     }
+    unsafe { host_strdup_bytes(cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr), &out) }
 }
 pub unsafe fn sift_col_shred_strip_image_marks(paths: *const c_char) -> *mut c_char {
     if paths.is_null() {
         return ptr::null_mut();
     }
-    unsafe { take_image_marks(ptr::null_mut(), paths, ptr::null_mut(), 0) }
+    take_image_marks(None, unsafe { sift_pg_base::cstr::cstr_bytes(paths) }, &mut [])
 }
 fn attr_of(a: &SiftColShredAdapter, path: &[u8]) -> Result<usize, Vec<u8>> {
     let key = leading_key(path);
@@ -203,7 +189,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
                 at.array = is_array;
             }
         }
-        let cleaned = take_image_marks(mcxt.as_ptr(), paths, a.attr, natts);
+        let cleaned = take_image_marks(mcxt.as_ptr().as_ref(), sift_pg_base::cstr::cstr_bytes(paths), a.attrs_mut());
         if cleaned.is_null() {
             return Ok(ptr::null_mut());
         }

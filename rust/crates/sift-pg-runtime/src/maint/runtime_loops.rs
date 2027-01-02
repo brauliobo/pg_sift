@@ -388,7 +388,7 @@ fn serve_until_idle(table: &Table, db: u32, mut ticket: CMaintTicket) {
         let mut ran: c_int = 0;
         pg_call(|| {
             // SAFETY: the flag lives until the call returns.
-            ran = unsafe { pg::maint_run((&raw mut yielded).cast(), db)? } as i32;
+            ran = pg::maint_run(&mut yielded, db)? as i32;
             Ok(())
         });
         sift_pacer_queue_relation(0);

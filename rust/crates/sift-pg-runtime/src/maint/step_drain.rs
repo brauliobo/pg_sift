@@ -220,7 +220,7 @@ pub(super) fn sift_maint_step(claim: &CMaintClaim) -> u32 {
         sift_rs_maint_step_set_cold_admitted(c.tier >= TIER_P2 && !cold);
         if cold {
             let mut lag = 0u64;
-            if sift_maint_sync_standby_lag(&mut lag) && lag >= SIFT_STANDBY_DEFER_LAG {
+            if sift_maint_sync_standby_lag(Some(&mut lag)) && lag >= SIFT_STANDBY_DEFER_LAG {
                 sift_maint_skip(SIFT_SKIP_STANDBY_LAG);
                 return SIFT_MSTEP_DEFERRED;
             }

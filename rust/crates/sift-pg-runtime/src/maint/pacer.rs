@@ -77,7 +77,7 @@ fn telemetry() -> &'static PacerTelemetry {
         }
         let mut ptr_out: *mut PacerTelemetry = ptr::null_mut();
         pg_call(|| {
-            let raw = pg::dsm_try(c"sift_pacer_2".as_ptr(), size_of::<PacerTelemetry>() + 64)? as usize;
+            let raw = pg::dsm_try(c"sift_pacer_2", size_of::<PacerTelemetry>() + 64)? as usize;
             if raw != 0 {
                 ptr_out = ((raw + 63) & !63) as *mut PacerTelemetry;
             }
@@ -478,7 +478,7 @@ pub extern "C" fn sift_pacer_wal_rate_kbps() -> c_int {
     let p0 = rate <= 0 && sift_worker_paced() && sift_worker_tier() as u32 == SIFT_TIER_P0;
     let boost = if p0 && d.mode == SIFT_PACE_MODERATE { rel_wal_boost_pct(t, qrel) } else { 100 };
     let mut lag = 0u64;
-    let has_sync = unsafe { sift_maint_sync_standby_lag(&mut lag) };
+    let has_sync = sift_maint_sync_standby_lag(Some(&mut lag));
     sift_rs_pacer_wal_rate_kbps(rate, d.mode, p0, boost, has_sync, lag)
 }
 pub fn sift_maint_worker_budget_bytes(nparticipants: c_int, noperators: c_int) -> usize {

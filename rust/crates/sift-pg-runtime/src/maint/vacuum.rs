@@ -90,7 +90,7 @@ struct Scratch256([u8; 256]);
 /// Runs one part of VACUUM under the quarantine of the index. `which` names the type of `state`.
 fn quarantine_run<T>(index: &HostRel, which: i32, state: &mut T) -> Result<(), SiftError> {
     // SAFETY: the callers pass the state type that `which` stands for.
-    let _ = unsafe { pg::quarantine_run(index, ptr::from_mut(state).cast(), which)? };
+    let _ = pg::quarantine_run(index, state, which)?;
     Ok(())
 }
 fn vac_alloc_switch_ctx() -> Result<(*mut sift_abi::HostMemCtx, PgMcxtGuard), SiftError> {
@@ -344,7 +344,7 @@ pub extern "C" fn sift_rs_maint_owed_xact_cb(event: c_int) {
             let (heap, idx) = unsafe { (&*heap, &*idx) };
             let mut run = OwedRun { space: o.space, arg: o.arg, message_level: o.message_level, index: idx };
             // SAFETY: 2 stands for the owed state.
-            let qres = unsafe { pg::quarantine_run(idx, (&raw mut run).cast(), 2) };
+            let qres = pg::quarantine_run(idx, &mut run, 2);
             let cres = pg::vac_update_relstats(heap, idx, matches!(qres, Ok(true)));
             qres?;
             cres?;
