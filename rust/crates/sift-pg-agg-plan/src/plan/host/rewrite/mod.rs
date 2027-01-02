@@ -1,7 +1,7 @@
 use crate::abi::consts;
 use crate::pg::{NodeOpt, node_ptr, planner_node, planner_operator};
 use crate::plan::fields::{Child, child, field};
-use crate::plan::host::client::{fd_batch, fd_get, fd_ptr, node_tags, read};
+use crate::plan::host::client::{node_tags, read};
 use crate::plan::host::inspect;
 pub use crate::plan::host::join::u2p;
 use core::ffi::c_void;
@@ -19,7 +19,6 @@ pub(crate) use planner::*;
 #[cfg(feature = "host-pg")]
 pub mod throwing;
 
-use crate::plan::host::fields::*;
 
 #[inline]
 pub fn pl_jc(jt: u64) -> u64 {
@@ -348,13 +347,12 @@ pub(crate) fn json_expr(a: Option<PgRef<'_, sys::JsonExpr>>) -> [NodeOpt<'_>; 3]
 }
 pub(crate) fn json_defaults(a: Option<PgRef<'_, sys::JsonExpr>>) -> [u64; 4] {
     let Some(json) = a else { return [0; 4] };
-    let oe = json.on_empty().cast::<PgNode>();
-    let oer = json.on_error().cast::<PgNode>();
+    let (oe, oer) = unsafe { (PgRef::from_raw(json.on_empty().cast()), PgRef::from_raw(json.on_error().cast())) };
     [
-        u64::from(!oe.is_null()),
-        if !oe.is_null() { fd_get(oe, FD_JSONBEHAVIOR_EXPR) } else { 0 },
-        u64::from(!oer.is_null()),
-        if !oer.is_null() { fd_get(oer, FD_JSONBEHAVIOR_EXPR) } else { 0 },
+        u64::from(oe.is_some()),
+        crate::plan::fields::json_behavior_expr(oe).as_ptr() as u64,
+        u64::from(oer.is_some()),
+        crate::plan::fields::json_behavior_expr(oer).as_ptr() as u64,
     ]
 }
 
@@ -367,9 +365,7 @@ pub(crate) fn alternative_plans(a: NodeOpt<'_>) -> PgListRef<'_, PgNode> {
 
 pub(crate) use inspect::string_value;
 pub(crate) fn group_having(extra: PgRef<'_, PgNode>) -> Option<PgRef<'_, sift_pg_sys::Node>> {
-    let qual = fd_ptr(extra.as_ptr().cast(), FD_GROUPPATHEXTRADATA_HAVINGQUAL);
-    // SAFETY: the HAVING clause lives with the grouping inputs.
-    unsafe { PgRef::from_raw(qual.cast()) }
+    crate::plan::fields::group_having_qual(Some(extra))
 }
 
 pub(crate) fn equivalence_class(a: u64) -> [u64; 4] {
@@ -483,9 +479,10 @@ pub(crate) fn schema(
 }
 
 pub(crate) fn column_relation(p: *const PgNode) -> [u64; 4] {
-    let sc = fd_get(p, FD_SIFTCOLREL_SCHEMA);
-    let na = fd_get(p, FD_SIFTCOLREL_NATTS);
-    [sc, na, 0, 0]
+    let Some(col) = (unsafe { p.cast::<sift_pg_col::am::index_options::CSiftColRel>().as_ref() }) else {
+        return [0; 4];
+    };
+    [col.schema as u64, u64::from(col.natts as u32), 0, 0]
 }
 
 pub(crate) fn range_prune(a: NodeOpt<'_>) -> [u64; 4] {
@@ -501,16 +498,9 @@ pub(crate) fn scope_route(
 }
 
 pub(crate) fn relation_source(a: NodeOpt<'_>) -> [u64; 4] {
-    let p = a.as_ptr();
-    fd_batch(
-        p,
-        [
-            FD_SIFTAGGRELSOURCE_RELOID,
-            FD_SIFTAGGRELSOURCE_IS_TABLE,
-            FD_SIFTAGGRELSOURCE_IX,
-            FD_SIFTAGGRELSOURCE_PART_ATT,
-        ],
-    )
+    let Some(src) = a else { return [0; 4] };
+    let s = unsafe { &*src.as_ptr().cast::<sift_pg_agg_exec::shared::ile_keys_src::CSiftAggRelSource>() };
+    [u64::from(s.reloid), u64::from(s.is_table), s.ix as u64, s.part_att as u64]
 }
 pub(crate) fn var(a: Option<PgRef<'_, sys::Var>>) -> [u64; 4] {
     let a = a.as_ptr().cast::<PgNode>();

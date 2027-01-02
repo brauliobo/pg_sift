@@ -17,7 +17,6 @@ use sift_host::SiftError;
 
 use crate::plan::host::client as ap_host;
 
-pub use ap_host::{fd_get, fd_ptr, fd_set, fd_set_ptr};
 
 /// Returns `(raw_node_tag, node_kind_ext, plan_kind)`.
 #[inline]
@@ -182,7 +181,6 @@ pub fn p_bms_free(set: NodeOpt<'_>) {
     }
 }
 
-pub use ap_host::child;
 pub fn is_adaptive_routing_active() -> bool {
     ADAPTIVE_ROUTING_ACTIVE.load(Ordering::Relaxed)
 }
@@ -199,7 +197,6 @@ pub fn p_i32s_to_bms<'pg>(xs: &[i32]) -> Result<NodeOpt<'pg>, SiftError> {
 pub fn pg_is_18_plus() -> bool {
     snapshot::immutable_tags().pg_version >= 180_000
 }
-pub use ap_host::fd_addr;
 pub fn p_list_len(l: NodeOpt<'_>) -> usize {
     ap_host::list_length(l.as_ptr().cast()) as usize
 }

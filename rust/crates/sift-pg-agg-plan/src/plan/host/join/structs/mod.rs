@@ -5,7 +5,6 @@ use crate::pg::{NodeOpt, planner_node, required_node};
 use crate::plan::fields::Child;
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{node_tags, read};
-use crate::plan::host::fields::*;
 use crate::plan::host::pg;
 use core::ffi::{CStr, c_char};
 use core::ptr;

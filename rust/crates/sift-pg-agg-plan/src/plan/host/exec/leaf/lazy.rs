@@ -3,7 +3,6 @@ use crate::plan::fields::{child, set_fields};
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 
 use super::*;
-use crate::plan::host::client::{fd_get, fd_set};
 use crate::plan::host::{inlines, inspect, invoke, pg};
 use crate::plan::scope::scan_shell::CStarRead;
 use crate::plan::star::lazy::{CLazyShared, SiftRsLazySpecPrefix};
@@ -155,10 +154,9 @@ pub(crate) fn rescan(lz: NodeOpt<'_>, keys: NodeOpt<'_>, count: u64, range: i64)
     drop(mcxt);
     for ps in [lz.iss_ps, lz.limit_ps] {
         if !ps.is_null() {
-            let ins = required_node::<pg_type::PlanState>(&ps.cast())?.instrument().cast::<PgNode>();
+            let ins = required_node::<pg_type::PlanState>(&ps.cast())?.instrument();
             if !ins.is_null() {
-                let nl = f64::from_bits(fd_get(ins, FD_INSTRUMENTATION_NLOOPS)) + 1.0;
-                fd_set(ins, FD_INSTRUMENTATION_NLOOPS, nl.to_bits());
+                unsafe { sift_pg_sys::version::instr_bump_loops(ins) };
             }
         }
     }

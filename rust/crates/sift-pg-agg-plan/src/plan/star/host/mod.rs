@@ -52,8 +52,7 @@ pub fn fill_probe_view(lz: NodeOpt<'_>, v: &mut CLazyProbeView) -> Result<(), Si
         *v = FromZeros::new_zeroed();
         v.lz_raw = lz.as_ptr().cast();
         v.cx = m1.0.as_ptr().cast();
-        v.dim_cx =
-            crate::plan::host::client::fd_ptr(lz.as_ptr(), crate::plan::host::fields::FD_SIFTSTARLAZY_DIM_CX).cast();
+        v.dim_cx = (*lz.as_ptr().cast::<crate::plan::host::exec::leaf::lazy::LazyScan>()).dim_cx.cast();
         v.nkeys = spec.nkeys;
         v.npay = npay;
         v.can_range = (f2.0 & 1) != 0;

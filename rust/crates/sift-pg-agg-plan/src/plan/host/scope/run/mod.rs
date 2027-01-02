@@ -4,7 +4,7 @@ use crate::pg::{NodeOpt, planner_node};
 use crate::plan::expr::coalesce::derive_vec_typed;
 use crate::plan::expr::compile::pgexpr_derive_of;
 use crate::plan::fields::{field, set_fields};
-use crate::plan::host::client::{arr_rw, fd_ptr, read, struct_size};
+use crate::plan::host::client::{arr_rw, read, struct_size};
 use crate::plan::host::invoke::caught;
 use crate::plan::host::{inspect, invoke, pg};
 use core::{mem, ptr};
@@ -141,7 +141,7 @@ pub(crate) fn load_schema(plan: &mut CAggPlan, other: u64, third: u64) -> Result
 }
 
 pub(crate) fn attr_numbers<'pg>(node: NodeOpt<'_>) -> Result<Option<PgRef<'pg, i16>>, SiftError> {
-    Ok(unsafe { PgRef::from_raw((fd_ptr(node.as_ptr(), FD_ATTRMAP_ATTNUMS)).cast()) })
+    Ok(crate::plan::fields::attr_map_attnums(node))
 }
 
 pub(crate) fn missing_column<'pg>(rid: u32, attno: i16) -> Result<Option<PgRef<'pg, core::ffi::c_char>>, SiftError> {

@@ -7,7 +7,7 @@ use sift_pg_base::abi::shared_types::CSiftColSchema;
 use crate::plan::fields::{child, set_fields};
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 
-use crate::plan::host::client::{arr_rw, fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, struct_size};
+use crate::plan::host::client::{arr_rw, struct_size};
 use crate::plan::host::{inspect, invoke, pg, snapshot};
 use crate::plan::node::direct::tuplestore_gettupleslot;
 use sift_abi::PgNode;
@@ -216,12 +216,14 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
             let ex = if ix.is_null() || flags & (SK_ISNULL | SK_SEARCHNULL | SK_SEARCHNOTNULL | SK_SEARCHARRAY) != 0 {
                 true
             } else if ty == 1700 {
-                let cr = (caught!(sift_col_rel, p2.cast())?).cast::<PgNode>();
-                let first = arr_rw(field_pointer(cr, FD_SIFTCOLREL_FIRST), 4, att, false, 1);
-                let schema =
-                    field_pointer(cr, FD_SIFTCOLREL_SCHEMA).cast::<CSiftColSchema<sift_abi::ffi::CSiftColDef>>();
-                let col =
-                    invoke::need(invoke::live!(schema).and_then(|s| s.col(first as usize)), "missing numeric key")?;
+                let cr = (caught!(sift_col_rel, p2.cast())?).cast::<sift_pg_col::am::index_options::CSiftColRel>();
+                let (first_ptr, schema) = unsafe { ((*cr).first.cast(), (*cr).schema.cast()) };
+                let first = arr_rw(first_ptr, 4, att, false, 1);
+                let col = invoke::need(
+                    invoke::live!(schema as *const CSiftColSchema<sift_abi::ffi::CSiftColDef>)
+                        .and_then(|s| s.col(first as usize)),
+                    "missing numeric key",
+                )?;
                 invoke::caught!(sift_col_numeric_key_fits, i32::from(col.scale), arg as usize)?
             } else if ty == 700 || ty == 701 {
                 let eff = if sub != 0 { sub as u32 } else { ty };
@@ -234,9 +236,8 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
             Ok(true)
         }
         6 => {
-            let cr = (caught!(sift_col_rel, p1.cast())?).cast::<PgNode>();
-            let sc = field_pointer(cr, FD_SIFTCOLREL_SCHEMA);
-            let schema = sc.cast::<CSiftColSchema<sift_abi::ffi::CSiftColDef>>();
+            let cr = (caught!(sift_col_rel, p1.cast())?).cast::<sift_pg_col::am::index_options::CSiftColRel>();
+            let schema = unsafe { (*cr).schema }.cast::<CSiftColSchema<sift_abi::ffi::CSiftColDef>>();
             let d = invoke::need(invoke::live!(schema).and_then(|s| s.col(a.value as usize)), "missing column")?;
             let (fl, ty, scale, lanes) = (u64::from(d.flags), d.col_type, u64::from(d.scale), d.lanes);
             let arrlen_h = ty == 19 && lanes == 3 && (fl & 0x0004) == 0;
@@ -274,16 +275,17 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
             Ok(true)
         }
         8 if a.value != 0 => {
+            let aq = unsafe { &mut *a.context.cast::<sift_pg_base::abi::shared_types::CSiftArrQuery>() };
             if a.value == 1 {
                 let (mut val, mut nu) = (0u64, false);
                 if u64::from(caught!(array_iterate, p1.cast(), (&raw mut val).cast(), (&raw mut nu).cast())?) == 0 {
                     a.action = 0;
                 } else if nu {
-                    fd_set(a.context.cast(), FD_SIFTARRQUERY_HAS_NULL, 1);
+                    aq.has_null = true;
                     *a = crate::plan::host::operations::ApStarExec::default().with_u(&[1]);
                 } else {
                     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(a.slot.cast()) };
-                    let kd = fd_get(a.context.cast_const().cast(), FD_SIFTARRQUERY_KIND);
+                    let kd = u64::from(aq.kind);
                     let added = if kd == u64::from(SIFT_ARR_TEXT) {
                         let ta = pg::packed_bytes(val)?;
                         u64::from(unsafe { sift_arr_query_add(p2.cast(), ta.data.cast(), ta.len as u32, 0, p3.cast()) })
@@ -296,12 +298,10 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                 }
             } else {
                 caught!(array_free_iterator, p1.cast())?;
-                let base = a.context;
-                let n = fd_get(base.cast_const().cast(), FD_SIFTARRQUERY_N);
-                let hn = fd_get(base.cast_const().cast(), FD_SIFTARRQUERY_HAS_NULL);
+                let (n, hn) = (u64::from(aq.n), u64::from(aq.has_null));
                 if a.flags == 0 && n > 0 {
                     let seen = pg::context_zero(a.output.cast(), n * 4)?;
-                    fd_set_ptr(a.context.cast(), FD_SIFTARRQUERY_SEEN, seen);
+                    aq.seen = seen.cast();
                 }
                 *a =
                     crate::plan::host::operations::ApStarExec::default().with_u(&[n, hn, struct_size(SZ_SIFTARRQUERY)]);
@@ -371,9 +371,10 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
             let par = hp.par.as_ptr();
             let es = child!(&a.state.cast(), PlanState, state).as_ptr();
             let dsa = required_node::<pg_type::EState>(&es)?.es_query_dsa().cast::<PgNode>();
+            let par = unsafe { &mut *par.cast::<sift_pg_bm25::parallel::CSiftPar>() };
             if a.flags == 3 {
-                fd_set_ptr(par.cast(), FD_SIFTPAR_SH, p2);
-                fd_set_ptr(par.cast(), FD_SIFTPAR_AREA, dsa);
+                par.sh = p2.cast();
+                par.area = dsa.cast();
             } else {
                 let sbp = hp.sb_pages;
                 let nblk = (caught!(sift_vis_nblocks, p3.cast())?) as u64;
@@ -382,13 +383,13 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                 let (ist, blob, _mcxt) = unsafe {
                     let mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
                     let ist = crate::plan::host::invoke::caught!(sift_state_open, a.slot.cast(), tmp.cast())?;
-                    let dir = fd_ptr(ist.cast(), FD_SIFTINDEXSTATE_DIR);
+                    let dir = (*ist.cast::<sift_pg_bm25::dispatch::eval::CSiftIndexState>()).dir;
                     let b = sift_dir_export(&*dir.cast(), &*tmp.cast())?;
                     (ist, b, mcxt)
                 };
-                let sh_p = if a.flags == 2 { fd_ptr(par.cast_const().cast(), FD_SIFTPAR_SH) } else { p2.cast() };
-                fd_set_ptr(par.cast(), FD_SIFTPAR_SH, sh_p);
-                fd_set_ptr(par.cast(), FD_SIFTPAR_AREA, dsa);
+                let sh_p = if a.flags == 2 { par.sh } else { p2.cast() };
+                par.sh = sh_p;
+                par.area = dsa.cast();
                 let nw = crate::plan::host::invoke::need(
                     crate::plan::host::invoke::live!(a.input.cast::<pg_type::ParallelContext>()),
                     "missing ParallelContext",
@@ -454,8 +455,11 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                     ptr::null_mut(),
                     snap.cast(),
                 )?;
-                fd_set_ptr(eng.cast(), FD_SIFTAGGPARENGINE_SCAN_MORSEL, s1_cb(27).as_ptr());
-                fd_set(eng.cast(), FD_SIFTAGGPARENGINE_SCAN_UNMATCHED, 0);
+                unsafe {
+                    let eng_ref = &mut *eng.cast::<sift_pg_agg_exec::abi::par::CSiftAggParEngine>();
+                    core::ptr::from_mut(&mut eng_ref.scan_morsel).cast::<*mut PgNode>().write(s1_cb(27).as_ptr());
+                    eng_ref.scan_unmatched = None;
+                }
                 run = crate::plan::host::invoke::caught!(sift_agg_par_run_new, p1.cast(), eng.cast(), ptr::null_mut())?
                     .cast();
             }

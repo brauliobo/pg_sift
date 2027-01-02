@@ -97,6 +97,16 @@ pub(crate) struct GenAgg {
 }
 
 impl GenAgg {
+    pub(crate) fn sort_node(&self) -> NodeOpt<'_> {
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(self.sort) }
+    }
+    pub(crate) fn set_aggrefs(&mut self, aggref: NodeOpt<'_>) {
+        self.pertrans.aggref = aggref.as_ptr().cast();
+        self.peragg.aggref = aggref.as_ptr().cast();
+    }
+    pub(crate) fn transfn_offset() -> usize {
+        core::mem::offset_of!(GenAgg, transfn)
+    }
     pub(super) fn mode_addr(&self) -> u64 {
         self.mode as u64
     }
@@ -182,17 +192,20 @@ struct BitmapPrefix {
     relation: Relation,
 }
 
-pub(super) fn index_relation(state: crate::pg::NodeOpt<'_>) -> u64 {
-    let Some(state) = state else { return 0 };
-    let ptr = state.as_ptr();
+pub(crate) fn index_relation_node<'pg>(state: crate::pg::NodeOpt<'pg>) -> crate::pg::NodeOpt<'pg> {
+    let ptr = state?.as_ptr();
     unsafe {
-        match crate::plan::host::client::node_tags(ptr, false).2 {
-            36 => (*ptr.cast::<IndexScanPrefix>()).keys.relation as u64,
-            37 => (*ptr.cast::<IndexOnlyPrefix>()).keys.relation as u64,
-            38 => (*ptr.cast::<BitmapPrefix>()).relation as u64,
-            _ => 0,
-        }
+        let rel = match crate::plan::host::client::node_tags(ptr, false).2 {
+            36 => (*ptr.cast::<IndexScanPrefix>()).keys.relation,
+            37 => (*ptr.cast::<IndexOnlyPrefix>()).keys.relation,
+            38 => (*ptr.cast::<BitmapPrefix>()).relation,
+            _ => core::ptr::null_mut(),
+        };
+        sift_pg_base::pg::borrow::PgRef::from_raw(rel.cast())
     }
+}
+pub(crate) fn index_relation(state: crate::pg::NodeOpt<'_>) -> u64 {
+    index_relation_node(state).as_ptr() as u64
 }
 const _: () = {
     use core::mem::offset_of;

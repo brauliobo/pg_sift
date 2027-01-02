@@ -1,6 +1,6 @@
 use crate::pg::{planner_node, required_node};
 use crate::plan::fields::{child, field};
-use crate::plan::host::client::{arr_rw, fd_get, fd_set_ptr, field_pointer, list_node, node_tags, read, struct_size};
+use crate::plan::host::client::{arr_rw, list_node, node_tags, read, struct_size};
 use crate::plan::host::invoke::{caught, live};
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
@@ -67,7 +67,8 @@ pub fn star_build(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<
         }
         6 if a.kind == 1 => {
             let as_p = pg::make_or_copy(41, ptr::null_mut())?;
-            fd_set_ptr(as_p, FD_AGGSTATE_TMPCONTEXT, a.aggregate);
+            let (state, ctx) = unsafe { (PgRef::from_raw(as_p), PgRef::from_raw(a.aggregate.cast())) };
+            crate::plan::fields::agg_state_set_tmpcontext(state, ctx);
             a.aggregate = as_p.cast();
             Ok(true)
         }
@@ -301,19 +302,21 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                     } else {
                         match node_tags(a.state.cast_const().cast(), false).2 {
                             38 => {
+                                let rel = crate::plan::s1::exec::records::index_relation_node(unsafe {
+                                    PgRef::from_raw(a.state.cast())
+                                });
                                 *a = crate::plan::host::operations::ApStarExec::default()
-                                    .ptrs((field_pointer(a.state, FD_BITMAPINDEXSCANSTATE_BISS_RELATIONDESC),))
+                                    .ptrs((rel.as_ptr(),))
                                     .with_u(&[1])
                             }
                             tag @ (49 | 50) => {
-                                let (kind, p_fd, n_fd) = if tag == 49 {
-                                    (2, FD_BITMAPANDSTATE_BITMAPPLANS, FD_BITMAPANDSTATE_NPLANS)
-                                } else {
-                                    (3, FD_BITMAPORSTATE_BITMAPPLANS, FD_BITMAPORSTATE_NPLANS)
-                                };
+                                let kind = if tag == 49 { 2 } else { 3 };
+                                let (plans, nplans) = crate::plan::fields::bitmap_plan_array(unsafe {
+                                    PgRef::from_raw(a.state.cast())
+                                });
                                 *a = crate::plan::host::operations::ApStarExec::default()
-                                    .ptrs((field_pointer(a.state, p_fd),))
-                                    .with_u(&[kind, fd_get(a.state.cast_const().cast(), n_fd)])
+                                    .ptrs((plans.as_ptr(),))
+                                    .with_u(&[kind, nplans])
                             }
                             _ => a.action = 0,
                         }

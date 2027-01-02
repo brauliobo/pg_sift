@@ -1,5 +1,5 @@
 use super::{init_node, op_d, u2p};
-pub(super) fn node_u64<'a, T>(raw: u64) -> Option<PgRef<'a, T>> {
+pub(crate) fn node_u64<'a, T>(raw: u64) -> Option<PgRef<'a, T>> {
     unsafe { PgRef::from_raw(u2p(raw).cast()) }
 }
 use crate::hooks::sift_agg_osa_eligible;

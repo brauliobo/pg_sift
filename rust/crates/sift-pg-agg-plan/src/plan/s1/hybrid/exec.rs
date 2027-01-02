@@ -76,32 +76,22 @@ pub fn scan_range_quals(
     a5: u64,
     i2: i64,
 ) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
     let mut ap = operations::ApStarExec::default();
-    out[0] = {
-        pack!(
-            ap,
-            p = [(a0.node().as_ptr()) as usize as u64, a1, (a2.as_ptr()) as usize as u64, a3, a4, a5, i2 as u64]
-                .map(p_u64::<c_void>),
-            u[1] = [3],
-            i = [9]
-        );
-        let r = op_e(operations::star_exec, 4, ap)?;
-        out[1] = (r.state) as usize as u64;
-        r.action
-    };
-    Ok((out[0], out[1]))
+    pack!(
+        ap,
+        p = [(a0.node().as_ptr()) as usize as u64, a1, (a2.as_ptr()) as usize as u64, a3, a4, a5, i2 as u64]
+            .map(p_u64::<c_void>),
+        u[1] = [3],
+        i = [9]
+    );
+    let r = op_e(operations::star_exec, 4, ap)?;
+    Ok((r.action, r.state as usize as u64))
 }
 pub fn add_scan_stats(a0: HybShell<'_>, a2: u64) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
     let mut ap = operations::ApStarExec::default();
-    out[0] = {
-        pack!(ap, p = [a0.node().as_ptr()], u[1] = [8, 7, a2], i = [10]);
-        let r = op_e(operations::star_exec, 4, ap)?;
-        out[1] = r.value;
-        r.action
-    };
-    Ok((out[0], out[1]))
+    pack!(ap, p = [a0.node().as_ptr()], u[1] = [8, 7, a2], i = [10]);
+    let r = op_e(operations::star_exec, 4, ap)?;
+    Ok((r.action, r.value))
 }
 fn star_node<'pg>(sub: u64, ap: operations::ApStarExec) -> Result<NodeOpt<'pg>, SiftError> {
     Ok(unsafe { PgRef::from_raw(op_e(operations::star_exec, sub, ap)?.state.cast()) })
@@ -117,15 +107,10 @@ pub fn explainstate_analyze_fields(a2: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(u64::from(es.analyze) | (u64::from(es.verbose) << 1))
 }
 pub fn index_directory(a0: HybShell<'_>, a2: u64) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
     let mut ap = operations::ApStarExec::default();
-    out[0] = {
-        pack!(ap, p = [a0.node().as_ptr(), p_u64::<PgNode>(a2).cast()], u[1] = [8, 5], i = [10]);
-        let r = op_e(operations::star_exec, 4, ap)?;
-        out[1] = r.action;
-        (r.state) as usize as u64
-    };
-    Ok((out[0], out[1]))
+    pack!(ap, p = [a0.node().as_ptr(), p_u64::<PgNode>(a2).cast()], u[1] = [8, 5], i = [10]);
+    let r = op_e(operations::star_exec, 4, ap)?;
+    Ok((r.state as usize as u64, r.action))
 }
 pub fn index_quals<'pg>(a0: &'pg HybShell<'_>, a2: u64) -> Result<NodeOpt<'pg>, SiftError> {
     let mut ap = operations::ApStarExec::default();
@@ -194,15 +179,10 @@ pub fn worker_count(a2: u64, a3: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     Ok((out[0], out[1]))
 }
 pub fn scan_quals(a0: HybShell<'_>, a2: NodeOpt<'_>, a3: u64) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
     let mut ap = operations::ApStarExec::default();
-    out[0] = {
-        pack!(ap, p = [a0.node().as_ptr(), a2.as_ptr()], u[1] = [2, 0, a3], i = [9]);
-        let r = op_e(operations::star_exec, 4, ap)?;
-        out[1] = (r.state) as usize as u64;
-        r.action
-    };
-    Ok((out[0], out[1]))
+    pack!(ap, p = [a0.node().as_ptr(), a2.as_ptr()], u[1] = [2, 0, a3], i = [9]);
+    let r = op_e(operations::star_exec, 4, ap)?;
+    Ok((r.action, r.state as usize as u64))
 }
 pub fn index_key_columns<'pg>(a2: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     let mut ap = operations::ApStarExec::default();
@@ -224,15 +204,10 @@ pub fn scan_column_type(a0: HybShell<'_>, a2: u64) -> Result<u64, SiftError> {
     Ok(tuple_attr.ty)
 }
 pub fn fetch_visible(a0: HybShell<'_>, a1: u64) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
     let mut ap = operations::ApStarExec::default();
-    out[0] = {
-        pack!(ap, p = [a0.node().as_ptr()], u[1] = [8, 9, a1, 0], i = [10]);
-        let r = op_e(operations::star_exec, 4, ap)?;
-        out[1] = r.value;
-        r.action
-    };
-    Ok((out[0], out[1]))
+    pack!(ap, p = [a0.node().as_ptr()], u[1] = [8, 9, a1, 0], i = [10]);
+    let r = op_e(operations::star_exec, 4, ap)?;
+    Ok((r.action, r.value))
 }
 pub fn numeric_key(a3: u64, a4: u64) -> Result<u64, SiftError> {
     let ap = pg::numeric_key(a3, 1, a4 as i64)?;
@@ -288,20 +263,15 @@ pub fn array_query_step(
     a4: NodeOpt<'_>,
     a5: NodeOpt<'_>,
 ) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
     let mut ap = operations::ApStarExec::default();
-    out[0] = {
-        pack!(
-            ap,
-            p = [a0.node().as_ptr(), a2.as_ptr(), a3.as_ptr(), a4.as_ptr(), a5.as_ptr()],
-            u[1] = [1, (a4.as_ptr()) as usize as u64, (a4.as_ptr()) as usize as u64],
-            i = [8]
-        );
-        let r = op_e(operations::star_exec, 4, ap)?;
-        out[1] = r.value;
-        r.action
-    };
-    Ok((out[0], out[1]))
+    pack!(
+        ap,
+        p = [a0.node().as_ptr(), a2.as_ptr(), a3.as_ptr(), a4.as_ptr(), a5.as_ptr()],
+        u[1] = [1, (a4.as_ptr()) as usize as u64, (a4.as_ptr()) as usize as u64],
+        i = [8]
+    );
+    let r = op_e(operations::star_exec, 4, ap)?;
+    Ok((r.action, r.value))
 }
 pub fn array_query_finish(
     a0: HybShell<'_>,
@@ -353,15 +323,10 @@ pub fn scan_catalog(a2: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(unsafe { (*(*relation).rd_index).indnatts as u64 })
 }
 pub fn column_definition(a0: HybShell<'_>, a1: NodeOpt<'_>, a2: u64, a3: u64) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
     let mut ap = operations::ApStarExec::default();
-    out[0] = {
-        pack!(ap, p = [a0.node().as_ptr(), a1.as_ptr()], u[1] = [a2, a3], i = [6]);
-        let r = op_e(operations::star_exec, 4, ap)?;
-        out[1] = r.value;
-        r.action
-    };
-    Ok((out[0], out[1]))
+    pack!(ap, p = [a0.node().as_ptr(), a1.as_ptr()], u[1] = [a2, a3], i = [6]);
+    let r = op_e(operations::star_exec, 4, ap)?;
+    Ok((r.action, r.value))
 }
 pub fn init_scan_keys(a0: HybShell<'_>, a1: NodeOpt<'_>, a2: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut ap = operations::ApStarExec::default();

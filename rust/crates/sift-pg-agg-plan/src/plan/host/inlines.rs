@@ -447,14 +447,6 @@ pub fn sift_vec_cell_size(t: u64) -> u64 {
     }
 }
 pub(crate) use pg::duplicate as copy_string;
-pub(crate) fn new_node<'pg, const N: usize>(tag: u64, fields: [(u16, u64); N]) -> Result<NodeOpt<'pg>, SiftError> {
-    const {
-        assert!(N <= 4);
-    }
-    let node = pg::make_or_copy(tag, ptr::null_mut())?;
-    super::client::fd_set_batch(node, fields);
-    Ok(unsafe { PgRef::from_raw(node.cast()) })
-}
 pub(crate) fn scalar_array<'pg>(
     left: Option<PgRef<'_, pg_type::Expr>>,
     right: Option<PgRef<'_, pg_type::Expr>>,

@@ -1,4 +1,3 @@
-use crate::plan::host::{client::fd_get, fields::FD_GROUPPATHEXTRADATA_HAVINGQUAL};
 #[cfg(feature = "host-pg")]
 pub mod complex;
 #[cfg(feature = "host-pg")]
@@ -296,7 +295,7 @@ pub fn pathtarget_exprs(a: Option<PgRef<'_, sys::PathTarget>>) -> Result<u64, Si
     Ok(child!(opt_abi(a), PathTarget, exprs).as_ptr() as u64)
 }
 pub fn grouppathextradata_havingqual(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(fd_get(a, FD_GROUPPATHEXTRADATA_HAVINGQUAL))
+    Ok(crate::plan::fields::group_having_qual(unsafe { PgRef::from_raw(a) }).as_ptr() as u64)
 }
 pub fn create_child_context<'pg>(
     parent: NodeOpt<'pg>,

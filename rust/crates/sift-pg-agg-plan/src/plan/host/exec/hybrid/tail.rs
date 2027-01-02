@@ -5,7 +5,6 @@ use sift_pg_agg_exec::abi::par::{CSiftAggParDsmHdr, CSiftAggParOwner};
 use sift_pg_base::pg::borrow::PgRefOpt;
 
 use super::*;
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set_ptr};
 use crate::plan::host::{inlines, invoke, pg, snapshot};
 use core::ffi::c_void;
 use sift_abi::PgNode;
@@ -265,10 +264,14 @@ fn handle_chunk_scan(a: &mut crate::plan::host::operations::ApStarExec) -> Resul
             2 => {
                 pg_try_call(|| sift_hybrid_b_emit(run, sift_ap_hyb_row_sink, arg))?;
                 if !a.context.is_null() {
-                    let tids = fd_get(a.input.cast(), FD_SIFTHYBRIDRUN_STATS_BRIDGE_TIDS);
-                    let rows = fd_get(a.input.cast(), FD_SIFTHYBRIDRUN_STATS_ROWS_EMITTED);
+                    let stats = (*a.input.cast::<crate::plan::hybrid::state::HybridRun>()).stats;
                     pg_try_call(|| {
-                        sift_rank_feedback(&mut *a.context.cast(), tids as i64, rows as i64, a.index as i64)
+                        sift_rank_feedback(
+                            &mut *a.context.cast(),
+                            stats.bridge_tids as i64,
+                            stats.rows_emitted as i64,
+                            a.index as i64,
+                        )
                     })?;
                 }
             }
@@ -595,8 +598,10 @@ fn handle_state_flags_low(a: &mut crate::plan::host::operations::ApStarExec) -> 
             store.hot_chains = a.size == 0;
             store.exact_quals = a.limit != 0;
             store.arg = p0.cast();
-            fd_set_ptr(st.cast(), FD_SIFTHYBRIDSTORE_SCAN_QUALS, s1_cb(24).as_ptr());
-            fd_set_ptr(st.cast(), FD_SIFTHYBRIDSTORE_SCAN_BRIDGE, s1_cb(25).as_ptr());
+            unsafe {
+                core::ptr::from_mut(&mut store.scan_quals).cast::<*mut PgNode>().write(s1_cb(24).as_ptr());
+                core::ptr::from_mut(&mut store.scan_bridge).cast::<*mut PgNode>().write(s1_cb(25).as_ptr());
+            }
         }
     }
     Ok(true)
@@ -653,7 +658,7 @@ fn handle_state_flags_high(a: &mut crate::plan::host::operations::ApStarExec) ->
             }
         }
         _ => {
-            let dc = fd_ptr(a.state.cast_const().cast(), FD_EXPLAINSTATE_DEPARSE_CXT);
+            let dc = unsafe { (*a.state.cast::<sift_pg_sys::pg::ExplainState>()).deparse_cxt };
             a.state = unsafe {
                 pg_try_call(|| {
                     let ctx = set_deparse_context_plan(dc.cast(), p1.cast(), p3.cast());

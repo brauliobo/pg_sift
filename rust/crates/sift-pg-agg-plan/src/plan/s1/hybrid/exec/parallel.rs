@@ -78,20 +78,15 @@ pub fn fold_begin(
     i2: i64,
     f: &mut [f64; 4],
 ) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
     let mut ap = operations::ApStarExec::default();
-    out[0] = {
-        pack!(
-            ap,
-            p = [u64_p(a0.node().as_ptr()), a1, a3, u64_p(a4.as_ptr()), a5, i2 as u64, 0].map(p_u64::<c_void>),
-            u[1] = [7, 0],
-            i = [10, f[0] as i64]
-        );
-        let r = op_e(operations::star_exec, 4, ap)?;
-        out[1..3].copy_from_slice(&[u64_p(r.input), r.action]);
-        u64_p(r.state)
-    };
-    Ok(out)
+    pack!(
+        ap,
+        p = [u64_p(a0.node().as_ptr()), a1, a3, u64_p(a4.as_ptr()), a5, i2 as u64, 0].map(p_u64::<c_void>),
+        u[1] = [7, 0],
+        i = [10, f[0] as i64]
+    );
+    let r = op_e(operations::star_exec, 4, ap)?;
+    Ok([u64_p(r.state), u64_p(r.input), r.action, 0])
 }
 pub fn rank_begin(a0: HybShell<'_>, a1: u64, a2: u64, a3: u64, a4: u64) -> Result<u64, SiftError> {
     let mut ap = operations::ApStarExec::default();
@@ -99,20 +94,15 @@ pub fn rank_begin(a0: HybShell<'_>, a1: u64, a2: u64, a3: u64, a4: u64) -> Resul
     Ok(u64_p(op_e(operations::star_exec, 4, ap)?.state))
 }
 pub fn parallel_end(a0: HybShell<'_>, a2: u64, a3: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
     let mut ap = operations::ApStarExec::default();
-    out[0] = {
-        pack!(
-            ap,
-            p = [a0.node().as_ptr(), crate::pg::node_ptr(a2), a3.as_ptr()].map(|p| p.cast::<c_void>()),
-            u[1] = [8, 4],
-            i = [10]
-        );
-        let r = op_e(operations::star_exec, 4, ap)?;
-        out[1] = r.value;
-        r.action
-    };
-    Ok((out[0], out[1]))
+    pack!(
+        ap,
+        p = [a0.node().as_ptr(), crate::pg::node_ptr(a2), a3.as_ptr()].map(|p| p.cast::<c_void>()),
+        u[1] = [8, 4],
+        i = [10]
+    );
+    let r = op_e(operations::star_exec, 4, ap)?;
+    Ok((r.action, r.value))
 }
 pub fn parallel_launch(
     a0: HybShell<'_>,

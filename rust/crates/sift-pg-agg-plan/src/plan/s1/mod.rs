@@ -52,7 +52,7 @@ enum RelationKind {
     Any,
 }
 #[cfg(feature = "host-pg")]
-pub(super) fn init_node<'pg, T: sift_pg_base::pg::nodes::PgNodeType>(
+pub(crate) fn init_node<'pg, T: sift_pg_base::pg::nodes::PgNodeType>(
     tag: u64,
     init: impl FnOnce(&mut T),
 ) -> Result<sift_pg_base::pg::borrow::PgRef<'pg, sift_abi::PgNode>, SiftError> {

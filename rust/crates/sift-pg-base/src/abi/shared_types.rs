@@ -399,6 +399,22 @@ pub struct CSiftIndexStats {
     pub dead_rows: i64,
 }
 
+/// C-ABI mirror of `SiftArrQuery` (`src/col/api/source.h`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftArrQuery {
+    pub kind: u32,
+    pub n: u32,
+    pub has_null: bool,
+    pub ptr: *mut *const u8,
+    pub len: *mut u32,
+    pub ival: *mut i64,
+    pub nslots: u32,
+    pub slot: *mut i32,
+    pub seen: *mut u32,
+    pub gen_id: u32,
+}
+
 crate::from_zeros!(CColView);
 
 crate::from_zeros!(SiftSegEntry);

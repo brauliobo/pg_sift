@@ -3,7 +3,7 @@ use crate::pg::required_node;
 use crate::plan::host::invoke::caught;
 
 use super::u2p;
-use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr, fd_set, fd_set_ptr, struct_size};
+use crate::plan::host::client::{arr_rw, struct_size};
 use crate::plan::host::fields::*;
 use crate::plan::host::{inlines, invoke, operations, pg};
 use core::ffi::{c_int, c_void};
@@ -65,7 +65,13 @@ const _: () = {
     assert!(core::mem::offset_of!(AggregateFunctions, dirnull) == 328);
 };
 pub(super) fn functions(agg: &operations::ApStarBuild) -> &AggregateFunctions {
-    unsafe { &*fd_addr(agg.context.cast(), FD_AGGGENAGG_TRANSFN).cast() }
+    unsafe {
+        &*agg
+            .context
+            .cast::<u8>()
+            .add(crate::plan::s1::exec::records::GenAgg::transfn_offset())
+            .cast()
+    }
 }
 
 unsafe extern "C" {
@@ -179,10 +185,11 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             let ref_p = a.context;
             let j = a.final_fn as i64;
             let ntrans = a.combine_fn as i64;
-            let gcx = fd_ptr(gn.cast_const().cast(), FD_AGGGEN_CX);
-            let gas = fd_ptr(gn.cast_const().cast(), FD_AGGGEN_AS);
-            let gagg = fd_ptr(gn.cast_const().cast(), FD_AGGGEN_AGG);
-            let gsort = fd_get(gn.cast_const().cast(), FD_AGGGEN_SORTED);
+            let gen_ref = unsafe { &mut *gn.cast::<sift_pg_agg_exec::generic::eval::CAggGen>() };
+            let gcx = gen_ref.cx;
+            let gas = gen_ref.r#as.cast::<PgNode>();
+            let gagg = gen_ref.agg;
+            let gsort = gen_ref.sorted;
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(gcx.cast()) };
             let nga = pg::alloc_zero(struct_size(SZ_AGGGENAGG))?;
             let aggref = ref_p.cast();
@@ -246,7 +253,12 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             head.hyp = hyp;
             head.distinct = distinct;
             head.sorted = sorted;
-            let f = unsafe { &mut *fd_addr(nga, FD_AGGGENAGG_TRANSFN).cast::<AggregateFunctions>() };
+            let f = unsafe {
+                &mut *nga
+                    .cast::<u8>()
+                    .add(crate::plan::s1::exec::records::GenAgg::transfn_offset())
+                    .cast::<AggregateFunctions>()
+            };
             f.transtype = tty as u32;
             f.tlen = t_ti.len as i16;
             f.tbyval = t_ti.byval != 0;
@@ -272,7 +284,10 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             f.tfc = tfc;
             f.strict = f.transfn.fn_strict;
             f.initnull = init_null;
-            fd_set_ptr(nga, FD_AGGGENAGG_PERTRANS_AGGREF, ref_p);
+            unsafe {
+                (*nga.cast::<crate::plan::s1::exec::records::GenAgg>())
+                    .set_aggrefs(sift_pg_base::pg::borrow::PgRef::from_raw(ref_p.cast()));
+            }
             if ffn != 0 {
                 let nfinal = if fextra != 0 { n_a + 1 } else { ndirect + 1 };
                 invoke::caught!(
@@ -320,9 +335,8 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             f.dir = dir.cast();
             f.dirnull = dirnull.cast();
             head.cx = ec.cast();
-            fd_set_ptr(nga, FD_AGGGENAGG_PERAGG_AGGREF, ref_p);
-            arr_rw(gagg, 8, j as u64, true, (nga) as usize as u64);
-            fd_set(gn.cast(), FD_AGGGEN_SORTED, u64::from(gsort != 0 || sorted));
+            arr_rw(gagg.cast(), 8, j as u64, true, (nga) as usize as u64);
+            gen_ref.sorted = gsort || sorted;
             a.aggregate = nga.cast();
             Ok(true)
         }
@@ -508,7 +522,10 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             let base = a.aggregate;
             let (f, arg) = unsafe {
                 (
-                    &*fd_addr(base.cast(), FD_AGGGENAGG_TRANSFN).cast::<AggregateFunctions>(),
+                    &*base
+                        .cast::<u8>()
+                        .add(crate::plan::s1::exec::records::GenAgg::transfn_offset())
+                        .cast::<AggregateFunctions>(),
                     (*base.cast::<CAggGenAggHead>()).arg.as_ref(),
                 )
             };

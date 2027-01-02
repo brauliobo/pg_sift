@@ -6,7 +6,6 @@ use crate::plan::fields::{Child, child, set_fields};
 
 use super::{ext, join_cb, u2p};
 use crate::plan::host::client::{list_length, list_node, node_tags, read};
-use crate::plan::host::fields::*;
 use crate::plan::host::inlines;
 use crate::plan::host::{operations, pg};
 use core::ffi::c_void;

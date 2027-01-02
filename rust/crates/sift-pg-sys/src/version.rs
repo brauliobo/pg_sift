@@ -83,6 +83,8 @@ pub const DISABLED_PATHS_COST_MORE: bool = cfg!(feature = "pg17");
 of_live! {
     group_expressions(entry: *const pg::RangeTblEntry) -> *mut pg::List => (*entry).groupexprs;
     has_group_rte(query: *const Query) -> bool => (*query).hasGroupRTE;
+    set_group_expressions(entry: *mut pg::RangeTblEntry, exprs: *mut pg::List) -> () => { (*entry).groupexprs = exprs; };
+    set_has_group_rte(query: *mut Query, value: bool) -> () => { (*query).hasGroupRTE = value; };
 }
 
 #[cfg(feature = "pg17")]
@@ -93,4 +95,44 @@ pub unsafe fn group_expressions(_: *const pg::RangeTblEntry) -> *mut pg::List {
 #[cfg(feature = "pg17")]
 pub unsafe fn has_group_rte(_: *const Query) -> bool {
     false
+}
+
+#[cfg(feature = "pg17")]
+pub unsafe fn set_group_expressions(_: *mut pg::RangeTblEntry, _: *mut pg::List) {}
+
+#[cfg(feature = "pg17")]
+pub unsafe fn set_has_group_rte(_: *mut Query, _: bool) {}
+
+#[cfg(feature = "pg19")]
+#[repr(C)]
+struct NodeInstrumentationLayout {
+    instr: pg::Instrumentation,
+    async_mode: bool,
+    running: bool,
+    counter: pg::instr_time,
+    firsttuple: pg::instr_time,
+    tuplecount: f64,
+    startup: pg::instr_time,
+    ntuples: f64,
+    ntuples2: f64,
+    nloops: f64,
+    nfiltered1: f64,
+    nfiltered2: f64,
+}
+
+#[cfg(not(feature = "pg19"))]
+of_live! {
+    instr_bump_loops(ins: *mut pg::Instrumentation) -> () => { (*ins).nloops += 1.0; };
+    instr_stats(ins: *const pg::Instrumentation) -> [f64; 4] => [(*ins).ntuples, (*ins).nfiltered1, (*ins).nfiltered2, (*ins).nloops];
+}
+
+#[cfg(feature = "pg19")]
+of_live! {
+    instr_bump_loops(ins: *mut pg::NodeInstrumentation) -> () => {
+        (*ins.cast::<NodeInstrumentationLayout>()).nloops += 1.0;
+    };
+    instr_stats(ins: *const pg::NodeInstrumentation) -> [f64; 4] => {
+        let s = &*ins.cast::<NodeInstrumentationLayout>();
+        [s.ntuples, s.nfiltered1, s.nfiltered2, s.nloops]
+    };
 }

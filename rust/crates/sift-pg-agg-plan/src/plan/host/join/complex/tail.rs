@@ -2,7 +2,7 @@ use super::*;
 use crate::hooks;
 use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_node, required_node};
 use crate::plan::fields::{child, set_fields, write_fields};
-use crate::plan::host::client::{fd_get, fd_ptr, read};
+use crate::plan::host::client::read;
 use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
 
 use crate::plan::host::scope::summary;
@@ -88,8 +88,8 @@ pub fn path_children(a: Option<PgRef<'_, sys::Path>>) -> Result<[u64; 4], SiftEr
 pub fn index_path_clauses(a: Option<PgRef<'_, sys::IndexPath>>) -> Result<NodeOpt<'_>, SiftError> {
     let mut rinfos = ptr::null_mut();
     if let Some(path) = a {
-        for ic in path.indexclauses().iter() {
-            rinfos = pg::append(rinfos, fd_ptr(ic.as_ptr().cast(), FD_INDEXCLAUSE_RINFO))?;
+        for ic in path.indexclauses().iter().flatten() {
+            rinfos = pg::append(rinfos, crate::plan::fields::index_clause_rinfo(ic).as_ptr())?;
         }
     }
     Ok(unsafe { PgRef::from_raw(rinfos) })
@@ -201,13 +201,7 @@ pub fn instrumentation_totals(ps: PgRef<'_, Node>) -> Result<Option<[f64; 4]>, S
     }
     // SAFETY: `instrument` is the live instrumentation of `ps`.
     crate::plan::host::invoke::caught!(InstrEndLoop, instrument.cast())?;
-    let fields = [
-        FD_INSTRUMENTATION_NTUPLES,
-        FD_INSTRUMENTATION_NFILTERED1,
-        FD_INSTRUMENTATION_NFILTERED2,
-        FD_INSTRUMENTATION_NLOOPS,
-    ];
-    Ok(Some(fields.map(|field| f64::from_bits(fd_get(instrument.cast_const(), field)))))
+    Ok(Some(unsafe { sift_pg_sys::version::instr_stats(instrument.cast()) }))
 }
 pub fn vec_datum_res(a: *const PgNode, b: u64, value0: u64, value1: u64) -> Result<(u64, u64), SiftError> {
     unsafe {

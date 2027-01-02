@@ -3,7 +3,7 @@ use crate::pg::{NodeOpt, opt_abi, planner_node, required_node};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::consts::LIMIT_OPTION_COUNT;
 use crate::plan::fields::{Child, child, field, set_fields};
-use crate::plan::host::client::{fd_batch, fd_ptr, read};
+use crate::plan::host::client::read;
 use crate::plan::host::{inspect, invoke, pg, snapshot};
 use core::ptr;
 use sift_abi::PgNode;
@@ -206,12 +206,11 @@ pub fn state_children(a: Option<PgRef<'_, sys::PlanState>>) -> Result<[NodeOpt<'
     let lt = a.and_then(|v| Child::node_opt(v.lefttree()));
     let rt = a.and_then(|v| Child::node_opt(v.righttree()));
     let sq = if pt == 34 { child!(opt_abi(a), SubqueryScanState, subplan) } else { None };
-    let cs = if pt == 46 { unsafe { PgRef::from_raw(fd_ptr(p, FD_CTESCANSTATE_CTEPLANSTATE)) } } else { None };
+    let cs = if pt == 46 { crate::plan::fields::cte_scan_planstate(opt_abi(a)) } else { None };
     Ok([lt, rt, sq, cs])
 }
 pub fn append_state(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
-    let p = a.as_ptr();
-    Ok(fd_batch(p, APPEND_STATE_FIELDS))
+    Ok(crate::plan::fields::append_state_fields(a))
 }
 pub fn executor(
     a: Option<PgRef<'_, sys::EState>>,
@@ -377,8 +376,6 @@ pub fn hash_join_keys(a: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
 pub fn materialpath_subpath(a: Option<PgRef<'_, sys::MaterialPath>>) -> Result<NodeOpt<'_>, SiftError> {
     Ok(a.and_then(|v| Child::node_opt(v.subpath())))
 }
-const APPEND_STATE_FIELDS: [u16; 4] =
-    [FD_APPENDSTATE_AS_NPLANS, FD_APPENDSTATE_AS_SYNCDONE, FD_APPENDSTATE_AS_PSTATE, FD_APPENDSTATE_APPENDPLANS];
 pub fn element_plan(plan: &CAggPlan) -> ElementPlan {
     ElementPlan {
         spec: ptr::from_ref(&plan.spec).cast_mut().cast(),

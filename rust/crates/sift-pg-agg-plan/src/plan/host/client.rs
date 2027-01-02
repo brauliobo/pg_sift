@@ -201,32 +201,6 @@ pub(crate) mod read {
     }
 }
 #[inline]
-pub(crate) fn field_pointer<T>(base: *const T, id: u16) -> *mut T {
-    unsafe { pg::pg_ap_field(id).read_pointer(base) }
-}
-#[inline]
-pub fn fd_set_ptr<T>(p: *mut PgNode, id: u16, val: *mut T) {
-    unsafe { pg::pg_ap_field(id).write_pointer(p, val) }
-}
-#[inline(always)]
-pub fn fd_ptrs<const N: usize>(p: *const PgNode, ids: [u16; N]) -> [*mut PgNode; N] {
-    ids.map(|id| fd_ptr(p, id))
-}
-#[inline(always)]
-pub fn fd_batch<const N: usize>(p: *const PgNode, ids: [u16; N]) -> [u64; N] {
-    let mut values = [0; N];
-    for (value, id) in values.iter_mut().zip(ids) {
-        *value = fd_get(p, id);
-    }
-    values
-}
-#[inline]
-pub fn fd_set_batch<const N: usize>(p: *mut PgNode, pairs: [(u16, u64); N]) {
-    for (id, value) in pairs {
-        fd_set(p, id, value);
-    }
-}
-#[inline]
 pub fn arr_rw(base: *mut PgNode, elem_sz: u64, idx: u64, wr: bool, val_or_sgn: u64) -> u64 {
     let field = pg::ApField::element(elem_sz as u8, val_or_sgn != 0);
     let p = base.wrapping_byte_add((elem_sz * idx) as usize);
@@ -503,9 +477,6 @@ impl Bitmap {
     }
 }
 pub use super::inspect::struct_size;
-pub fn fd_ptr(p: *const PgNode, id: u16) -> *mut PgNode {
-    field_pointer(p, id)
-}
 pub(crate) fn contains_int(l: PgIntList<'_>, v: i64) -> u64 {
     u64::from(l.iter().any(|i| i == v as i32))
 }
@@ -514,9 +485,6 @@ pub(crate) fn contains_oid(l: PgOidList<'_>, v: u64) -> u64 {
 }
 pub(crate) fn list_ptr(l: *const PgList, idx: i64) -> *mut PgList {
     (list_node(l, idx)).cast::<PgList>()
-}
-pub fn fd_get(p: *const PgNode, id: u16) -> u64 {
-    unsafe { pg::pg_ap_field(id).read(p.cast()) }
 }
 pub(crate) fn list_int(l: PgIntList<'_>, idx: i64) -> u64 {
     l.get(idx as usize).unwrap_or_default() as u64
@@ -539,12 +507,6 @@ pub(crate) fn list_node(l: *const PgList, idx: i64) -> *mut PgNode {
 pub(crate) fn slot_has_row(slot: *const sift_abi::HostSlot) -> bool {
     !slot.is_null() && unsafe { pg::pg_slot_flags(slot.cast()) } & pg::pg_layout().tts_flag_empty as u16 == 0
 }
-pub fn fd_set(p: *mut PgNode, id: u16, val: u64) {
-    unsafe { pg::pg_ap_field(id).write(p.cast(), val) }
-}
-pub fn fd_addr(p: *const PgNode, id: u16) -> *mut PgNode {
-    pg::pg_ap_field(id).addr(p as *mut u8).cast()
-}
 pub fn list_replace<T>(l: PgListRef<'_, T>, idx: i64, value: Option<PgRef<'_, T>>) -> Result<(), sift_host::SiftError> {
     let cell = super::invoke::need(list_slot(l, idx), "invalid planner list index")?;
     unsafe { (*cell.as_ptr()).ptr_value = value.as_ptr().cast() }
@@ -552,9 +514,4 @@ pub fn list_replace<T>(l: PgListRef<'_, T>, idx: i64, value: Option<PgRef<'_, T>
 }
 pub(crate) fn contains_ptr(l: PgListRef<'_, pg::Node>, v: Option<PgRef<'_, pg::Node>>) -> u64 {
     u64::from(l.iter().any(|item| item == v))
-}
-
-pub fn child(node: crate::pg::NodeOpt<'_>, field: u16) -> crate::pg::NodeOpt<'_> {
-    let parent = node?;
-    unsafe { crate::pg::borrow_node(field_pointer(parent.as_ptr(), field)) }
 }

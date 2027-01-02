@@ -240,12 +240,10 @@ pub(crate) fn osa_hold_impl(agen: &AggGen, ga: &AggGenAgg) -> Result<(), SiftErr
             if !info.arg1.is_null() {
                 mode_spill_res(ga)?;
             }
-            let sort = crate::plan::host::client::fd_ptr(
-                ptr::from_ref(ga).cast_mut().cast(),
-                crate::plan::host::fields::FD_AGGGENAGG_SORT,
-            );
-            let sort =
-                core::ptr::NonNull::new(sort.cast()).ok_or_else(|| SiftError::invariant("missing ordered-set sort"))?;
+            let sort = (*ptr::from_ref(ga).cast::<crate::plan::s1::exec::records::GenAgg>()).sort_node();
+            let sort = sort
+                .and_then(|s| core::ptr::NonNull::new(s.as_ptr().cast()))
+                .ok_or_else(|| SiftError::invariant("missing ordered-set sort"))?;
             let held = h.get().ok_or_else(|| SiftError::invariant("osa held state already released"))?;
             sift_pg_agg_exec::host::gensort_each(sort, &mut |sid, value, count| hold_pair(held, sid, value, count))
         })

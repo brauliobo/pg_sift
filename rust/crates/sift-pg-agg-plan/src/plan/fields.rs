@@ -1,5 +1,5 @@
 use crate::pg::NodeOpt;
-use sift_pg_base::pg::borrow::{PgCell, PgCells, PgRef, PgSet};
+use sift_pg_base::pg::borrow::{PgCell, PgCells, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::nodes::PgNodeType;
 pub(crate) fn typed<T: PgNodeType>(node: NodeOpt<'_>) -> Option<PgRef<'_, T>> {
     crate::pg::tagged(node)?.cast()
@@ -142,3 +142,146 @@ struct CPlannerParamItem {
 pub(crate) fn param_id(item: PgRef<'_, sift_pg_sys::pg::Node>) -> i32 {
     unsafe { (*item.as_ptr().cast::<CPlannerParamItem>()).param_id }
 }
+
+#[repr(C)]
+struct CAttrMap {
+    attnums: *mut sift_pg_sys::pg::AttrNumber,
+    maplen: core::ffi::c_int,
+}
+pub(crate) fn attr_map_attnums<'pg>(node: NodeOpt<'_>) -> Option<PgRef<'pg, i16>> {
+    unsafe { PgRef::from_raw((*node?.as_ptr().cast::<CAttrMap>()).attnums) }
+}
+
+#[repr(C)]
+struct CAggClauseCosts {
+    trans_cost: sift_pg_sys::pg::QualCost,
+    final_cost: sift_pg_sys::pg::QualCost,
+    transition_space: usize,
+}
+#[repr(C)]
+struct CGroupPathExtraData {
+    flags: core::ffi::c_int,
+    partial_costs_set: bool,
+    agg_partial_costs: CAggClauseCosts,
+    agg_final_costs: CAggClauseCosts,
+    target_parallel_safe: bool,
+    having_qual: *mut sift_pg_sys::pg::Node,
+}
+pub(crate) fn group_having_qual<'pg>(extra: NodeOpt<'pg>) -> Option<PgRef<'pg, sift_pg_sys::Node>> {
+    unsafe { PgRef::from_raw((*extra?.as_ptr().cast::<CGroupPathExtraData>()).having_qual.cast()) }
+}
+
+#[repr(C)]
+struct CIndexClause {
+    r#type: sift_pg_sys::pg::NodeTag,
+    rinfo: *mut sift_abi::PgNode,
+}
+pub(crate) fn index_clause_rinfo<'pg>(clause: PgRef<'pg, sift_pg_sys::pg::Node>) -> NodeOpt<'pg> {
+    unsafe { PgRef::from_raw((*clause.as_ptr().cast::<CIndexClause>()).rinfo) }
+}
+
+#[repr(C)]
+struct CCteScanState {
+    ss: sift_pg_sys::pg::ScanState,
+    eflags: core::ffi::c_int,
+    readptr: core::ffi::c_int,
+    cteplanstate: *mut sift_pg_sys::pg::PlanState,
+}
+pub(crate) fn cte_scan_planstate<'pg>(state: NodeOpt<'pg>) -> NodeOpt<'pg> {
+    unsafe { PgRef::from_raw((*state?.as_ptr().cast::<CCteScanState>()).cteplanstate.cast()) }
+}
+
+#[repr(C)]
+struct CAppendState {
+    ps: sift_pg_sys::pg::PlanState,
+    appendplans: *mut *mut sift_pg_sys::pg::PlanState,
+    as_nplans: core::ffi::c_int,
+    as_whichplan: core::ffi::c_int,
+    as_begun: bool,
+    as_asyncplans: *mut sift_pg_sys::pg::Bitmapset,
+    as_nasyncplans: core::ffi::c_int,
+    as_asyncrequests: *mut sift_abi::PgNode,
+    as_asyncresults: *mut *mut sift_pg_sys::pg::TupleTableSlot,
+    as_nasyncresults: core::ffi::c_int,
+    as_syncdone: bool,
+    as_nasyncremain: core::ffi::c_int,
+    as_needrequest: *mut sift_pg_sys::pg::Bitmapset,
+    as_eventset: *mut sift_abi::PgNode,
+    as_first_partial_plan: core::ffi::c_int,
+    as_pstate: *mut sift_abi::PgNode,
+}
+pub(crate) fn append_state_fields(state: NodeOpt<'_>) -> [u64; 4] {
+    let Some(state) = state else { return [0; 4] };
+    let s = unsafe { &*state.as_ptr().cast::<CAppendState>() };
+    [s.as_nplans as i64 as u64, u64::from(s.as_syncdone), s.as_pstate as u64, s.appendplans as u64]
+}
+
+#[repr(C)]
+struct CAggStatePrefix {
+    ss: sift_pg_sys::pg::ScanState,
+    aggs: *mut sift_pg_sys::pg::List,
+    numaggs: core::ffi::c_int,
+    numtrans: core::ffi::c_int,
+    aggstrategy: u32,
+    aggsplit: u32,
+    phase: *mut sift_abi::PgNode,
+    numphases: core::ffi::c_int,
+    current_phase: core::ffi::c_int,
+    peragg: *mut sift_abi::PgNode,
+    pertrans: *mut sift_abi::PgNode,
+    hashcontext: *mut sift_pg_sys::pg::ExprContext,
+    aggcontexts: *mut *mut sift_pg_sys::pg::ExprContext,
+    tmpcontext: *mut sift_pg_sys::pg::ExprContext,
+}
+pub(crate) fn agg_state_set_tmpcontext(state: NodeOpt<'_>, ctx: NodeOpt<'_>) {
+    if let Some(state) = state {
+        unsafe { (*state.as_ptr().cast::<CAggStatePrefix>()).tmpcontext = ctx.as_ptr().cast() };
+    }
+}
+
+#[repr(C)]
+struct CJsonBehavior {
+    r#type: sift_pg_sys::pg::NodeTag,
+    btype: u32,
+    expr: *mut sift_pg_sys::pg::Node,
+}
+pub(crate) fn json_behavior_expr<'pg>(behavior: NodeOpt<'pg>) -> NodeOpt<'pg> {
+    unsafe { PgRef::from_raw((*behavior?.as_ptr().cast::<CJsonBehavior>()).expr.cast()) }
+}
+pub(crate) fn set_json_behavior_expr(behavior: NodeOpt<'_>, expr: NodeOpt<'_>) {
+    if let Some(behavior) = behavior {
+        unsafe { (*behavior.as_ptr().cast::<CJsonBehavior>()).expr = expr.as_ptr().cast() };
+    }
+}
+
+#[repr(C)]
+struct CBitmapPlansState {
+    ps: sift_pg_sys::pg::PlanState,
+    bitmapplans: *mut *mut sift_pg_sys::pg::PlanState,
+    nplans: core::ffi::c_int,
+}
+pub(crate) fn bitmap_plan_array<'pg>(state: NodeOpt<'pg>) -> (NodeOpt<'pg>, u64) {
+    let Some(state) = state else { return (None, 0) };
+    unsafe {
+        let s = &*state.as_ptr().cast::<CBitmapPlansState>();
+        (PgRef::from_raw(s.bitmapplans.cast()), s.nplans as i64 as u64)
+    }
+}
+
+pub(crate) fn set_group_expressions(entry: PgRef<'_, sift_pg_sys::pg::RangeTblEntry>, exprs: NodeOpt<'_>) {
+    unsafe { sift_pg_sys::version::set_group_expressions(entry.as_ptr(), exprs.as_ptr().cast()) };
+}
+
+pub(crate) fn set_has_group_rte(query: PgRef<'_, sift_pg_sys::pg::Query>, value: bool) {
+    unsafe { sift_pg_sys::version::set_has_group_rte(query.as_ptr(), value) };
+}
+
+const _: () = {
+    use core::mem::offset_of;
+    assert!(offset_of!(CGroupPathExtraData, having_qual) == 96);
+    assert!(offset_of!(CIndexClause, rinfo) == 8);
+    assert!(offset_of!(CCteScanState, cteplanstate) == size_of::<sift_pg_sys::pg::ScanState>() + 8);
+    assert!(offset_of!(CBitmapPlansState, bitmapplans) == size_of::<sift_pg_sys::pg::PlanState>());
+    assert!(offset_of!(CBitmapPlansState, nplans) == size_of::<sift_pg_sys::pg::PlanState>() + 8);
+    assert!(offset_of!(CJsonBehavior, expr) == 8);
+};

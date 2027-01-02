@@ -21,21 +21,7 @@ fn arr_phase_visit(which: c_int) {
 #[cfg(not(all(feature = "host-pg", feature = "testing")))]
 #[inline]
 fn arr_phase_visit(_which: c_int) {}
-/// C-ABI mirror of `SiftArrQuery` (`src/col/api/source.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftArrQuery {
-    pub kind: u32,
-    pub n: u32,
-    pub has_null: bool,
-    pub ptr: *mut *const u8,
-    pub len: *mut u32,
-    pub ival: *mut i64,
-    pub nslots: u32,
-    pub slot: *mut i32,
-    pub seen: *mut u32,
-    pub gen_id: u32,
-}
+pub use sift_pg_base::abi::shared_types::CSiftArrQuery;
 pub use sift_pg_table::types::SiftIinSet;
 pub(crate) fn sift_f2_iprefix_test(s: &[u8], pat: &[u8], exact_eq: bool, has_ik: bool) -> u32 {
     iprefix_test(s, pat, exact_eq, has_ik)
