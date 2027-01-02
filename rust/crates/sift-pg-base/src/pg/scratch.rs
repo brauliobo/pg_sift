@@ -33,13 +33,13 @@ impl<'a, T: PgNodeType> PgBox<'a, T> {
     /// The node for calls that read it, or write below it, while the owner keeps it.
     pub fn view(&self) -> PgRef<'_, T> {
         // SAFETY: the owner holds a live node, and the borrow of the owner bounds the result.
-        unsafe { PgRef::live(self.ptr) }
+        PgRef::live(self.ptr)
     }
 
     /// Gives the node to its memory context; from here on it is read like every other node.
     pub fn share(self) -> PgRef<'a, T> {
         // SAFETY: the context keeps the node, and no owner writes it any more.
-        unsafe { PgRef::live(ManuallyDrop::new(self).ptr) }
+        PgRef::live(ManuallyDrop::new(self).ptr)
     }
 }
 

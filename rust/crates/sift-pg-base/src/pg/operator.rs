@@ -82,12 +82,13 @@ impl PgRef<'_, Const> {
             return Ok(None);
         };
         // SAFETY: a value of these types is a varlena, and its plain form stays in the current context.
-        let bytes = guard(|| unsafe {
-            let text = pg::pg_detoast_datum_packed(DatumGetPointer(value));
-            (VARDATA_ANY(text.cast()).cast::<u8>(), VARSIZE_ANY_EXHDR(text.cast()))
-        })?;
-        // SAFETY: as above.
-        Ok(Some(unsafe { crate::guard::opt_slice(bytes.0, bytes.1) }.to_vec()))
+        unsafe {
+            let (ptr, len) = guard(|| {
+                let text = pg::pg_detoast_datum_packed(DatumGetPointer(value));
+                (VARDATA_ANY(text.cast()).cast::<u8>(), VARSIZE_ANY_EXHDR(text.cast()))
+            })?;
+            Ok(Some(crate::guard::opt_slice(ptr, len).to_vec()))
+        }
     }
 
     /// The element type and the elements of an array of values passed by value; `None` for NULL and for any other type.
@@ -96,36 +97,36 @@ impl PgRef<'_, Const> {
             return Ok(None);
         };
         // SAFETY: the catalog says that the value is an array of elements of this type and form.
-        let array = guard(|| unsafe {
-            let element = pg::get_element_type(self.consttype());
-            let (mut length, mut by_value, mut align) = (0, false, 0);
-            if element == pg::InvalidOid {
-                return None;
-            }
-            pg::get_typlenbyvalalign(element, &raw mut length, &raw mut by_value, &raw mut align);
-            if !by_value {
-                return None;
-            }
-            let array = pg::pg_detoast_datum(DatumGetPointer(value)).cast();
-            let (mut values, mut nulls, mut count) = (ptr::null_mut(), ptr::null_mut(), 0);
-            let length = c_int::from(length);
-            pg::deconstruct_array(
-                array,
-                element,
-                length,
-                by_value,
-                align,
-                &raw mut values,
-                &raw mut nulls,
-                &raw mut count,
-            );
-            Some((element, values, nulls, count as usize))
-        })?;
-        Ok(array.map(|(element, values, nulls, count)| {
-            // SAFETY: the two arrays have `count` elements.
-            let (values, nulls) =
-                unsafe { (crate::guard::opt_slice(values, count), crate::guard::opt_slice(nulls, count)) };
-            (element, values.iter().zip(nulls).map(|(&value, &null)| (!null).then_some(value)).collect())
-        }))
+        unsafe {
+            let array = guard(|| {
+                let element = pg::get_element_type(self.consttype());
+                let (mut length, mut by_value, mut align) = (0, false, 0);
+                if element == pg::InvalidOid {
+                    return None;
+                }
+                pg::get_typlenbyvalalign(element, &raw mut length, &raw mut by_value, &raw mut align);
+                if !by_value {
+                    return None;
+                }
+                let array = pg::pg_detoast_datum(DatumGetPointer(value)).cast();
+                let (mut values, mut nulls, mut count) = (ptr::null_mut(), ptr::null_mut(), 0);
+                let length = c_int::from(length);
+                pg::deconstruct_array(
+                    array,
+                    element,
+                    length,
+                    by_value,
+                    align,
+                    &raw mut values,
+                    &raw mut nulls,
+                    &raw mut count,
+                );
+                Some((element, values, nulls, count as usize))
+            })?;
+            Ok(array.map(|(element, values, nulls, count)| {
+                let (values, nulls) = (crate::guard::opt_slice(values, count), crate::guard::opt_slice(nulls, count));
+                (element, values.iter().zip(nulls).map(|(&value, &null)| (!null).then_some(value)).collect())
+            }))
+        }
     }
 }

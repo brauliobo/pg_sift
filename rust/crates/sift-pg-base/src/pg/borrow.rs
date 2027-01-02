@@ -47,10 +47,8 @@ impl<'a, T> PgRef<'a, T> {
         Self { ptr, borrow: PhantomData }
     }
 
-    /// # Safety
-    /// As [`from_raw`](Self::from_raw).
     #[inline(always)]
-    pub(super) unsafe fn live(ptr: NonNull<T>) -> Self {
+    pub(super) fn live(ptr: NonNull<T>) -> Self {
         Self { ptr, borrow: PhantomData }
     }
 
@@ -60,18 +58,14 @@ impl<'a, T> PgRef<'a, T> {
         self.ptr.as_ptr()
     }
 
-    /// # Safety
-    /// The object must have a complete `U` at `offset`.
     #[inline(always)]
-    pub(super) unsafe fn inside<U>(self, offset: usize) -> PgRef<'a, U> {
+    pub(super) fn inside<U>(self, offset: usize) -> PgRef<'a, U> {
         // SAFETY: the caller names a field of this live object.
         PgRef { ptr: unsafe { self.ptr.byte_add(offset) }.cast(), borrow: PhantomData }
     }
 
-    /// # Safety
-    /// The object must also be a complete `U`.
     #[inline(always)]
-    pub(super) unsafe fn retype<U>(self) -> PgRef<'a, U> {
+    pub(super) fn retype<U>(self) -> PgRef<'a, U> {
         PgRef { ptr: self.ptr.cast(), borrow: PhantomData }
     }
 }

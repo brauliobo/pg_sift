@@ -10,6 +10,17 @@ macro_rules! pg_reads {
 }
 
 #[cfg(feature = "host-pg")]
+macro_rules! pg_live {
+    ($($vis:vis fn $name:ident $(<$lt:lifetime>)? ($($arg:ident: $ty:ty),*) -> $out:ty = $call:ident($($value:expr),*);)*) => {$(
+        #[inline]
+        $vis fn $name $(<$lt>)? ($($arg: $ty),*) -> Result<$out, sift_host::SiftError> {
+            // SAFETY: inputs are live PostgreSQL values and the returned node lives in the current context.
+            unsafe { super::planner::live(super::guard(|| sift_pg_sys::pg::$call($($value),*))?) }
+        }
+    )*};
+}
+
+#[cfg(feature = "host-pg")]
 pub mod arg_extreme;
 #[cfg(feature = "host-pg")]
 pub mod ast;

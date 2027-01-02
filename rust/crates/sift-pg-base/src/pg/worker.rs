@@ -112,13 +112,12 @@ impl WorkerSpec<'_> {
     /// worker starts and when it ends.
     pub fn start(&self) -> Result<Option<WorkerHandle>, PgError> {
         let mut worker = self.entry()?;
-        // SAFETY: a process sets its number once, when it starts.
-        worker.bgw_notify_pid = unsafe { pg::MyProcPid };
         let worker = &raw mut worker;
         let handle = guard(|| {
             let mut handle = ptr::null_mut();
-            // SAFETY: the server copies the entry. The handle is made in the context that lives as long as the process.
+            // SAFETY: the server copies the entry; the handle is made in the top process context.
             unsafe {
+                (*worker).bgw_notify_pid = pg::MyProcPid;
                 let context = pg::CurrentMemoryContext;
                 pg::CurrentMemoryContext = pg::TopMemoryContext;
                 let started = pg::RegisterDynamicBackgroundWorker(worker, &raw mut handle);

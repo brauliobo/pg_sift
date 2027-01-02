@@ -105,10 +105,11 @@ impl<'r> WalRecord<'r> {
         let mut buffer = INVALID_BUFFER;
         let to = &raw mut buffer;
         // SAFETY: the reader stands at the record, and `to` takes the buffer.
-        let action = guard(|| unsafe { pg::XLogReadBufferForRedoExtended(self.reader.as_ptr(), id, mode, false, to) })?;
+        let (action, end) = unsafe {
+            let action = guard(|| pg::XLogReadBufferForRedoExtended(self.reader.as_ptr(), id, mode, false, to))?;
+            (action, (*self.reader.as_ptr()).EndRecPtr)
+        };
         let page = (buffer != INVALID_BUFFER).then(|| Exclusive(BufferPin::new(buffer)));
-        // SAFETY: the reader stays at the record.
-        let end = unsafe { (*self.reader.as_ptr()).EndRecPtr };
         Ok(RedoBlock { page, change: action == XLogRedoAction::BLK_NEEDS_REDO, end })
     }
 }

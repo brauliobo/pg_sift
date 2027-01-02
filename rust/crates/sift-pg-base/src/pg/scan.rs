@@ -35,27 +35,25 @@ impl StartedScan {
     /// a scan for every row. [`IndexScan::end`] drops the state, or else the memory context that is current now.
     /// The scan cannot order its rows by an operator.
     pub fn new<T: 'static>(index: &IndexRel, keys: i32, state: T) -> Result<Self, PgError> {
-        // SAFETY: the index is open, and the guard catches an error of the allocations.
-        let (scan, context) = guard(|| unsafe {
-            let context = pg::AllocSetContextCreateInternal(
-                pg::CurrentMemoryContext,
-                c"index scan".as_ptr(),
-                pg::ALLOCSET_SMALL_MINSIZE as usize,
-                pg::ALLOCSET_SMALL_INITSIZE as usize,
-                pg::ALLOCSET_SMALL_MAXSIZE as usize,
-            );
-            (pg::RelationGetIndexScan(index.as_ptr().cast(), keys, 0), context)
-        })?;
-        let scan = live(scan, "index scan")?;
-        // SAFETY: the state lives until `end` or as long as the descriptor, whichever is shorter, and the
-        // descriptor has room for its number of keys, which PostgreSQL leaves uninitialized.
+        // SAFETY: the index is open, the guard catches allocation errors, and the state lives until `end` or context reset.
         unsafe {
+            let (scan, context) = guard(|| {
+                let context = pg::AllocSetContextCreateInternal(
+                    pg::CurrentMemoryContext,
+                    c"index scan".as_ptr(),
+                    pg::ALLOCSET_SMALL_MINSIZE as usize,
+                    pg::ALLOCSET_SMALL_INITSIZE as usize,
+                    pg::ALLOCSET_SMALL_MAXSIZE as usize,
+                );
+                (pg::RelationGetIndexScan(index.as_ptr().cast(), keys, 0), context)
+            })?;
+            let scan = live(scan, "index scan")?;
             let desc = &mut *scan.as_ptr();
             zero_slice(desc.keyData, desc.numberOfKeys.max(0) as usize);
             let context = McxtRef::from_raw(context.cast::<HostMemCtx>());
             desc.opaque = context.own(state)?.as_opaque();
+            Ok(Self(scan))
         }
-        Ok(Self(scan))
     }
 }
 
@@ -127,11 +125,12 @@ impl IndexScan<'_> {
 
     /// Ends the scan: drops the state and frees its memory.
     pub fn end<T: 'static>(&mut self) -> Result<(), PgError> {
-        // SAFETY: as in `state`.
-        drop(unsafe { PgOwned::<T>::from_opaque(self.desc().opaque) }?.take());
-        let state = mem::replace(&mut self.desc_mut().opaque, ptr::null_mut());
-        // SAFETY: `StartedScan::new` made this context for the state alone, and nothing borrows it any more.
-        guard(|| unsafe { pg::MemoryContextDelete(pg::GetMemoryChunkContext(state)) })
+        // SAFETY: only `StartedScan::new` sets `opaque`, and nothing borrows it after `take`.
+        unsafe {
+            drop(PgOwned::<T>::from_opaque(self.desc().opaque)?.take());
+            let state = mem::replace(&mut self.desc_mut().opaque, ptr::null_mut());
+            guard(|| pg::MemoryContextDelete(pg::GetMemoryChunkContext(state)))
+        }
     }
 
     /// The row that the scan returns, and whether the executor must check the keys on it again.
@@ -145,12 +144,13 @@ impl IndexScan<'_> {
     /// Counts one search in the statistics of the index and in EXPLAIN ANALYZE.
     pub fn count_search(&mut self, _: Pg<'_>) {
         let index = self.desc().indexRelation;
-        // SAFETY: the index is open, and the token shows a guard.
-        unsafe { pg::pgstat_count_index_scan(index) };
-        #[cfg(not(feature = "pg17"))]
-        // SAFETY: the executor owns the counters while the scan runs.
-        if let Some(counters) = unsafe { self.desc_mut().instrument.as_mut() } {
-            counters.nsearches += 1;
+        // SAFETY: the index is open, the token shows a guard, and the executor owns `instrument`.
+        unsafe {
+            pg::pgstat_count_index_scan(index);
+            #[cfg(not(feature = "pg17"))]
+            if let Some(counters) = self.desc_mut().instrument.as_mut() {
+                counters.nsearches += 1;
+            }
         }
     }
 }

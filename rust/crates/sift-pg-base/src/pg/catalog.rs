@@ -106,7 +106,7 @@ pub use externs::get_atttype as att_type;
 /// # Safety
 /// Must be called on a PostgreSQL backend thread with valid syscache state; may `ereport(ERROR)`.
 #[inline(always)]
-pub unsafe fn search_syscache3(id: SysCacheId, key1: usize, key2: usize, key3: usize) -> *mut HeapTupleData {
+pub fn search_syscache3(id: SysCacheId, key1: usize, key2: usize, key3: usize) -> *mut HeapTupleData {
     // SAFETY: `id` is a valid `SysCacheId` from `pg_layout()`.
     unsafe { externs::SearchSysCache3(id.as_raw(), key1, key2, key3) }
 }

@@ -56,14 +56,14 @@ impl<'a, T: PgNodeType> PgRef<'a, T> {
     #[inline(always)]
     pub fn node(self) -> PgRef<'a, Node> {
         // SAFETY: every node begins with a `Node`.
-        unsafe { self.retype() }
+        self.retype()
     }
 
     /// `None` when the node is of another type.
     #[inline(always)]
     pub fn cast<U: PgNodeType>(self) -> Option<PgRef<'a, U>> {
         // SAFETY: the tag says that the node begins with a complete `U`.
-        U::holds(self.tag()).then(|| unsafe { self.retype() })
+        U::holds(self.tag()).then(|| self.retype())
     }
 
     /// An operator call and its meaning, which only the tag tells: the three kinds share one struct.
@@ -76,7 +76,7 @@ impl<'a, T: PgNodeType> PgRef<'a, T> {
             _ => return None,
         };
         // SAFETY: the three tags identify the same struct.
-        Some((kind, unsafe { self.retype() }))
+        Some((kind, self.retype()))
     }
 }
 
@@ -117,7 +117,7 @@ macro_rules! field {
         #[inline(always)]
         pub fn $name(self) -> PgRef<'a, pg::$ty> {
             // SAFETY: the field is inside this live node.
-            unsafe { self.inside(offset_of!(pg::$node, $field)) }
+            self.inside(offset_of!(pg::$node, $field))
         }
     };
     (@read $name:ident $field:ident $result:ty, |$raw:ident| $read:expr) => {

@@ -121,6 +121,16 @@ pg_reads! {
     pub fn check_stack() -> () = check_stack_depth();
     fn deterministic(oid: u32) -> bool = get_collation_isdeterministic(oid);
     fn opcode(oid: u32) -> u32 = get_opcode(oid);
+    pub fn may_read(query: PgRef<'_, sys::Query>) -> bool =
+        ExecCheckPermissions(raw_list(query.rtable()), raw_list(query.rteperminfos()), false);
+    pub fn equal(a: Option<Expr<'_>>, b: Option<Expr<'_>>) -> bool =
+        equal(raw_node(a).cast(), raw_node(b).cast());
+}
+pg_live! {
+    pub fn copy(expr: Expr<'_>) -> Expr<'_> = copyObjectImpl(raw(expr).cast());
+    pub fn folded(expr: Expr<'_>) -> Expr<'_> = eval_const_expressions(ptr::null_mut(), raw(expr).cast());
+    pub fn call<'a>(function: u32, result: u32, args: List<'a>, collation: u32, input_collation: u32) -> PgRef<'a, sys::FuncExpr> =
+        makeFuncExpr(function, result, raw_list(args), collation, input_collation, sys::CoercionForm::COERCE_EXPLICIT_CALL);
 }
 
 /// Whether the B-tree family compares two values of the type for equality.
@@ -218,10 +228,6 @@ pub fn conjunction<'a>(items: &[Expr<'a>]) -> Result<Option<Expr<'a>>, SiftError
     // SAFETY: the list is live.
     unsafe { live(guard(|| sys::make_andclause(raw_list(items)))?).map(Some) }
 }
-pub fn copy(expr: Expr<'_>) -> Result<Expr<'_>, SiftError> {
-    // SAFETY: the expression is live; its copy points to nothing of it.
-    unsafe { live(guard(|| sys::copyObjectImpl(raw(expr).cast()))?) }
-}
 /// A copy of an expression over the first range table entry that reads the entry `target` instead.
 pub fn copied_to_entry(expr: Expr<'_>, target: u32) -> Result<Expr<'_>, SiftError> {
     let copied = copy(expr)?;
@@ -245,23 +251,6 @@ pub fn parameter_for(expr: Expr<'_>, number: i32) -> Result<Expr<'_>, SiftError>
         })?)
     }
 }
-pub fn call<'a>(
-    function: u32,
-    result: u32,
-    args: List<'a>,
-    collation: u32,
-    input_collation: u32,
-) -> Result<PgRef<'a, sys::FuncExpr>, SiftError> {
-    let format = sys::CoercionForm::COERCE_EXPLICIT_CALL;
-    // SAFETY: the arguments are live.
-    unsafe { live(guard(|| sys::makeFuncExpr(function, result, raw_list(args), collation, input_collation, format))?) }
-}
-/// The expression with every part computed that needs no row and no parameter.
-pub fn folded(expr: Expr<'_>) -> Result<Expr<'_>, SiftError> {
-    // SAFETY: the expression is live.
-    unsafe { live(guard(|| sys::eval_const_expressions(ptr::null_mut(), raw(expr).cast()))?) }
-}
-
 /// The function of an operator call; the planner sets it only in the expressions it has seen.
 pub fn function_of(operator: u32, known: u32) -> Result<u32, SiftError> {
     if known != 0 { Ok(known) } else { opcode(operator) }

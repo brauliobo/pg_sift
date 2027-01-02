@@ -195,21 +195,29 @@ pub fn workers(rel: PgRef<'_, sys::RelOptInfo>, pages: u32) -> Result<i32, SiftE
         sys::compute_parallel_worker(raw(rel), f64::from(pages.max(1)), -1.0, sys::max_parallel_workers_per_gather)
     })?)
 }
-pub fn set_costs(path: PgRef<'_, sys::Path>, startup: f64, total: f64) {
-    // SAFETY: the path is live, and nothing else holds a reference to its fields.
-    unsafe { ((*raw(path)).startup_cost, (*raw(path)).total_cost) = (startup, total) }
+macro_rules! pg_set {
+    ($($vis:vis fn $name:ident($target:ident: $tty:ty, $($arg:ident: $ty:ty),*) { $($field:ident = $val:expr;)+ })*) => {$(
+        #[inline]
+        $vis fn $name($target: $tty, $($arg: $ty),*) {
+            // SAFETY: the target node is live, and nothing else holds a reference to its fields.
+            unsafe { $( (*raw($target)).$field = $val; )+ }
+        }
+    )*};
 }
-pub fn set_rows(rel: PgRef<'_, sys::RelOptInfo>, rows: f64) {
-    // SAFETY: the relation is live, and nothing else holds a reference to its fields.
-    unsafe { (*raw(rel)).rows = rows }
-}
-pub fn set_path_rows(path: PgRef<'_, sys::Path>, rows: f64) {
-    // SAFETY: the path is live, and nothing else holds a reference to its fields.
-    unsafe { (*raw(path)).rows = rows }
-}
-pub fn set_subroot(rel: PgRef<'_, sys::RelOptInfo>, subroot: Root<'_>) {
-    // SAFETY: the relation is live, and the planner states of one statement live equally long.
-    unsafe { (*raw(rel)).subroot = raw(subroot) }
+pg_set! {
+    pub fn set_costs(path: PgRef<'_, sys::Path>, startup: f64, total: f64) {
+        startup_cost = startup;
+        total_cost = total;
+    }
+    pub fn set_rows(rel: PgRef<'_, sys::RelOptInfo>, rows: f64) {
+        rows = rows;
+    }
+    pub fn set_path_rows(path: PgRef<'_, sys::Path>, rows: f64) {
+        rows = rows;
+    }
+    pub fn set_subroot(rel: PgRef<'_, sys::RelOptInfo>, subroot: Root<'_>) {
+        subroot = raw(subroot);
+    }
 }
 
 #[derive(Debug)]
@@ -310,9 +318,8 @@ pub fn has_aggregates(expr: Option<PgRef<'_, Node>>) -> Result<bool, SiftError> 
     Ok(guard(|| unsafe { sys::contain_agg_clause(node) || sys::contain_window_function(node) })?)
 }
 
-pub fn empty_target() -> Result<PgRef<'static, sys::PathTarget>, SiftError> {
-    // SAFETY: the new target lives in the planner context.
-    unsafe { live(guard(|| sys::create_empty_pathtarget())?) }
+pg_live! {
+    pub fn empty_target() -> PgRef<'static, sys::PathTarget> = create_empty_pathtarget();
 }
 pub fn range_ref(rti: u32) -> Result<*mut sys::RangeTblRef, SiftError> {
     // SAFETY: the new node is zeroed, as every node starts.

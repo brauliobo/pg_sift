@@ -174,8 +174,7 @@ impl RelFields for HostRel {
 
     #[inline]
     fn lock_id(&self) -> pg::LockRelId {
-        // SAFETY: as above.
-        unsafe { (*self.as_ptr().cast::<pg::RelationData>()).rd_lockInfo.lockRelId }
+        entry(self).rd_lockInfo.lockRelId
     }
 
     #[inline]
@@ -185,8 +184,7 @@ impl RelFields for HostRel {
 
     #[inline]
     fn is_heap(&self) -> bool {
-        // SAFETY: as in `kind`.
-        unsafe { (*(*self.as_ptr().cast::<pg::RelationData>()).rd_rel).relam == pg::HEAP_TABLE_AM_OID }
+        class(self).relam == pg::HEAP_TABLE_AM_OID
     }
 
     fn blocks(&self) -> Result<u32, PgError> {

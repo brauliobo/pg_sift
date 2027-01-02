@@ -325,19 +325,19 @@ fn raise_after_another(calls: Calls) -> Result<i64, PgError> {
 
 fn token(calls: Calls) -> Result<bool, PgError> {
     let mut rounds = 0;
-    // SAFETY: the body holds only plain values.
-    let looped = unsafe {
-        guard_with(|pg| {
+    // SAFETY: the bodies hold only plain values.
+    let (looped, nested) = unsafe {
+        let looped = guard_with(|pg| {
             loop {
                 rounds += 1;
                 if rounds == 3 {
                     calls.raise_in(pg);
                 }
             }
-        })
+        });
+        let nested = guard_with(|pg| failed(guard(|| calls.raise_in(pg))))?;
+        (looped, nested)
     };
-    // SAFETY: as above.
-    let nested = unsafe { guard_with(|pg| failed(guard(|| calls.raise_in(pg)))) }?;
     Ok(failed::<()>(looped) && rounds == 3 && nested)
 }
 
@@ -424,12 +424,14 @@ fn entry_by_symbol() -> Result<bool, PgError> {
         }
     }
     let (pair, swapped) = (Pair { first: 1, second: 2 }, Pair { first: 4, second: 1 });
-    // SAFETY: the declaration is the one of the entry, and `double` takes any value.
-    let in_c = guard(|| unsafe { c::sift_test_swap(pair, Some(double)) })?;
-    // SAFETY: as above.
-    let refused = failed(guard(|| unsafe { c::sift_test_swap(pair, None) }));
-    // SAFETY: the entry accepts null.
-    let unnamed = failed(guard(|| unsafe { damage_of(ptr::null()) }));
+    // SAFETY: the declarations match the entries, `double` takes any value, and `damage_of` accepts null.
+    let (in_c, refused, unnamed) = unsafe {
+        (
+            guard(|| c::sift_test_swap(pair, Some(double)))?,
+            failed(guard(|| c::sift_test_swap(pair, None))),
+            failed(guard(|| damage_of(ptr::null()))),
+        )
+    };
     Ok(unnamed && in_c == swapped && sift_test_swap(pair, Some(double))? == swapped && refused)
 }
 
@@ -438,13 +440,15 @@ fn entry_for_both_languages() -> Result<bool, PgError> {
     let in_rust = count_down(&steps[0], Some(&mut left))? == 7 && count_down(&3, None).is_err();
     let (step, at, none) = (steps.as_ptr(), &raw mut left, ptr::null_mut::<i64>());
     let in_c: unsafe extern "C" fn(*const i64, *mut i64) -> i64 = count_down_entry;
-    // SAFETY: the pointers are null or name live values.
-    let (in_c, refused) = unsafe {
+    // SAFETY: the pointers are null or name live values, and `steps` has two values.
+    let (in_c, refused, second) = unsafe {
         let refused = [(step, none), (none.cast_const(), at)];
-        (guard(|| in_c(next_entry(step), at))?, refused.map(|(step, left)| failed(guard(|| in_c(step, left)))))
+        (
+            guard(|| in_c(next_entry(step), at))?,
+            refused.map(|(step, left)| failed(guard(|| in_c(step, left)))),
+            next(step)?,
+        )
     };
-    // SAFETY: the array has two values.
-    let second = unsafe { next(step)? };
     Ok(in_rust && in_c == 3 && refused == [true, true] && second == &raw const steps[1])
 }
 

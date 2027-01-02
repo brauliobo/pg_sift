@@ -333,7 +333,7 @@ pub trait ExprScope {
     ///
     /// # Safety
     /// The slot must have the columns that the expressions were compiled for, and live until another one is set.
-    unsafe fn set_scan_row(&self, row: &HostSlot);
+    fn set_scan_row(&self, row: &HostSlot);
 }
 
 #[inline]
@@ -349,7 +349,7 @@ impl ExprScope for PgExprContext {
     }
 
     #[inline]
-    unsafe fn set_scan_row(&self, row: &HostSlot) {
+    fn set_scan_row(&self, row: &HostSlot) {
         // SAFETY: the context is live, and the caller vouches for the slot.
         unsafe { (*expressions(self)).ecxt_scantuple = slot(row) };
     }

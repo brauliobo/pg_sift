@@ -37,9 +37,7 @@ pub trait Kind: Sized {
     type Bounds: Copy;
     type Check: Copy + Default;
     type Assign: Copy + Default;
-    /// # Safety
-    /// As [`Setting::define`]; may raise a PostgreSQL error.
-    unsafe fn define(setting: &Setting<Self>);
+    fn define(setting: &Setting<Self>);
 }
 
 #[derive(Debug)]
@@ -102,8 +100,7 @@ impl<K: Kind> Setting<K> {
     /// # Safety
     /// Call from `_PG_init` with no value live that has a destructor: an error leaves through these frames. The variable must stay valid and be written by PostgreSQL alone.
     pub unsafe fn define(self) {
-        // SAFETY: PostgreSQL catches an error of `_PG_init`; the caller vouches for the rest.
-        unsafe { K::define(&self) }
+        K::define(&self)
     }
 }
 
@@ -117,7 +114,7 @@ macro_rules! kind {
             type Bounds = $bounds;
             type Check = $check;
             type Assign = $assign;
-            unsafe fn define(s: &Setting<Self>) {
+            fn define(s: &Setting<Self>) {
                 let $b = s.bounds;
                 // SAFETY: the texts are `'static`, the caller vouches for the variable, and the hooks have the types PostgreSQL calls.
                 unsafe {
