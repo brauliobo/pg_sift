@@ -302,7 +302,7 @@ macro_rules! cat_write {
     }};
 }
 /* ---- Restrict writers ---- */
-pub unsafe extern "C" fn sift_catalog_write_guard(what: *const c_char) {
+pub extern "C" fn sift_catalog_write_guard(what: *const c_char) {
     if !unsafe { sift_catalog_write_ok() } {
         let mut r = EntryVacuumError::default();
         r.p0 = crate::ffi_ptr(what);

@@ -285,7 +285,7 @@ pub(crate) fn map_entry(entry: &DsmDirEnt) -> Result<*mut c_void, SiftError> {
 ///
 /// # Safety
 /// `segment` must be mapped.
-unsafe fn pin_segment(entry: &DsmDirEnt, segment: *mut DsmSegment, is_new: bool) -> Result<(), SiftError> {
+fn pin_segment(entry: &DsmDirEnt, segment: *mut DsmSegment, is_new: bool) -> Result<(), SiftError> {
     let users = (&raw const entry.users).cast_mut();
     // SAFETY: as the caller promises; the directory stays mapped.
     unsafe { EntrySegmentPin { b0: true, b1: is_new, users, p4: segment, ..Default::default() }.try_call() }

@@ -64,11 +64,11 @@ pub(crate) unsafe fn write_res(err: *mut SiftErrBuf, res: Result<(), SiftError>)
     }
 }
 #[inline]
-pub(crate) unsafe fn write_out_res<T>(out: *mut T, err: *mut SiftErrBuf, res: Result<T, SiftError>) -> SiftStatus {
+pub(crate) fn write_out_res<T>(out: Option<&mut T>, err: &mut SiftErrBuf, res: Result<T, SiftError>) -> SiftStatus {
     match res {
         Ok(val) => {
-            if !out.is_null() {
-                unsafe { *out = val };
+            if let Some(slot) = out {
+                *slot = val;
             }
             SiftStatus::Ok
         }

@@ -384,7 +384,7 @@ pub unsafe fn sift_rs_r3_sr_read_ranges(
         let ranges = sift_pg_base::guard::opt_slice(r, n as usize);
         let before = pg_syms::pgBufferUsage.shared_blks_read;
         let result = op_io::sr_read_ranges(&mut *sr, ranges).map(|()| note_ahead(before));
-        write_out_res(out_reads, err, result)
+        write_out_res(out_reads.as_mut(), &mut *err, result)
     }
 }
 pub(crate) fn sift_rs_r3_sr_prefetch_multi(

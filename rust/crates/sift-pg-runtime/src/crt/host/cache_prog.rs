@@ -305,11 +305,11 @@ pub(crate) fn sift_r3_host_prog_resource_bound(
     }
     out
 }
-pub(crate) unsafe fn sift_r3_host_prog_copy_row(cx: *mut u8, row: &CProgressRow) -> *mut CProgressRow {
+pub(crate) fn sift_r3_host_prog_copy_row(cx: &HostMemCtx, row: &CProgressRow) -> *mut CProgressRow {
     let sz = mem::size_of::<CProgressRow>() as u64;
     unsafe {
         let dst = pg_global::result_out(ptr::null_mut(), |out| {
-            *out = pg::sift_crt_pg_alloc(cx.cast(), sz)?;
+            *out = pg::sift_crt_pg_alloc(cx.as_ptr().cast(), sz)?;
             Ok(())
         });
         sift_pg_base::guard::copy_opt(row, dst.cast::<CProgressRow>(), 1);

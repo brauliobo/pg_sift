@@ -205,14 +205,14 @@ pub unsafe fn sift_rs_r3_meta_resolve_major(
     out_major: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::crt::host::write_out_res(out_major, err, resolve_version(&*rel).map(|(m, _)| m)) }
+    unsafe { crate::crt::host::write_out_res(out_major.as_mut(), &mut *err, resolve_version(&*rel).map(|(m, _)| m)) }
 }
 pub unsafe fn sift_rs_r3_meta_resolve_minor(
     rel: *mut HostRel,
     out_minor: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::crt::host::write_out_res(out_minor, err, resolve_version(&*rel).map(|(_, m)| m)) }
+    unsafe { crate::crt::host::write_out_res(out_minor.as_mut(), &mut *err, resolve_version(&*rel).map(|(_, m)| m)) }
 }
 fn is_f2_storage(rel: &HostRel) -> Result<bool, SiftError> {
     let info = sift_r3_host_meta_rel_info(rel);

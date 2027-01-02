@@ -244,10 +244,10 @@ pub(crate) fn sw_finish(sw: &mut CStreamWriter) -> Result<(), SiftError> {
     sw.run_next = end;
     Ok(())
 }
-fn status(res: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftStatus {
+fn status(res: Result<(), SiftError>, err: Option<&mut SiftErrBuf>) -> SiftStatus {
     match res {
         Ok(()) => SiftStatus::Ok,
-        Err(e) => unsafe { write_error(err, &e) },
+        Err(e) => unsafe { write_error(err.map_or(core::ptr::null_mut(), core::ptr::from_mut), &e) },
     }
 }
 pub unsafe fn sift_rs_r3_sw_write(
@@ -259,7 +259,7 @@ pub unsafe fn sift_rs_r3_sw_write(
     let Some(sw) = (unsafe { sw.as_mut() }) else {
         return SiftStatus::Ok;
     };
-    status(unsafe { sw_write(sw, opt_slice(data, len)) }, err)
+    status(unsafe { sw_write(sw, opt_slice(data, len)) }, unsafe { err.as_mut() })
 }
 pub unsafe fn sift_rs_r3_sw_finish(
     sw: *mut CStreamWriter,
@@ -274,6 +274,6 @@ pub unsafe fn sift_rs_r3_sw_finish(
             *out_nextents = sw.ext.n;
             *out_ext = sw.ext.ext;
         }
-        status(res, err)
+        status(res, err.as_mut())
     }
 }

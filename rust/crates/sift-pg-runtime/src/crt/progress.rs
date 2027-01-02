@@ -125,15 +125,16 @@ pub(crate) fn get_table() -> *mut CProgressShm {
     }
     ptr
 }
-unsafe fn claim_slot(p: *mut CProgressShm, f: &mut Frame) {
+fn claim_slot(p: Option<&mut CProgressShm>, f: &mut Frame) {
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressClaim as i32);
         let n = (sift_r3_host_prog_slots_limit() as usize).clamp(1, PROGRESS_SLOTS);
         f.row.handle.slot = -1;
-        if p.is_null() {
+        let Some(p) = p else {
             f.row.participants[f.ordinal].loss = PROGRESS_UNAVAILABLE;
             return;
-        }
+        };
+        let p = core::ptr::from_mut(p);
         f.row.handle.epoch = (*p).header.data.epoch;
         crate::pg::externs::sift_shm_host_spin_lock(&raw mut (*p).header.data.lock);
         if (*p).header.data.generation < i64::MAX as u64 {
@@ -431,7 +432,7 @@ pub(crate) fn start_frame(rel: Option<&sift_abi::HostRel>, job: i32, phase: i32)
             f.row.phase = phase;
             f.row.participants[0].pid = info.leader;
             f.row.participants[0].updated = now;
-            claim_slot(shm, f);
+            claim_slot(shm.as_mut(), f);
             resume_active(&mut st);
         });
         Some(idx)

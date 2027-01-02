@@ -111,8 +111,8 @@ pub(crate) unsafe extern "C" fn sift_crt_status_candidate(
     unsafe {
         *emit = false;
         super::write_out_res(
-            emit,
-            err,
+            emit.as_mut(),
+            &mut *err,
             crate::csys::sql_status::sift_rs_status_one(&*candidate.cast(), &mut *row.cast()),
         )
     }

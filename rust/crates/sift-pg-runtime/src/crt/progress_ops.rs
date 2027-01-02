@@ -583,11 +583,11 @@ pub unsafe fn sift_progress_finish(cx: *mut sift_abi::HostMemCtx) -> *mut CProgr
     let Some(idx) = idx_opt else {
         return core::ptr::null_mut();
     };
-    if cx.is_null() {
+    let Some(cx) = (unsafe { cx.as_ref() }) else {
         return core::ptr::null_mut();
-    }
+    };
     let row = PROG.with(|c| c.borrow().frames[idx].row);
-    unsafe { sift_r3_host_prog_copy_row(cx.cast(), &row) }
+    sift_r3_host_prog_copy_row(cx, &row)
 }
 #[cfg(feature = "testing")]
 pub(crate) struct ProgressTestState {

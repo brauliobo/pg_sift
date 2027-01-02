@@ -91,12 +91,11 @@ fn sw_write_try(sw: &mut sift_pg_base::abi::engine::CStreamWriter, data: &[u8]) 
 
 #[inline]
 fn wt_write_page_impl(wt: &mut sift_abi::HostWriteTarget, page: &mut AlignedPage) -> Result<u32, sift_host::SiftError> {
-    let ptr = page.0.as_mut_ptr();
     #[cfg(feature = "host-pg")]
-    return unsafe { crate::crt::host::io_stream::wt_write_page_try(wt, ptr.cast::<c_char>()) };
+    return crate::crt::host::io_stream::wt_write_page_try(wt, &page.0);
     #[cfg(not(feature = "host-pg"))]
     crate::guard::host_out(0u64, |blk, eb| unsafe {
-        sift_util_embed_stream_op(0, ptr::from_mut(wt).cast(), ptr.cast(), 0, blk, eb)
+        sift_util_embed_stream_op(0, ptr::from_mut(wt).cast(), page.0.as_mut_ptr().cast(), 0, blk, eb)
     })
     .map(|blk| blk as u32)
 }

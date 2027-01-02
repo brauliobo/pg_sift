@@ -189,9 +189,9 @@ pub(crate) fn in_worker_arena(
     done
 }
 #[inline]
-unsafe fn alloc_in_cx_or_raise(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> *mut u8 {
+fn alloc_in_cx_or_raise(cx: &HostMemCtx, bytes: usize, zero: bool) -> *mut u8 {
     let mut eb = SiftErrBuf::default();
-    let p = unsafe { sift_host_alloc(cx.cast(), ptr::null_mut(), bytes, 0, zero, &mut eb) };
+    let p = unsafe { sift_host_alloc(cx.as_ptr().cast(), ptr::null_mut(), bytes, 0, zero, &mut eb) };
     if p.is_null() {
         let st = SiftStatus::from_u32(eb.status);
         unsafe { sift_util_raise(ptr::null_mut(), if st.is_ok() { SiftStatus::ErrOom } else { st }, &eb) };
@@ -228,13 +228,13 @@ fn append_in_scope(scope: &CSiftScope, out: &mut CStringInfoData, bytes: &[u8]) 
 ///
 /// # Safety
 /// `out` is a live string, and as [`or_raise`].
-unsafe fn append_or_raise(out: *mut StringInfoData, encode: impl FnOnce() -> Result<Vec<u8>, SiftError>) -> bool {
+fn append_or_raise(out: &mut StringInfoData, encode: impl FnOnce() -> Result<Vec<u8>, SiftError>) -> bool {
     unsafe {
         let bytes = or_raise(encode);
         if bytes.is_empty() {
             return false;
         }
-        let out = out.cast::<CStringInfoData>();
+        let out = ptr::from_mut(out).cast::<CStringInfoData>();
         let scope = sift_util_scope_get();
         if !scope.is_null() {
             let has_room = append_in_scope(&*scope, &mut *out, &bytes);
@@ -255,10 +255,9 @@ unsafe fn append_or_raise(out: *mut StringInfoData, encode: impl FnOnce() -> Res
         true
     }
 }
-unsafe fn cc_open_common(
-    mcxt: *mut HostMemCtx,
-    blob: *const u8,
-    len: usize,
+fn cc_open_common(
+    mcxt: Option<&HostMemCtx>,
+    blob: Option<&'static [u8]>,
     verify: bool,
     nrows: Option<u32>,
 ) -> *mut c_void {
@@ -266,10 +265,10 @@ unsafe fn cc_open_common(
         let mut eb = SiftErrBuf::default();
         let sc = sift_util_scope_get();
         let (c, register_cx) = if sc.is_null() {
-            let cx = if !mcxt.is_null() { mcxt } else { sift_util_current_mcxt() };
+            let cx = mcxt.unwrap_or_else(|| &*sift_util_current_mcxt());
             let raw = alloc_in_cx_or_raise(cx, core::mem::size_of::<CSiftCc>(), true);
-            (raw.cast::<CSiftCc>(), cx)
-        } else if !mcxt.is_null() {
+            (raw.cast::<CSiftCc>(), cx.as_ptr())
+        } else if let Some(mcxt) = mcxt {
             let raw = alloc_in_cx_or_raise(mcxt, core::mem::size_of::<CSiftCc>(), true);
             (raw.cast::<CSiftCc>(), ptr::null_mut())
         } else {
@@ -290,9 +289,7 @@ unsafe fn cc_open_common(
             }
             (&mut *c).registered = true;
         }
-        (&mut *c).rs = Some(or_raise(|| {
-            RsCcHandle::open(sift_pg_base::guard::some_slice(blob, len).ok_or_else(RsCcHandle::missing)?, verify, nrows)
-        }));
+        (&mut *c).rs = Some(or_raise(|| RsCcHandle::open(blob.ok_or_else(RsCcHandle::missing)?, verify, nrows)));
         c.cast()
     }
 }
@@ -300,7 +297,7 @@ pub fn sift_cc_rs_handle(c: Option<&SiftCc>) -> Option<&RsCcHandle> {
     unsafe { (&*c?.as_ptr().cast::<CSiftCc>()).rs.as_deref() }
 }
 pub unsafe extern "C" fn sift_cc_open(mcxt: *mut HostMemCtx, blob: *const u8, len: usize, verify: bool) -> *mut c_void {
-    unsafe { cc_open_common(mcxt, blob, len, verify, None) }
+    cc_open_common(unsafe { mcxt.as_ref() }, unsafe { sift_pg_base::guard::some_slice(blob, len) }, verify, None)
 }
 pub unsafe extern "C" fn sift_cc_open_rows(
     mcxt: *mut HostMemCtx,
@@ -309,7 +306,7 @@ pub unsafe extern "C" fn sift_cc_open_rows(
     verify: bool,
     nrows: u32,
 ) -> *mut c_void {
-    unsafe { cc_open_common(mcxt, blob, len, verify, Some(nrows)) }
+    cc_open_common(unsafe { mcxt.as_ref() }, unsafe { sift_pg_base::guard::some_slice(blob, len) }, verify, Some(nrows))
 }
 pub unsafe extern "C" fn sift_cc_close(c: *mut SiftCc) {
     if c.is_null() {
@@ -352,7 +349,7 @@ pub unsafe extern "C" fn sift_cc_encode(
     info: *mut CSiftCcInfo,
 ) {
     unsafe {
-        append_or_raise(out, || {
+        append_or_raise(&mut *out, || {
             if n != 0 && keys.is_null() {
                 return Err(SiftError::invalid("sift_cc_encode: null keys pointer"));
             }
@@ -445,7 +442,7 @@ fn encode_strings<'a>(
 macro_rules! encode_strs_into {
     ($out:expr, $off:expr, $bytes:expr, $n:expr, $pol:expr, $scan:expr, $dict:expr) => {
         unsafe {
-            append_or_raise($out, || {
+            append_or_raise(&mut *$out, || {
                 encode_strings(
                     $n,
                     sift_pg_base::guard::some_slice($off, if $n == 0 { 0 } else { $n as usize + 1 }),
@@ -523,7 +520,10 @@ pub unsafe extern "C" fn sift_cc_decode_strs_dict(
     unsafe {
         let total = sift_cc_strs_bytes(blob, len, n);
         let (obytes, bcap) = strs_room(total, n, min_n, min_bytes);
-        let alloc = |bytes| if mcxt.is_null() { sift_alloc(bytes) } else { alloc_in_cx_or_raise(mcxt, bytes, false) };
+        let alloc = |bytes| match mcxt.as_ref() {
+            None => sift_alloc(bytes),
+            Some(cx) => alloc_in_cx_or_raise(cx, bytes, false),
+        };
         let (o, b) = (alloc(obytes).cast::<u32>(), alloc(bcap).cast::<c_char>());
         or_raise(|| {
             decode_strs_blob(
@@ -577,7 +577,7 @@ pub unsafe extern "C" fn sift_cc_encode_bits(
     pol: *const SiftCcPolicy,
 ) {
     unsafe {
-        append_or_raise(out, || {
+        append_or_raise(&mut *out, || {
             sift_rs_cc_encode_bits(
                 sift_pg_base::guard::some_slice(words, (nbits as usize).div_ceil(64)).unwrap_or_default(),
                 nbits,
