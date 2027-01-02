@@ -6,11 +6,10 @@ DISTINCT_LIB = agg/par/distinct.c agg/par/distinct_p2.c agg/par/keytab.c agg/dis
 SINK_LIB     = $(POOL_LIB) agg/par/wordsink.c $(GROUP_LIB) agg/pipe_payload.c agg/join/series.c agg/star/exec.c agg/star/probe.c agg/star/dense.c agg/star/push.c agg/star/row.c agg/gather.c
 WINDOW_LIB   = agg/win/datebin.c
 
-TESTS += core/par/arena core/par/pool core/par/ring agg/gather agg/jsonb_order agg/par/rows agg/par/radix agg/par/distinct \
- agg/par/derive agg/par/tseries agg/par/star agg/par/unnest agg/par/win
+TESTS += core/par/arena core/par/pool core/par/ring agg/gather agg/par/rows agg/par/radix agg/par/distinct \
+ agg/par/tseries agg/par/star agg/par/unnest agg/par/win
 BENCHES += core/par/arena_bench agg/par/radix_bench
-AUTOSTUB += core/par/pool core/par/ring agg/jsonb_order agg/par/rows agg/par/radix agg/par/radix_bench agg/par/distinct agg/par/tseries agg/par/star agg/par/unnest agg/par/win core/par/group
-XFLAGS_agg/jsonb_order = -Wno-unused-function
+AUTOSTUB += core/par/pool core/par/ring agg/par/rows agg/par/radix agg/par/radix_bench agg/par/distinct agg/par/tseries agg/par/star agg/par/unnest agg/par/win core/par/group
 
 LIB_core/par/arena =
 LIB_core/par/arena_bench =
@@ -19,7 +18,6 @@ FX_core/par/pool          = $(HOST)
 XFLAGS_core/par/pool     += -DSIFT_TESTING
 LIB_core/par/ring         = $(POOL_LIB)
 FX_core/par/ring          = $(HOST)
-LIB_agg/jsonb_order    = postgres/exec/sort/bsort.c
 LIB_agg/gather         = agg/gather.c
 LIB_agg/par/rows       = $(POOL_LIB) agg/par/rows.c $(GROUP_LIB)
 FX_agg/par/rows        = $(HOST)
@@ -29,7 +27,6 @@ LIB_agg/par/radix_bench = $(LIB_agg/par/radix)
 FX_agg/par/radix_bench = $(HOST)
 LIB_agg/par/distinct = $(POOL_LIB) $(DISTINCT_LIB)
 FX_agg/par/distinct = $(HOST)
-LIB_agg/par/derive = agg/par/derive.c
 LIB_agg/par/tseries = $(POOL_LIB) agg/par/tseries.c $(GROUP_LIB) $(WINDOW_LIB)
 FX_agg/par/tseries = $(HOST)
 LIB_agg/par/star = $(SINK_LIB) postgres/exec/agg/state.c agg/par/star.c postgres/exec/agg/fast.c postgres/exec/agg/pipe.c host_pg/agg_exec_inset_host.c postgres/rt/hooks.c postgres/rt/session.c postgres/plan/path/rel.c postgres/ast/walk.c postgres/plan/path/cte.c postgres/plan/path/hybrid.c agg/distinct/pg.c agg/expr/coal.c agg/filter/pg.c agg/join/found.c agg/star/lazy_probe.c

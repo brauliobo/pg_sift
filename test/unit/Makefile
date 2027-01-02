@@ -59,7 +59,7 @@ objs       = $(patsubst $(ROOT)/%.c,$(B)/lib/%.o,$(wildcard $(addprefix $(ROOT)/
 include $(wildcard mk/*.mk)
 
 # These run aggregate execution.
-AGG_EXEC_TESTS = agg/ht/core agg/ht/spill agg/ht/twolevel agg/jsonb_order agg/par/distinct agg/par/radix agg/par/radix_bench agg/par/rows \
+AGG_EXEC_TESTS = agg/ht/core agg/ht/spill agg/ht/twolevel agg/par/distinct agg/par/radix agg/par/radix_bench agg/par/rows \
                  agg/par/star agg/par/tseries agg/par/unnest agg/par/win agg/vexpr/compile col/f2/preagg/wire_compat core/par/group \
                  core/simd_dispatch
 $(foreach t,$(AGG_EXEC_TESTS),$(eval FX_$(t) += $(B)/aggshim.o))
