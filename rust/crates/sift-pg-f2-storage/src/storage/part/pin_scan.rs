@@ -436,11 +436,9 @@ pub unsafe fn pin_dyn_part<'a>(
     unsafe {
         if !state.dyn_read {
             if let Some(buf) = pin_read_optional_sec(rel, state, SEC_DYN_JSONB)? {
-                let part = DynPart::deserialize_with_host(&buf, &CAbiHost);
-                if let Ok(part) = part {
-                    state.r#dyn = McxtRef::from_raw(state.cx).own(part)?.as_opaque();
-                    sift_f2d_pin_sync_growth(ptr::from_mut(state).cast());
-                }
+                let part = DynPart::deserialize_with_host(&buf, &CAbiHost)?;
+                state.r#dyn = McxtRef::from_raw(state.cx).own(part)?.as_opaque();
+                sift_f2d_pin_sync_growth(ptr::from_mut(state).cast());
             }
             state.dyn_read = true;
         }

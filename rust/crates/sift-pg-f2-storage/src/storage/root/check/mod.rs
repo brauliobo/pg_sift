@@ -177,7 +177,7 @@ unsafe fn check_sketches(
         };
         let nk = usize::try_from(kll.n).unwrap_or(0).min(kll.col.len());
         for &col in &kll.col[..nk] {
-            let found = sec_find(&section, col, SIFT_KLL_WHOLE_PART).ok().flatten();
+            let found = sec_find(&section, col, SIFT_KLL_WHOLE_PART)?;
             if let Some(n) = found.map(|found| found.n).filter(|&n| n > d.nrows) {
                 return Err(corrupt_err(format!(
                     "Part {}: the quantile sketch of leaf {col} holds {n} values and the part has {} rows.",
@@ -315,7 +315,7 @@ pub(crate) unsafe fn check_part_impl(
             mark_bytes = read_section_try(rel, part, SEC_KEY_MARKS)?;
             if let Some(blob) = &mark_bytes {
                 let spec = &*(&raw const km_spec).cast();
-                marks = HeldKeyMarks::open(&blob, spec, ng).unwrap_or(marks);
+                marks = HeldKeyMarks::open(&blob, spec, ng)?;
             }
         }
         let exc_bytes = part

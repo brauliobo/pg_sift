@@ -236,11 +236,7 @@ pub unsafe fn list_cube_overlay(
         if ok && p.any_dirty {
             for &gidx in &base_refs {
                 let (s, g) = (&*p_ptr).require_granule(gidx);
-                let Ok(dirty) = slot_dirty(&*p_ptr, s) else {
-                    ok = false;
-                    break;
-                };
-                if !dirty {
+                if !slot_dirty(&*p_ptr, s)? {
                     continue;
                 }
                 let ords = sift_f2s_granule_gone(&*p_ptr, s, g);

@@ -45,7 +45,7 @@ pub(crate) fn sift_f2_granules_emit_part(
                 F2eField::xid(gd.min_xid as u32),
                 F2eField::xid(gd.max_xid as u32),
             ];
-            let _ = emit_fields(fcinfo, true, &fs);
+            sift_pg_base::pg::frame::global::result(|| emit_fields(fcinfo, true, &fs).map(|_| ()));
         }
     }
 }

@@ -417,17 +417,21 @@ unsafe fn v3_days_scan_with_root(
                     sift_sday_free(days);
                     return Err(e);
                 }
-                if let Ok(entry) = sift_f2_cube::l1_dayindex::decode_l1_dayindex_entry_raw(&raw) {
-                    if excl_mode {
-                        if !sift_f2_cube::l1_dayindex::l1_excl_may_overlap(&entry, lo_day, hi_day) {
-                            continue;
-                        }
-                    } else if has_time && node.row_count > 0 && node.time_min <= node.time_max {
-                        let node_min_day = sift_scope_day_of(node.time_min);
-                        if !sift_f2_cube::l1_dayindex::l1_live_daymask_may_overlap(node_min_day, &entry, lo_day, hi_day)
-                        {
-                            continue;
-                        }
+                let entry = match sift_f2_cube::l1_dayindex::decode_l1_dayindex_entry_raw(&raw) {
+                    Ok(entry) => entry,
+                    Err(e) => {
+                        sift_sday_free(days);
+                        return Err(e);
+                    }
+                };
+                if excl_mode {
+                    if !sift_f2_cube::l1_dayindex::l1_excl_may_overlap(&entry, lo_day, hi_day) {
+                        continue;
+                    }
+                } else if has_time && node.row_count > 0 && node.time_min <= node.time_max {
+                    let node_min_day = sift_scope_day_of(node.time_min);
+                    if !sift_f2_cube::l1_dayindex::l1_live_daymask_may_overlap(node_min_day, &entry, lo_day, hi_day) {
+                        continue;
                     }
                 }
             }
