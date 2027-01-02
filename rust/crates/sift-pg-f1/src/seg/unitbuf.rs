@@ -97,30 +97,27 @@ pub(crate) fn unit_room<'s>(mcxt: McxtRef<'_>, state: &'s SegPriv<'_>, len: u32)
     let mut held = UnitHold::of(state);
     let cap = held.len();
     if need > cap {
-        let memory = if let Some(cx) = UNIT_POOL.with_borrow(|pool| pool.memory) {
-            cx
-        } else {
-            // SAFETY: the registered pool context lives for the backend.
-            let cx = unsafe { McxtRef::from_raw(crate::leaf::pg::unit_cache_create()?) };
-            UNIT_POOL.with_borrow_mut(|pool| pool.memory = Some(cx));
-            cx
-        };
-        if !state.unit_kept.get() {
-            unsafe { mcxt.on_reset(sift_rs_unit_release_cb, ptr::from_ref(state).cast_mut().cast())? };
-            state.unit_kept.set(true);
-        }
-        if held.buf.is_none() {
-            held.buf = take_spare(need);
-        }
-        if held.len() < need {
-            let next = need.max(cap.saturating_mul(2));
-            let old = held.buf.take().map(ManuallyDrop::into_inner);
-            // SAFETY: the reader owns this chunk. A failed growth leaves it intact. Cells may contain unread bytes.
-            let grown = unsafe {
-                let data = crate::common::regrow_huge_in(memory.as_ptr().as_ref(), old, next)?.into_raw().cast::<u8>();
-                PgSlice::from_raw(ptr::slice_from_raw_parts_mut(data.cast(), next))
+        unsafe {
+            let memory = if let Some(cx) = UNIT_POOL.with_borrow(|pool| pool.memory) {
+                cx
+            } else {
+                let cx = McxtRef::from_raw(crate::leaf::pg::unit_cache_create()?);
+                UNIT_POOL.with_borrow_mut(|pool| pool.memory = Some(cx));
+                cx
             };
-            held.buf = grown.map(ManuallyDrop::new);
+            if !state.unit_kept.get() {
+                mcxt.on_reset(sift_rs_unit_release_cb, ptr::from_ref(state).cast_mut().cast())?;
+                state.unit_kept.set(true);
+            }
+            if held.buf.is_none() {
+                held.buf = take_spare(need);
+            }
+            if held.len() < need {
+                let next = need.max(cap.saturating_mul(2));
+                let old = held.buf.take().map(ManuallyDrop::into_inner);
+                let data = crate::common::regrow_huge_in(memory.as_ptr().as_ref(), old, next)?.into_raw().cast::<u8>();
+                held.buf = PgSlice::from_raw(ptr::slice_from_raw_parts_mut(data.cast(), next)).map(ManuallyDrop::new);
+            }
         }
     }
     Ok(held)

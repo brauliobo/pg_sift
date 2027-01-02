@@ -63,30 +63,32 @@ const fn value_jnull(v: &SiftColValueC) -> bool {
 pub(crate) fn encode_row_vec(out: &mut Vec<u8>, schema: &SiftColSchema, row: &SiftColRowC) -> (u32, u32) {
     let (mut ovf, mut jnull) = (0u32, 0u32);
     let cols = schema.cols();
-    let (vals, elems) = unsafe { (opt_slice(row.val, cols.len()), opt_slice(row.elem, cols.len())) };
-    for (id, (def, val)) in cols.iter().zip(vals).enumerate() {
-        if def.parent < 0 {
-            put_value(out, def, val);
-            if val.overflow {
-                ovf |= col_ovf_bit(id as i32);
-            }
-            if value_jnull(val) {
-                jnull |= col_ovf_bit(id as i32);
+    unsafe {
+        let (vals, elems) = (opt_slice(row.val, cols.len()), opt_slice(row.elem, cols.len()));
+        for (id, (def, val)) in cols.iter().zip(vals).enumerate() {
+            if def.parent < 0 {
+                put_value(out, def, val);
+                if val.overflow {
+                    ovf |= col_ovf_bit(id as i32);
+                }
+                if value_jnull(val) {
+                    jnull |= col_ovf_bit(id as i32);
+                }
             }
         }
-    }
-    for (id, def) in cols.iter().enumerate() {
-        if def.parent >= 0 {
-            let pv = &vals[def.parent as usize];
-            let n = if pv.isnull { 0usize } else { pv.v };
-            if n > 0 {
-                for ev in unsafe { opt_slice(elems[id], n) } {
-                    put_value(out, def, ev);
-                    if ev.overflow {
-                        ovf |= col_ovf_bit(id as i32);
-                    }
-                    if value_jnull(ev) {
-                        jnull |= col_ovf_bit(id as i32);
+        for (id, def) in cols.iter().enumerate() {
+            if def.parent >= 0 {
+                let pv = &vals[def.parent as usize];
+                let n = if pv.isnull { 0usize } else { pv.v };
+                if n > 0 {
+                    for ev in opt_slice(elems[id], n) {
+                        put_value(out, def, ev);
+                        if ev.overflow {
+                            ovf |= col_ovf_bit(id as i32);
+                        }
+                        if value_jnull(ev) {
+                            jnull |= col_ovf_bit(id as i32);
+                        }
                     }
                 }
             }

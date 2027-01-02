@@ -65,11 +65,11 @@ pub(crate) fn scan_begin_pg_try(scan: &HostIndexScan, so: &mut AmScan, lazy: boo
     let fields = scan_fields(scan);
     let snap = fields.snapshot()?;
     let crate::amscan::pg::ScanFields { idx, nkeys, want_itup, is_mvcc, .. } = fields;
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(so.cxt) };
-    let info = col_rel_scan_info(idx)?;
-    let (natts, ncols, rowkey) = (info.natts, info.defs.len() as c_int, info.rowkey);
-    let rm = rel_meta_info(idx)?;
     unsafe {
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(so.cxt);
+        let info = col_rel_scan_info(idx)?;
+        let (natts, ncols, rowkey) = (info.natts, info.defs.len() as c_int, info.rowkey);
+        let rm = rel_meta_info(idx)?;
         so.first.clear();
         so.first.extend_from_slice(info.first);
         so.natts = natts;
@@ -143,9 +143,9 @@ pub(crate) fn scan_begin_pg_try(scan: &HostIndexScan, so: &mut AmScan, lazy: boo
         recheck |= so.preds.iter().any(|p| so.defs[p.col as usize].col_type == SIFT_COLT_NUMERIC);
         so.recheck = recheck;
         so.started = true;
+        drop(_old_mcxt);
+        pg::pgstat_count_index_scan(idx, &mut *core::ptr::from_mut(so.source.get()?).cast(), scan)?;
     }
-    drop(_old_mcxt);
-    pg::pgstat_count_index_scan(idx, unsafe { &mut *core::ptr::from_mut(so.source.get()?).cast() }, scan)?;
     Ok(())
 }
 pub(crate) fn tomb_hides_pg_try(
@@ -238,34 +238,34 @@ impl<'a> IndexTupleValues<'a> {
         !self.nulls.is_empty() && sift_abi::bits::bit_test(self.nulls, k)
     }
     fn datum(&self, def: &SiftColDef, k: usize) -> Result<usize, SiftError> {
-        Ok(match def.col_type {
-            SIFT_COLT_INT2 => sift_abi::datum::from_i16(self.ints[k] as i16),
-            SIFT_COLT_INT4 | SIFT_COLT_DATE => sift_abi::datum::from_i32(self.ints[k] as i32),
-            SIFT_COLT_INT8 | SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ => self.ints[k] as usize,
-            SIFT_COLT_BOOL => usize::from(self.ints[k] != 0),
-            SIFT_COLT_FLOAT4 => unsafe {
-                pg::f4_datum(0, true, self.floats[k], false, ptr::null_mut(), 0, false, 0)? as usize
-            },
-            SIFT_COLT_FLOAT8 => self.floats[k].to_bits() as usize,
-            SIFT_COLT_NUMERIC => sift_flip7_types_key_numeric(c_int::from(def.scale), self.ints[k])?,
-            SIFT_COLT_TEXT | SIFT_COLT_UUID => {
-                let bytes = &self.bytes[self.offsets[k] as usize..self.offsets[k + 1] as usize];
-                if def.col_type == SIFT_COLT_UUID {
-                    if bytes.len() != UUID_LEN {
-                        return Err(inv_err(&format!(
-                            "sift_col: the uuid of a dictionary holds {} bytes",
-                            bytes.len()
-                        )));
-                    }
-                    unsafe { McxtRef::from_raw(ptr::null_mut()) }.alloc_slice(bytes)?.as_ptr() as usize
-                } else {
-                    unsafe {
+        unsafe {
+            Ok(match def.col_type {
+                SIFT_COLT_INT2 => sift_abi::datum::from_i16(self.ints[k] as i16),
+                SIFT_COLT_INT4 | SIFT_COLT_DATE => sift_abi::datum::from_i32(self.ints[k] as i32),
+                SIFT_COLT_INT8 | SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ => self.ints[k] as usize,
+                SIFT_COLT_BOOL => usize::from(self.ints[k] != 0),
+                SIFT_COLT_FLOAT4 => {
+                    pg::f4_datum(0, true, self.floats[k], false, ptr::null_mut(), 0, false, 0)? as usize
+                }
+                SIFT_COLT_FLOAT8 => self.floats[k].to_bits() as usize,
+                SIFT_COLT_NUMERIC => sift_flip7_types_key_numeric(c_int::from(def.scale), self.ints[k])?,
+                SIFT_COLT_TEXT | SIFT_COLT_UUID => {
+                    let bytes = &self.bytes[self.offsets[k] as usize..self.offsets[k + 1] as usize];
+                    if def.col_type == SIFT_COLT_UUID {
+                        if bytes.len() != UUID_LEN {
+                            return Err(inv_err(&format!(
+                                "sift_col: the uuid of a dictionary holds {} bytes",
+                                bytes.len()
+                            )));
+                        }
+                        McxtRef::from_raw(ptr::null_mut()).alloc_slice(bytes)?.as_ptr() as usize
+                    } else {
                         pg::f4_datum(0, false, 0.0, true, bytes.as_ptr().cast(), bytes.len() as u32, false, 0)? as usize
                     }
                 }
-            }
-            t => return Err(inv_err(&format!("sift_col: no value of type {t} to return"))),
-        })
+                t => return Err(inv_err(&format!("sift_col: no value of type {t} to return"))),
+            })
+        }
     }
     fn put(&self, dst: &mut [u8], def: &SiftColDef, k: usize) {
         match def.col_type {
@@ -308,11 +308,11 @@ fn am_heap_str(
 }
 fn am_fast_init(scan: &HostIndexScan, so: &mut AmScan) -> Result<(), SiftError> {
     let crate::amscan::pg::ScanFields { idx, desc, .. } = scan_fields(scan);
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(so.cxt) };
-    let vals = [0usize; INDEX_MAX_KEYS];
-    let mut chk = [0usize; INDEX_MAX_KEYS];
-    let mut nulls = [true; INDEX_MAX_KEYS];
     unsafe {
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(so.cxt);
+        let vals = [0usize; INDEX_MAX_KEYS];
+        let mut chk = [0usize; INDEX_MAX_KEYS];
+        let mut nulls = [true; INDEX_MAX_KEYS];
         let mut fast = true;
         for a in 1..=so.natts {
             if !amcanreturn_pg_try(idx, a)?

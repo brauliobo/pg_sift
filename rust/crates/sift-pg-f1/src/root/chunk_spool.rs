@@ -385,7 +385,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
             crate::guard::opt_slice_mut(p.scratch.data.cast::<u8>(), len as usize + SIFT_COL_PAD)[len as usize..]
                 .fill(0);
             let mut view = SiftCUnitViewC::default();
-            if !sift_cunit_parse(p.scratch.data.cast(), len, p.sc.as_ptr(), &raw mut view) {
+            if !sift_cunit_parse(p.scratch.data.cast::<u8>().as_ref(), len, p.sc.as_ptr().as_ref(), Some(&mut view)) {
                 return Err(SiftError::invariant("sift_col spool: a chunk does not parse"));
             }
             let mut dicts = vec![ptr::null_mut(); ncols];

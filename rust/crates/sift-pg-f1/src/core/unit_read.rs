@@ -189,40 +189,24 @@ fn unit_parse_inner(raw: &[u8], len: u32, schema: &SiftColSchema, vr: &mut SiftC
 pub(crate) fn unit_parse(raw: &[u8], schema: &SiftColSchema, vr: &mut SiftCUnitViewC) -> bool {
     unit_parse_inner(raw, raw.len() as u32, schema, vr, true)
 }
-pub unsafe extern "C" fn sift_cunit_parse(
-    rec: *const u8,
+pub extern "C" fn sift_cunit_parse(
+    rec: Option<&u8>,
     len: u32,
-    schema: *const SiftColSchema,
-    v: *mut SiftCUnitViewC,
+    schema: Option<&SiftColSchema>,
+    v: Option<&mut SiftCUnitViewC>,
 ) -> bool {
-    if rec.is_null() {
-        return false;
-    }
-    // SAFETY: C caller guarantees `rec` has `len` readable bytes, `schema` and `v` are valid if non-null.
-    unsafe {
-        let (Some(sr), Some(vr)) = (schema.as_ref(), v.as_mut()) else {
-            return false;
-        };
-        unit_parse_inner(opt_slice(rec, len as usize), len, sr, vr, true)
-    }
+    let (Some(rec), Some(sr), Some(vr)) = (rec, schema, v) else { return false };
+    unsafe { unit_parse_inner(opt_slice(core::ptr::from_ref(rec), len as usize), len, sr, vr, true) }
 }
-pub unsafe extern "C" fn sift_cunit_parse_head(
-    rec: *const u8,
+pub extern "C" fn sift_cunit_parse_head(
+    rec: Option<&u8>,
     avail: u32,
     len: u32,
-    schema: *const SiftColSchema,
-    v: *mut SiftCUnitViewC,
+    schema: Option<&SiftColSchema>,
+    v: Option<&mut SiftCUnitViewC>,
 ) -> bool {
-    if rec.is_null() {
-        return false;
-    }
-    // SAFETY: C caller guarantees `rec` has `avail` readable bytes, `schema` and `v` are valid if non-null.
-    unsafe {
-        let (Some(sr), Some(vr)) = (schema.as_ref(), v.as_mut()) else {
-            return false;
-        };
-        unit_parse_inner(opt_slice(rec, avail as usize), len, sr, vr, false)
-    }
+    let (Some(rec), Some(sr), Some(vr)) = (rec, schema, v) else { return false };
+    unsafe { unit_parse_inner(opt_slice(core::ptr::from_ref(rec), avail as usize), len, sr, vr, false) }
 }
 pub(crate) fn unit_chunk_span(view: &UnitView<'_>, col: usize) -> Result<(u32, u32), SiftError> {
     let view = &view.raw;
@@ -386,21 +370,19 @@ pub(crate) fn sift_cunit_row_page_from(rs: &[u32], p: u32, row: u32) -> u32 {
     }
     row_page_inner(rs, row)
 }
-pub unsafe extern "C" fn sift_rs_cunit_keys(
-    v: *const SiftCUnitViewC,
+pub extern "C" fn sift_rs_cunit_keys(
+    v: Option<&mut SiftCUnitViewC>,
     sb: u32,
-    keys: *mut u64,
-    err: *mut SiftErrBuf,
+    keys: Option<&mut u64>,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
+    let err = err.map_or(core::ptr::null_mut(), core::ptr::from_mut);
     unsafe {
-        let _f = || {
-            if v.is_null() || keys.is_null() {
-                return Ok(());
-            }
-            let out = opt_slice_mut(keys, (*v).nrows as usize);
-            unit_keys(UnitView::from_raw_mut(&mut *v.cast_mut()), sb, out)
-        };
-        crate::guard::run_ffi(err, _f)
+        crate::guard::run_ffi(err, || {
+            let (Some(v), Some(keys)) = (v, keys) else { return Ok(()) };
+            let out = opt_slice_mut(core::ptr::from_mut(keys), v.nrows as usize);
+            unit_keys(UnitView::from_raw_mut(v), sb, out)
+        })
     }
 }
 pub(crate) fn unit_keys(view: &mut UnitView<'_>, sb: u32, out: &mut [u64]) -> Result<(), SiftError> {

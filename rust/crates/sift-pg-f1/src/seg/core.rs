@@ -461,7 +461,9 @@ impl UnitRecord<'_> {
     }
     pub(crate) fn parse(&self, view: &mut SiftCUnitViewC) -> bool {
         // SAFETY: only complete records are exposed and the borrow pins the buffer through parsing.
-        unsafe { sift_cunit_parse(self.buf.as_ptr().cast(), self.len, self.seg.schema, view) }
+        unsafe {
+            sift_cunit_parse(self.buf.as_ptr().cast::<u8>().as_ref(), self.len, self.seg.schema.as_ref(), Some(view))
+        }
     }
 }
 pub(crate) fn cseg_unit(seg: Segment<'_>, u: u32) -> Result<UnitRecord<'_>, SiftError> {
@@ -523,7 +525,7 @@ pub(super) fn unit_head_view(seg: Segment<'_>, u: u32, view: &mut SiftCUnitViewC
         }
     }
     // SAFETY: the reader initialized the prefix and the segment holds its schema.
-    Ok(unsafe { sift_cunit_parse_head(buf, avail, len, seg.schema, view) })
+    Ok(unsafe { sift_cunit_parse_head(buf.as_ref(), avail, len, seg.schema.as_ref(), Some(view)) })
 }
 pub(crate) fn cseg_unit_view(seg: Segment<'_>, u: u32, v: &mut SiftCUnitViewC) -> Result<bool, SiftError> {
     let ok = unit_head_view(seg, u, v)?;

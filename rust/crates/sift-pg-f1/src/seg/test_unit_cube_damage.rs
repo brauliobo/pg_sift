@@ -3,7 +3,7 @@ use crate::c::CAbiHost;
 use crate::col::pg_prim::sift_cpg_mcxt_current;
 use crate::consts::{SIFT_COL_PAD, SIFT_COLENC_STRS, SIFT_PAGG_CAL};
 use crate::core::SiftCUnitViewC;
-use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_keys, unit_chunk};
+use crate::core::unit_read::{sift_cunit_parse, unit_chunk, unit_keys};
 use crate::pagg::read::{sift_cpagg_census, sift_cpagg_decode};
 use crate::pagg::rollup_read::sift_cpagg_rollup_decode;
 use crate::pagg::types::{DecodedRollup, SiftCHistC, SiftCPaggCensusC, SiftCPaggSpecC, sift_cpagg_cal_key_ok};
@@ -19,7 +19,6 @@ use sift_abi::{HostMemCtx, SiftStatus};
 use sift_f1_store::chunk::Chunk;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::pg::mcxt::pg_mcxt_reset;
 use sift_pg_base::zero::FromZeros;
@@ -243,7 +242,7 @@ fn damage_read(d: &mut UnitDmgState<'_>, p: &[u8]) -> bool {
                 }
                 0 => {
                     let mut v = SiftCUnitViewC::default();
-                    if !sift_cunit_parse(p.as_ptr(), p.len() as u32, d.sc, &raw mut v) {
+                    if !sift_cunit_parse(p.first(), p.len() as u32, Some(d.sc), Some(&mut v)) {
                         return Ok(false);
                     }
                     let mut vv = v;
@@ -259,7 +258,7 @@ fn damage_read(d: &mut UnitDmgState<'_>, p: &[u8]) -> bool {
                         }
                     }
                     let mut keys = vec![0u64; vv.nrows as usize + 1];
-                    host_result!(sift_rs_cunit_keys(&raw mut vv, 7, keys.as_mut_ptr()))?;
+                    unit_keys(crate::core::unit_view::UnitView::from_raw_mut(&mut vv), 7, &mut keys)?;
                     for r in 1..(vv.nrows as usize) {
                         d.sound &= keys[r - 1] < keys[r];
                     }
@@ -383,7 +382,7 @@ pub fn sift_rs_test_col_damage_step(
                     damage_object(&mut d, rslice, &mut t);
                 } else {
                     let mut uv = SiftCUnitViewC::default();
-                    if sift_cunit_parse(rslice.as_ptr(), rslice.len() as u32, sc, &raw mut uv) {
+                    if sift_cunit_parse(rslice.first(), rslice.len() as u32, Some(sc), Some(&mut uv)) {
                         let vv = uv;
                         let ncols = d.sc.ncols();
                         let coff = opt_slice(vv.chunk_off, ncols);

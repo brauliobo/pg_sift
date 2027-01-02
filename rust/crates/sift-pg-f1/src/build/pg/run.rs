@@ -192,7 +192,7 @@ fn flush_page(b: &mut ColBuild<'_>) -> Result<(), SiftError> {
             if (*b.batch.as_ptr()).nrows == 0 && (*b.batch.as_ptr()).sb != sb {
                 sift_cbatch_reset(b.batch.as_ptr(), sb)
             }
-            sift_pg_base::host_result!(crate::core::batch_copy::sift_rs_cbatch_add_ver(b.batch.as_ptr(), &row, 0, 0))?;
+            crate::core::batch_copy::batch_add_row(&mut *b.batch.as_ptr(), &row, [0, 0])?;
         }
     }
     b.rows = rows;

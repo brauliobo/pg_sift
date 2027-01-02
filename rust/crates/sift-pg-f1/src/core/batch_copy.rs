@@ -91,7 +91,6 @@ pub unsafe extern "C" fn sift_rs_cbatch_add_ver(
     cmin: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: the caller passes a batch and a row of its schema, or null.
     unsafe {
         crate::guard::run_ffi(err, || match (b.as_mut(), row.as_ref()) {
             (Some(batch), Some(row)) => batch_add_row(batch, row, [xmin, cmin]),

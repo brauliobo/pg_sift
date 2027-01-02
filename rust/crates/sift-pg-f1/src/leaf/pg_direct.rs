@@ -492,7 +492,7 @@ sift_pg_base::pg_try_res_fns! {
 }
 
 sift_pg_base::pg_plain_fns! {
-    pub(crate) safe cbatch_add(ptr: &mut sift_abi::handles::SiftColBatch, row: &sift_abi::handles::SiftColRow) -> Result<(), SiftError> => sift_pg_base::guard::call_host(|eb| crate::core::batch_copy::sift_rs_cbatch_add_ver(ptr::from_mut(ptr).cast(), ptr::from_ref(row).cast(), 0, 0, eb));
+    pub(crate) safe cbatch_add(ptr: &mut sift_abi::handles::SiftColBatch, row: &sift_abi::handles::SiftColRow) -> Result<(), SiftError> => crate::core::batch_copy::batch_add_row(&mut *ptr::from_mut(ptr).cast(), &*ptr::from_ref(row).cast(), [0, 0]);
     pub(crate) safe cbatch_add_from(dst: &mut sift_abi::handles::SiftColBatch, src: &sift_abi::handles::SiftColBatch, value: u64) -> Result<(), SiftError> => {
         let rref = crate::core::batch::SiftColRowRefC { b: ptr::from_ref(src).cast(), row: value as u32 };
         sift_pg_base::guard::call_host(|eb| crate::core::batch_copy::sift_rs_cbatch_add_scoped_rows(ptr::from_mut(dst).cast(), &rref, size_of::<crate::core::batch::SiftColRowRefC>(), 1, -1, 0, ptr::null(), eb))

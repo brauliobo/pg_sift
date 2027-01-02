@@ -347,11 +347,9 @@ pub(super) fn gscan_begin_rs(
 ) -> Result<ScanOwner, SiftError> {
     let point = matches!(dir, GroupDirectory::Point(_));
     let cxt = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
-    // SAFETY: `cxt` is newly allocated and owned by the new `GscanState`.
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.cast()) };
-    let res = (|| -> Result<ScanOwner, SiftError> {
-        // SAFETY: the scan context owns both kinds of directory copy and all trailing entries.
-        let (own, own_segs, vers) = unsafe {
+    unsafe {
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cxt.cast());
+        let res = (|| -> Result<ScanOwner, SiftError> {
             let own = match dir {
                 GroupDirectory::Point(sb) => st.point_directory(&*cxt.cast(), sb)?,
                 GroupDirectory::Scan(src) => {
@@ -359,114 +357,109 @@ pub(super) fn gscan_begin_rs(
                     &*copy.cast::<SiftDirSnapshotC>()
                 }
             };
-            let entries = opt_slice(own.segs().as_ptr().cast(), own.segs().len());
-            (own, entries, SegmentVersions::build(rel, st, entries, &*cxt.cast())?)
-        };
-        let vis_arg = Box::new(VisArg {
-            rel,
-            buffered: u32::MAX..=0,
-            st,
-            snapshot,
-            pages: core::cell::RefCell::new(super::versions::PageState { wbuf: Vec::new(), versions: vers }),
-        });
-        let vis = vis_arg.callbacks();
-        // SAFETY: `cxt` is the owning context of this `GscanState`.
-        let small = |name| unsafe { mcxt_create_small(cxt.cast(), name) };
-        let rowcxt = small(c"sift_table group row")?;
-        let unitcxt = crate::table::f2::pg::alloc_context(cxt, !point)?.cast::<HostMemCtx>();
-        let wincxt =
-            if point { small(c"sift_table group window")? } else { crate::table::f2::pg::window_context(cxt)?.cast() };
-        let natts = crate::table::f2::leaf_fast::natts(desc);
-        let win_rows =
-            sift_rs_f1_gscan_win_rows(point, sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1) as u64, natts as c_int);
-        let mut schemas: Vec<&SiftColSchema> = Vec::new();
-        let mut layouts = vec![None; own_segs.len().max(1)];
-        let mut ncols = 0usize;
-        for (i, s) in own_segs.iter().enumerate() {
-            if s.kind != SIFT_SEG_IMMUTABLE {
-                continue;
-            }
-            let sc_ref = schema_of_rs(rel, st, s)?;
-            layouts[i] = Some(sc_ref);
-            if !schemas.iter().any(|other| ptr::eq(*other, sc_ref)) {
-                schemas.push(sc_ref);
-            }
-            ncols = ncols.max(sc_ref.ncols());
-        }
-        let sbs = (own.meta[5] / u64::from(SIFT_SB_PAGES) + 1) as u32;
-        let mut sources = Vec::with_capacity(schemas.len());
-        for &sc in &schemas {
-            let src = crate::dml::stor_direct::col_open_table(
+            let own_segs = opt_slice(own.segs().as_ptr().cast(), own.segs().len());
+            let vers = SegmentVersions::build(rel, st, own_segs, &*cxt.cast())?;
+            let vis_arg = Box::new(VisArg {
                 rel,
-                sc,
-                own,
-                &layouts,
-                &vis,
-                unsafe { &*cxt.cast() },
-                u64::from(sbs),
-            )?;
-            let sv = F1SchemaView::from_ref(sc);
-            let cols = sv.cols();
-            let atts: Vec<c_int> = cols.iter().map(|d| i32::from(d.attno)).collect();
-            let hp: Vec<bool> = (0..cols.len()).map(|i| sv.path(i).is_some()).collect();
-            let mut leaf = vec![-1; natts + 1];
-            let exc = sift_rs_f1_gscan_src_map(natts as c_int, &atts, &hp, cols.len() as c_int, &mut leaf);
-            sources.push(GroupSrc { src, schema: sv, leaf, exc });
-        }
-        let nav = F1GScanNav::new(sources.len() as c_int);
-        // SAFETY: these contexts were just created for the scan and are deleted together.
-        let cxt = unsafe { &*cxt.cast::<HostMemCtx>() };
-        // SAFETY: the three are new children of `cxt`, which holds this state.
-        let [rowcxt, unitcxt, wincxt] =
-            [rowcxt, unitcxt, wincxt].map(|cx| child_ctx(unsafe { sift_pg_base::pg::PgMemCtx::from_owned(cx) }));
-        let (rowcxt, unitcxt, wincxt) = (rowcxt?, unitcxt?, wincxt?);
-        let gs = GscanState {
-            rel,
-            st,
-            desc,
-            snapshot,
-            cxt,
-            rowcxt,
-            unitcxt,
-            wincxt,
-            nav,
-            _vis_arg: vis_arg,
-            sources,
-            cur: 0,
-            unit: crate::abi::ws::SiftColUnitC::default(),
-            vec: vec![SiftColVecC { n: u32::MAX, ..Default::default() }; ncols.max(1)],
-            vwin: vec![false; ncols.max(1)],
-            token: 0,
-            win_token: 0,
-            win_lo: 0,
-            win_n: 0,
-            win_rows,
-            natts,
-            values: vec![0; natts],
-            isnull: vec![false; natts],
-            cu: Vec::new(),
-            cache_sb: u32::MAX,
-            serial: 0,
-            rd_unit: -1,
-            rd_serial: 0,
-            point,
-            refs: 0,
-            ended: false,
-            cached: false,
-            plain: false,
-            hidden: false,
-            want: None,
-            tids: Vec::new(),
-            ord: Vec::new(),
-            usum: VerSum::default(),
-            xm: Vec::new(),
-            cm: Vec::new(),
-        };
-        // SAFETY: the new context owns the scan until the owner and its last slot release it.
-        Ok(ScanOwner(core::ptr::NonNull::from(box_in_mcxt(cxt, gs)?).cast()))
-    })();
-    drop(_old_mcxt);
-    res
+                buffered: u32::MAX..=0,
+                st,
+                snapshot,
+                pages: core::cell::RefCell::new(super::versions::PageState { wbuf: Vec::new(), versions: vers }),
+            });
+            let vis = vis_arg.callbacks();
+            let small = |name| mcxt_create_small(cxt.cast(), name);
+            let rowcxt = small(c"sift_table group row")?;
+            let unitcxt = crate::table::f2::pg::alloc_context(cxt, !point)?.cast::<HostMemCtx>();
+            let wincxt = if point {
+                small(c"sift_table group window")?
+            } else {
+                crate::table::f2::pg::window_context(cxt)?.cast()
+            };
+            let natts = crate::table::f2::leaf_fast::natts(desc);
+            let win_rows = sift_rs_f1_gscan_win_rows(
+                point,
+                sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1) as u64,
+                natts as c_int,
+            );
+            let mut schemas: Vec<&SiftColSchema> = Vec::new();
+            let mut layouts = vec![None; own_segs.len().max(1)];
+            let mut ncols = 0usize;
+            for (i, s) in own_segs.iter().enumerate() {
+                if s.kind != SIFT_SEG_IMMUTABLE {
+                    continue;
+                }
+                let sc_ref = schema_of_rs(rel, st, s)?;
+                layouts[i] = Some(sc_ref);
+                if !schemas.iter().any(|other| ptr::eq(*other, sc_ref)) {
+                    schemas.push(sc_ref);
+                }
+                ncols = ncols.max(sc_ref.ncols());
+            }
+            let sbs = (own.meta[5] / u64::from(SIFT_SB_PAGES) + 1) as u32;
+            let cxt_ref = &*cxt.cast::<HostMemCtx>();
+            let mut sources = Vec::with_capacity(schemas.len());
+            for &sc in &schemas {
+                let src =
+                    crate::dml::stor_direct::col_open_table(rel, sc, own, &layouts, &vis, cxt_ref, u64::from(sbs))?;
+                let sv = F1SchemaView::from_ref(sc);
+                let cols = sv.cols();
+                let atts: Vec<c_int> = cols.iter().map(|d| i32::from(d.attno)).collect();
+                let hp: Vec<bool> = (0..cols.len()).map(|i| sv.path(i).is_some()).collect();
+                let mut leaf = vec![-1; natts + 1];
+                let exc = sift_rs_f1_gscan_src_map(natts as c_int, &atts, &hp, cols.len() as c_int, &mut leaf);
+                sources.push(GroupSrc { src, schema: sv, leaf, exc });
+            }
+            let nav = F1GScanNav::new(sources.len() as c_int);
+            let [rowcxt, unitcxt, wincxt] =
+                [rowcxt, unitcxt, wincxt].map(|cx| child_ctx(sift_pg_base::pg::PgMemCtx::from_owned(cx)));
+            let (rowcxt, unitcxt, wincxt) = (rowcxt?, unitcxt?, wincxt?);
+            let gs = GscanState {
+                rel,
+                st,
+                desc,
+                snapshot,
+                cxt: cxt_ref,
+                rowcxt,
+                unitcxt,
+                wincxt,
+                nav,
+                _vis_arg: vis_arg,
+                sources,
+                cur: 0,
+                unit: crate::abi::ws::SiftColUnitC::default(),
+                vec: vec![SiftColVecC { n: u32::MAX, ..Default::default() }; ncols.max(1)],
+                vwin: vec![false; ncols.max(1)],
+                token: 0,
+                win_token: 0,
+                win_lo: 0,
+                win_n: 0,
+                win_rows,
+                natts,
+                values: vec![0; natts],
+                isnull: vec![false; natts],
+                cu: Vec::new(),
+                cache_sb: u32::MAX,
+                serial: 0,
+                rd_unit: -1,
+                rd_serial: 0,
+                point,
+                refs: 0,
+                ended: false,
+                cached: false,
+                plain: false,
+                hidden: false,
+                want: None,
+                tids: Vec::new(),
+                ord: Vec::new(),
+                usum: VerSum::default(),
+                xm: Vec::new(),
+                cm: Vec::new(),
+            };
+            Ok(ScanOwner(core::ptr::NonNull::from(box_in_mcxt(cxt_ref, gs)?).cast()))
+        })();
+        drop(_old_mcxt);
+        res
+    }
 }
 impl GscanState<'_> {
     pub(crate) fn memory_bytes(&self) -> u64 {

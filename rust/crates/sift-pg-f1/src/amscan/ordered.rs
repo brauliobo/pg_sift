@@ -334,66 +334,58 @@ impl OrdScan {
     }
     /// Opens the scan and hangs it on `so`.
     fn open(scan: &HostIndexScan, so: &mut AmScan, desc: bool) -> Result<(), SiftError> {
-        // SAFETY: `so` is the state of `scan`.
         ord_open_heap_first_pg_try(scan, so)?;
-        let cx = allocset_create(unsafe { so.cxt.as_ref() }, c"sift_col ordered scan")?.into_raw();
-        // SAFETY: the context is deleted by `ordered_end_impl`, after the scan that borrows it.
-        let cx = unsafe { sift_pg_base::pg::context(cx) };
-        // SAFETY: the tuples and the source stay in this context.
-        let _old_mcxt = crate::common::switch_mcxt(cx);
-        // SAFETY: the context is current.
-        let tuples = OrdTuples::form(scan, so.ordpair)?;
-        let src = {
-            ColumnScanSource::open(
+        unsafe {
+            let cx = allocset_create(so.cxt.as_ref(), c"sift_col ordered scan")?.into_raw();
+            let cx = sift_pg_base::pg::context(cx);
+            let _old_mcxt = crate::common::switch_mcxt(cx);
+            let tuples = OrdTuples::form(scan, so.ordpair)?;
+            let src = ColumnScanSource::open(
                 so.heap()?,
                 ord_index_rel(scan),
                 ord_snapshot(scan)?,
                 cx,
                 SIFT_COLO_NOACL | SIFT_COLO_POINTS | SIFT_COLO_POINT_ROWS,
                 None,
-            )?
-        };
-        let scan_state = Self {
-            cx,
-            src,
-            merge: None,
-            desc,
-            pair: so.ordpair,
-            pairs: OrdBuf::new(),
-            nulls: OrdBuf::new(),
-            rows: OrdBuf::new(),
-            sort: None,
-            tuples,
-            runs: OrderedRuns::default(),
-            idx: 0,
-            ahead: None,
-            marks: None,
-            gleaf: 0,
-            kleaf: 0,
-            gcur: 0,
-            groups: None,
-            bygroup: false,
-        };
-        // SAFETY: `so.cxt` holds the scan state until `ordered_end_impl` drops it.
-        let held = unsafe { sift_pg_base::pg::context(so.cxt) }.boxed(scan_state)?.into_raw();
-        so.ord = NonNull::new(held);
-        // SAFETY: the box was just made, and `so.ord` is its only other holder.
-        let o = unsafe { &mut *held };
-        let leaf = |at: usize| so.first[at];
-        if o.pair {
-            (o.gleaf, o.kleaf) = (leaf(1), leaf(2));
-            // SAFETY: forwarded from the caller.
-            return o.open_pair(scan, so);
+            )?;
+            let scan_state = Self {
+                cx,
+                src,
+                merge: None,
+                desc,
+                pair: so.ordpair,
+                pairs: OrdBuf::new(),
+                nulls: OrdBuf::new(),
+                rows: OrdBuf::new(),
+                sort: None,
+                tuples,
+                runs: OrderedRuns::default(),
+                idx: 0,
+                ahead: None,
+                marks: None,
+                gleaf: 0,
+                kleaf: 0,
+                gcur: 0,
+                groups: None,
+                bygroup: false,
+            };
+            let held = sift_pg_base::pg::context(so.cxt).boxed(scan_state)?.into_raw();
+            so.ord = NonNull::new(held);
+            let o = &mut *held;
+            let leaf = |at: usize| so.first[at];
+            if o.pair {
+                (o.gleaf, o.kleaf) = (leaf(1), leaf(2));
+                return o.open_pair(scan, so);
+            }
+            let spec = OrdSpec { leaf: leaf(1), rows: ORD_ROWS, desc, nulls_first: desc, collid: 0 };
+            let merge = OrdMerge::open(None, o.src.get()?, &spec, None, cx)?;
+            if let Some(g) = merge
+                && g.index_order()?
+            {
+                o.merge = Some(g);
+            }
+            Ok(())
         }
-        let spec = OrdSpec { leaf: leaf(1), rows: ORD_ROWS, desc, nulls_first: desc, collid: 0 };
-        // SAFETY: the source closes after the scan drops its merge.
-        let merge = { OrdMerge::open(None, o.src.get()?, &spec, None, cx)? };
-        if let Some(g) = merge
-            && g.index_order()?
-        {
-            o.merge = Some(g);
-        }
-        Ok(())
     }
     fn give(&mut self, scan: &HostIndexScan, key: i64, isnull: bool, tid: CItemPointerData) -> Result<(), SiftError> {
         if let Some(marks) = &mut self.marks {

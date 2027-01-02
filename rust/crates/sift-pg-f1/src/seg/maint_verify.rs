@@ -8,8 +8,8 @@ use crate::abi::bm::{
 use crate::c::CAbiHost;
 
 use crate::core::enc::{chunk_zone, stored_bits};
-use crate::core::unit_read::sift_rs_cunit_keys;
 use crate::core::unit_read::unit_chunk;
+use crate::core::unit_read::unit_keys;
 use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SIFT_COLENC_ISTR, SiftCUnitViewC};
 use crate::pagg::build::sift_cpagg_leaf;
 use crate::pagg::rollup_read::{sift_cpagg_check, sift_cpagg_check_excepts, sift_cpagg_leaves};
@@ -35,7 +35,6 @@ use crate::table::col::runs::PaggColumn;
 use crate::table::views::CDictView;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 #[derive(Default, Clone)]
 struct DictCounts {
     entries: u32,
@@ -68,7 +67,7 @@ fn verify_unit(
                 r.id
             )));
         }
-        host_result!(sift_rs_cunit_keys(&raw mut v, r.id, keys.as_mut_ptr()))?;
+        unit_keys(crate::core::unit_view::UnitView::from_raw_mut(&mut v), r.id, keys)?;
         for i in 0..(r.nrows as usize) {
             let ki = keys[i];
             let bad_sb = !v.keyed && (((ki >> 16) as u32) >> SIFT_SB_SHIFT) != r.id;

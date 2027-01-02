@@ -406,7 +406,7 @@ pub(crate) fn sift_cpg_mnt_leaves_unit_cb(
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut v = sift_pg_base::zero::FromZeros::new_zeroed();
-        if !sift_cunit_parse(rec.as_ptr(), rec.len() as u32, sc, &mut v) {
+        if !sift_cunit_parse(rec.first(), rec.len() as u32, Some(sc), Some(&mut v)) {
             return Ok(false);
         }
         let ncols = sc.ncols();

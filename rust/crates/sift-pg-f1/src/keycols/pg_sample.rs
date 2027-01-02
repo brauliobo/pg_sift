@@ -225,24 +225,25 @@ pub(crate) fn array_sample(
     Ok(columns.into_iter().map(|column| column.found).collect())
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn keycols_col_stats(
-    heap: *mut HostRel,
+pub extern "C" fn keycols_col_stats(
+    heap: Option<&HostRel>,
     hatt: i16,
-    ndistinct: *mut f64,
-    corr: *mut f64,
-    width: *mut i32,
+    ndistinct: Option<&mut f64>,
+    corr: Option<&mut f64>,
+    width: Option<&mut i32>,
 ) -> bool {
-    unsafe {
-        pg_global::result_out(false, |ok| {
-            if let Some((nd, c, w)) = sift_r3_kc_col_stats(&*heap, hatt)? {
-                *ndistinct = nd;
-                *corr = c;
-                *width = w;
-                *ok = true;
-            }
-            Ok(())
-        })
-    }
+    let (Some(heap), Some(ndistinct), Some(corr), Some(width)) = (heap, ndistinct, corr, width) else {
+        return false;
+    };
+    pg_global::result_out(false, |ok| {
+        if let Some((nd, c, w)) = sift_r3_kc_col_stats(heap, hatt)? {
+            *ndistinct = nd;
+            *corr = c;
+            *width = w;
+            *ok = true;
+        }
+        Ok(())
+    })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_auto_paths(

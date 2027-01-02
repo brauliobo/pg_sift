@@ -451,29 +451,31 @@ fn plain_index_for_rows_only(
     let engine = pg::col_index_oid_engine(index.oid)?;
     let agg_query = query.aggregates;
     let node = index.node.as_ptr().cast();
-    if engine == u32::from(SIFT_FORMAT_MAJOR) {
-        if (!agg_query && !query.topn) || index.types.iter().any(|&t| t != ANYELEMENTOID) {
+    unsafe {
+        if engine == u32::from(SIFT_FORMAT_MAJOR) {
+            if (!agg_query && !query.topn) || index.types.iter().any(|&t| t != ANYELEMENTOID) {
+                return Ok(());
+            }
+            if !index_holds_columns_read(query, index, rel.relid)? || point_lookup_only(root, query, index, rel)? {
+                return Ok(());
+            }
+            pg::index_info(&*node, true, true);
             return Ok(());
         }
-        if !index_holds_columns_read(query, index, rel.relid)? || point_lookup_only(root, query, index, rel)? {
+        if engine != SIFT_FORMAT2_MAJOR as u32 || !env.enable_agg || !agg_query || query.subquery_or_rls {
             return Ok(());
         }
-        pg::index_info(unsafe { &*node }, true, true);
-        return Ok(());
-    }
-    if engine != SIFT_FORMAT2_MAJOR as u32 || !env.enable_agg || !agg_query || query.subquery_or_rls {
-        return Ok(());
-    }
-    let quals = query.quals.map_or(ptr::null_mut(), |n| n.as_ptr()).cast::<sift_abi::PgNode>();
-    let join = query.join.map_or(ptr::null_mut(), |n| n.as_ptr()).cast::<sift_abi::PgNode>();
-    let raises = |node: *mut sift_abi::PgNode| pg::agg_unplanned_node_may_raise(unsafe { node.as_ref() });
-    if pg::agg_rel_security_ok(root, unsafe { &*index.rel.as_ptr() })?
-        && !unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::contain_volatile_functions(quals)) }?
-        && !raises(join.cast())?
-        && !raises(query.targets.as_ptr().cast())?
-        && index_holds_columns_read(query, index, rel.relid)?
-    {
-        pg::index_info(unsafe { &*node }, true, false);
+        let quals = query.quals.map_or(ptr::null_mut(), |n| n.as_ptr()).cast::<sift_abi::PgNode>();
+        let join = query.join.map_or(ptr::null_mut(), |n| n.as_ptr()).cast::<sift_abi::PgNode>();
+        let raises = |n: *mut sift_abi::PgNode| pg::agg_unplanned_node_may_raise(n.as_ref());
+        if pg::agg_rel_security_ok(root, &*index.rel.as_ptr())?
+            && !sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::contain_volatile_functions(quals))?
+            && !raises(join.cast())?
+            && !raises(query.targets.as_ptr().cast())?
+            && index_holds_columns_read(query, index, rel.relid)?
+        {
+            pg::index_info(&*node, true, false);
+        }
     }
     Ok(())
 }
@@ -483,33 +485,35 @@ pub(crate) fn adjust_indexes_impl(root: &HostPlannerInfo, rel: &HostRel) -> Resu
     let mut plan = hook_rel(rel);
     let mut list = plan.indexes;
     let mut i = 0;
-    while let Some(node) = list.get(i) {
-        let index = plan_index(node)?;
-        if index.am == env.col_am_oid {
-            if !index.partial {
-                let idx = OpenRel::<IndexRel>::open(index.oid, LockMode::NO_LOCK)?;
-                let journal = is_scope_journal_rel(&idx);
-                drop(idx);
-                if journal? {
-                    let shorter = unsafe {
-                        sift_pg_base::pg::pg_try_call(|| {
+    unsafe {
+        while let Some(node) = list.get(i) {
+            let index = plan_index(node)?;
+            if index.am == env.col_am_oid {
+                if !index.partial {
+                    let idx = OpenRel::<IndexRel>::open(index.oid, LockMode::NO_LOCK)?;
+                    let journal = is_scope_journal_rel(&idx);
+                    drop(idx);
+                    if journal? {
+                        let shorter = sift_pg_base::pg::pg_try_call(|| {
                             sift_pg_base::pg::externs::list_delete_nth_cell(list.as_ptr().cast(), i as i32)
-                        })
-                    }?;
-                    let _ = pg::scan_relation_info(unsafe { &*rel.as_ptr().cast() }, true, unsafe {
-                        shorter.cast::<sift_abi::PgList>().as_ref()
-                    });
-                    list = unsafe { PgListRef::from_raw(shorter.cast()) };
-                    plan.indexes = list;
-                    continue;
+                        })?;
+                        let _ = pg::scan_relation_info(
+                            &*rel.as_ptr().cast(),
+                            true,
+                            shorter.cast::<sift_abi::PgList>().as_ref(),
+                        );
+                        list = PgListRef::from_raw(shorter.cast());
+                        plan.indexes = list;
+                        continue;
+                    }
+                }
+                plain_index_for_rows_only(root, &query, &index, &plan, &env)?;
+                if !env.enable_col_scan {
+                    pg::index_info(&*node.as_ptr().cast(), true, true);
                 }
             }
-            plain_index_for_rows_only(root, &query, &index, &plan, &env)?;
-            if !env.enable_col_scan {
-                pg::index_info(unsafe { &*node.as_ptr().cast() }, true, true);
-            }
+            i += 1;
         }
-        i += 1;
     }
     Ok(())
 }

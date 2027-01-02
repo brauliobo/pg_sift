@@ -2,7 +2,7 @@ use crate::c::CAbiHost;
 use crate::consts::{SIFT_COL_PAD, SIFT_CRUN_HDR, SIFT_CRUN_ORD};
 use crate::core::SiftCUnitViewC;
 use crate::core::enc::stored_bits;
-use crate::core::unit_read::{sift_rs_cunit_keys, unit_chunk};
+use crate::core::unit_read::{unit_chunk, unit_keys};
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{UnitRecord, cseg_unit};
 use crate::seg::segment::Segment;
@@ -15,7 +15,6 @@ use crate::table::col::setsum::{SIFT_CSET_BLOOM, SIFT_CSET_EXACT, SIFT_CSET_HDR,
 use crate::table::col::setsum_query::{matches_keys, open_set};
 use sift_f1_store::chunk::Chunk;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 
 pub use sift_pg_col::host::types::CBlobDamage;
 pub(crate) const TEST_VALS: [u8; 6] = [0x00, 0x01, 0x02, 0x7F, 0x80, 0xFF];
@@ -188,7 +187,7 @@ pub fn sift_rs_test_unit_run_damage(
         let sb_id = seg.units()[u as usize].id;
         let (_record, mut uv) = parse_seg_unit_view(seg, u)?;
         let mut addr = vec![0u64; uv.nrows as usize];
-        host_result!(sift_rs_cunit_keys(&raw mut uv, sb_id, addr.as_mut_ptr()))?;
+        unit_keys(crate::core::unit_view::UnitView::from_raw_mut(&mut uv), sb_id, &mut addr)?;
         for c in 0..seg.columns().len() {
             if d.blobs >= max_blobs {
                 break;
