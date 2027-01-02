@@ -121,27 +121,6 @@ fn colz_compress_run(alg: c_int, src: &[u8]) -> Result<Vec<u8>, SiftError> {
     dst.truncate(len);
     Ok(dst)
 }
-fn colz_decompress_into(alg: c_int, src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
-    colz::decompress(alg as u8, src, dst)
-}
-fn part_buf_reserve_cur(buf: &mut SiftPartBuf, need: u64) -> Result<(), SiftError> {
-    unsafe {
-        if need <= buf.cap {
-            return Ok(());
-        }
-        let ncap = need.max(buf.cap.max(64)).next_power_of_two();
-        let raw = pg_alloc_cur(ncap as usize, false)?;
-        if !buf.data.is_null() {
-            if buf.len > 0 {
-                sift_pg_base::guard::copy_opt(buf.data, raw, buf.len as usize);
-            }
-            sift_host_free(buf.data);
-        }
-        buf.data = raw;
-        buf.cap = ncap;
-        Ok(())
-    }
-}
 pub(crate) fn stage_run_impl(alg: c_int, staged: &mut SiftPartBuf, cells: &[u8]) -> Result<(), SiftError> {
     let comp = colz_compress_run(alg, cells)?;
     if !unsafe { part_buf_append(staged, &comp) } {
@@ -218,11 +197,13 @@ pub(crate) fn build_granule_cells_impl<'a>(
             return Ok(tail_cells(&mut b.cells[k], off, bytes as usize));
         }
         scratch.len = 0;
-        part_buf_reserve_cur(scratch, bytes)?;
+        if !crate::f2::storage::common::part_buf_reserve(scratch, bytes) {
+            return Err(SiftError::oom("out of memory", String::new()));
+        }
         let (a0, a1) = (*b.staged_at[k].add(g as usize), *b.staged_at[k].add((g + 1) as usize));
         let comp = sift_pg_base::guard::opt_slice(b.staged[k].data.add(a0 as usize), (a1 - a0) as usize);
         let dst = sift_pg_base::guard::opt_slice_mut(scratch.data, bytes as usize);
-        colz_decompress_into(b.stage_alg, comp, dst)?;
+        colz::decompress(b.stage_alg as u8, comp, dst)?;
         scratch.len = bytes;
         Ok(dst)
     }
@@ -231,23 +212,21 @@ fn sort_aos_cells(cells: &mut [u8], n: usize, csize: usize) {
     crate::f2::storage::lookup::raw_map::sort_cells_vec(cells, n, csize);
 }
 fn rank_granule(cd: &SiftPreaggCubeDesc, dims: &[i8], ranks: &[&[u32]], cells: &mut [u8], n: usize) {
-    unsafe {
-        let csize = cd.cell_size();
-        for c in 0..n {
-            let gh = &mut *cells.as_mut_ptr().add(c * csize).cast::<SiftPreaggGroupHdr>();
-            for d in 0..usize::from(cd.ndims) {
-                let ri = dims[d];
-                if ri < 0 || (gh.dim_null_mask & (1u16 << d)) != 0 {
-                    continue;
-                }
-                let riu = ri as usize;
-                let code = gh.keys[d] as usize;
-                let mapped = ranks[riu][code];
-                gh.keys[d] = i64::from(mapped);
+    let csize = cd.cell_size();
+    for cell in cells.chunks_exact_mut(csize).take(n) {
+        let gh = unsafe { &mut *cell.as_mut_ptr().cast::<SiftPreaggGroupHdr>() };
+        for d in 0..usize::from(cd.ndims) {
+            let ri = dims[d];
+            if ri < 0 || (gh.dim_null_mask & (1u16 << d)) != 0 {
+                continue;
             }
+            let riu = ri as usize;
+            let code = gh.keys[d] as usize;
+            let mapped = ranks[riu][code];
+            gh.keys[d] = i64::from(mapped);
         }
-        sort_aos_cells(cells, n, csize);
     }
+    sort_aos_cells(cells, n, csize);
 }
 #[cfg(feature = "testing")]
 fn reverse_granule(cd: &SiftPreaggCubeDesc, cells: &mut [u8], n: usize) {

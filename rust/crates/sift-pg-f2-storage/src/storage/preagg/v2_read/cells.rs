@@ -156,26 +156,24 @@ fn unpack_soa_slice<'a>(
     pruned_all: &mut bool,
     alloc: impl FnOnce(usize) -> Option<&'a mut [u8]>,
 ) -> Option<usize> {
-    unsafe {
-        let rs = spec.map(|s| read_spec_to_rust(s));
-        let res = soa_gran_unpack_projected_into(c_cd, raw, rs.as_ref(), alloc).ok()?;
-        if let Some(budget) = spec.and_then(|s| s.budget_exceeded.as_mut()) {
-            *budget = res.budget_exceeded;
-        }
-        *pruned_all = res.pruned_all;
-        #[cfg(feature = "testing")]
-        if !res.budget_exceeded {
-            (crate::host::bindings().preagg.record_decode_blocks)(
-                res.stats.blocks_decoded,
-                res.stats.blocks_pruned,
-                res.stats.stream_bytes_decoded,
-            );
-            if let Some(&kind) = raw.first().filter(|_| res.ncells > 0) {
-                (crate::host::bindings().preagg.record_soa_decode_phase)(c_cd, kind, res.ncells);
-            }
-        }
-        Some(res.ncells)
+    let rs = spec.map(|s| unsafe { read_spec_to_rust(s) });
+    let res = soa_gran_unpack_projected_into(c_cd, raw, rs.as_ref(), alloc).ok()?;
+    if let Some(budget) = spec.and_then(|s| unsafe { s.budget_exceeded.as_mut() }) {
+        *budget = res.budget_exceeded;
     }
+    *pruned_all = res.pruned_all;
+    #[cfg(feature = "testing")]
+    if !res.budget_exceeded {
+        (crate::host::bindings().preagg.record_decode_blocks)(
+            res.stats.blocks_decoded,
+            res.stats.blocks_pruned,
+            res.stats.stream_bytes_decoded,
+        );
+        if let Some(&kind) = raw.first().filter(|_| res.ncells > 0) {
+            (crate::host::bindings().preagg.record_soa_decode_phase)(c_cd, kind, res.ncells);
+        }
+    }
+    Some(res.ncells)
 }
 
 pub(super) fn unpack_cells_into(

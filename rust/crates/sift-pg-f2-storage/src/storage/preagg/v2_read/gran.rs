@@ -472,56 +472,46 @@ pub(super) fn gran_read_stored(
     }
 }
 fn cell_matches_fill_spec(cd: &SiftPreaggCubeDesc, hdr: &SiftPreaggGroupHdr, spec: &SiftPreaggReadSpec) -> bool {
-    unsafe {
-        let nd = usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS);
-        for d in 0..nd {
-            if (spec.bound_mask & (1u16 << d)) == 0 {
-                continue;
-            }
-            let b = &spec.dim_bound[d];
-            let is_null = ((hdr.dim_null_mask >> d) & 1) != 0;
-            if b.require_null {
-                if !is_null {
-                    return false;
-                }
-                continue;
-            }
-            if is_null {
-                if b.require_nonnull {
-                    return false;
-                }
-                continue;
-            }
-            let k = hdr.keys[d];
-            let uns = cd.dim_kind_at(d).is_some_and(DimKind::is_unsigned);
-            if b.has_lo && if uns { (k as u64) < (b.lo as u64) } else { k < b.lo } {
+    let nd = usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS);
+    for d in 0..nd {
+        if (spec.bound_mask & (1u16 << d)) == 0 {
+            continue;
+        }
+        let b = &spec.dim_bound[d];
+        let is_null = ((hdr.dim_null_mask >> d) & 1) != 0;
+        if b.require_null {
+            if !is_null {
                 return false;
             }
-            if b.has_hi && if uns { (k as u64) > (b.hi as u64) } else { k > b.hi } {
+            continue;
+        }
+        if is_null {
+            if b.require_nonnull {
                 return false;
             }
-            if b.nspans > 0 && !b.span_lo.is_null() && !b.span_hi.is_null() {
-                let mut hit = false;
-                for i in 0..usize::from(b.nspans) {
-                    let slo = *b.span_lo.add(i);
-                    let shi = *b.span_hi.add(i);
-                    let ok = if uns {
-                        (k as u64) >= (slo as u64) && (k as u64) <= (shi as u64)
-                    } else {
-                        k >= slo && k <= shi
-                    };
-                    if ok {
-                        hit = true;
-                        break;
-                    }
-                }
-                if !hit {
-                    return false;
-                }
+            continue;
+        }
+        let k = hdr.keys[d];
+        let uns = cd.dim_kind_at(d).is_some_and(DimKind::is_unsigned);
+        if b.has_lo && if uns { (k as u64) < (b.lo as u64) } else { k < b.lo } {
+            return false;
+        }
+        if b.has_hi && if uns { (k as u64) > (b.hi as u64) } else { k > b.hi } {
+            return false;
+        }
+        if b.nspans > 0 && !b.span_lo.is_null() && !b.span_hi.is_null() {
+            let n = usize::from(b.nspans);
+            let (los, his) =
+                unsafe { (sift_pg_base::guard::opt_slice(b.span_lo, n), sift_pg_base::guard::opt_slice(b.span_hi, n)) };
+            let hit = los.iter().zip(his).any(|(&slo, &shi)| {
+                if uns { (k as u64) >= (slo as u64) && (k as u64) <= (shi as u64) } else { k >= slo && k <= shi }
+            });
+            if !hit {
+                return false;
             }
         }
-        true
     }
+    true
 }
 fn filter_cells_in_place(
     cd: &SiftPreaggCubeDesc,

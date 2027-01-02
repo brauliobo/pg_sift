@@ -50,19 +50,14 @@ pub unsafe extern "C" fn sift_soa_decode_u64(
     is_signed: bool,
     out: *mut u64,
 ) -> bool {
-    unsafe {
-        let (n, len) = (n as usize, len as usize);
-        if n > 0 && out.is_null() {
-            return false;
-        }
-        if len > 0 && data.is_null() {
-            return false;
-        }
-        let src = sift_pg_base::guard::opt_slice(data, len);
-        if n == 0 {
-            return decode_u64(codec, src, 0, is_signed, &mut []);
-        }
-        let dst = sift_pg_base::guard::opt_slice_mut(out, n);
-        decode_u64(codec, src, n, is_signed, dst)
+    let (n, len) = (n as usize, len as usize);
+    if (n > 0 && out.is_null()) || (len > 0 && data.is_null()) {
+        return false;
     }
+    let src = unsafe { sift_pg_base::guard::opt_slice(data, len) };
+    if n == 0 {
+        return decode_u64(codec, src, 0, is_signed, &mut []);
+    }
+    let dst = unsafe { sift_pg_base::guard::opt_slice_mut(out, n) };
+    decode_u64(codec, src, n, is_signed, dst)
 }

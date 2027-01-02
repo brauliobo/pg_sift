@@ -476,7 +476,7 @@
 5	fn	watch_transactions
 10	fn	why_to_u8
 4	fn	window_forget
-26	fn	wire_layout_buf
+27	fn	wire_layout_buf
 8	fn	with_cache
 27	fn	with_cached_section
 4	fn	with_victim
