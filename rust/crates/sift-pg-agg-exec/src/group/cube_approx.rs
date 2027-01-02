@@ -12,7 +12,7 @@ use sift_abi::agg::{
     SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GEN_PG, SAGG_GROUPING, SAGG_MAX, SAGG_MIN,
     SAGG_SUM, SAGG_SUM_DISTINCT,
 };
-use sift_abi::pg::{BYTEAOID, FLOAT8OID, NUMERICOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID};
+use sift_abi::pg::{BYTEAOID, FLOAT8OID, NUMERICOID, UUIDOID};
 use sift_agg_vexpr::agg_root::{linear_fits_type, linear_transform_sum};
 use sift_agg_vexpr::approx::approx_i64_uses_i32_hash;
 use sift_pg_base::abi::consts::SAGG_J_RANGE_SMALL;

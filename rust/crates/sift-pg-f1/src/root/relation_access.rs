@@ -65,7 +65,6 @@ pub(super) fn relops_init_prepare_rs<'a>(
         let r_rel = pg_leaf!(RootOptions; i32s_0: 2, p0: index.as_ptr(), p1: r.as_ptr()).try_run()?;
         let schema: *const SiftColSchema = r_rel.p3.cast();
         let pagg: *mut SiftCPaggSpecC = r_rel.p4.cast();
-        let names_c = names.as_ptr().cast::<*const c_char>();
         let parsers: [(
             &'static CStr,
             i32,

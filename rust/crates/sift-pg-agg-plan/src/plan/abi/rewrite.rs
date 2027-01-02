@@ -46,7 +46,7 @@ use sift_abi::agg::{
     SAGG_AVG_DISTINCT, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS,
     SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_SUM_DISTINCT,
 };
-use sift_abi::pg::{JSONBOID, NUMERICOID, TIMESTAMPTZOID, VARCHAROID};
+use sift_abi::pg::{JSONBOID, NUMERICOID};
 use sift_abi::{HostIndexOptInfo, HostRelOptInfo, PgList, PgNode};
 pub use sift_agg_vexpr::ast::F_COUNT_STAR;
 use sift_pg_agg_abi::agg::{
