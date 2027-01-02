@@ -90,7 +90,6 @@
 12	fn	add_cube
 9	fn	block_end
 4	fn	bridge_reap_dead_builds
-9	fn	c_layout_to_rust
 3	fn	cd_equal
 6	fn	ci128_add_i64
 10	fn	civil_from_days

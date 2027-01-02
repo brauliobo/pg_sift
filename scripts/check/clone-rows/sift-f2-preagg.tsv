@@ -148,7 +148,6 @@
 5	fn	find_elem_leaf
 9	fn	find_group
 4	fn	find_scalar_leaf
-24	fn	from_u8
 9	fn	group
 11	fn	is_int_dist_mode
 4	fn	lead_bloom_bits

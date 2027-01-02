@@ -17,9 +17,6 @@
 3	fn	f8_key
 7	fn	filter_live
 8	fn	filter_scratch
-5	fn	from_u8
-8	fn	from_u8
-10	fn	from_u8
 3	fn	none
 9	struct	CcInfo
 8	struct	CcPolicy

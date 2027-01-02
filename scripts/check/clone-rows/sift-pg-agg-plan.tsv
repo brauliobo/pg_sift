@@ -276,7 +276,6 @@
 9	fn	parallel_initialize
 4	fn	param_info
 3	fn	param_or_const_value
-11	fn	parse_pred_kind
 11	fn	part_equalities
 9	fn	passed_on
 5	fn	path_declared

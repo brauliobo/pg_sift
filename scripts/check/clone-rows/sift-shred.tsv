@@ -31,7 +31,6 @@
 5	enum	LikeVerdict
 3	fn	bare_char
 3	fn	f8_exact_int
-14	fn	from_u8
 9	fn	get_value
 5	fn	has_high_byte
 4	fn	i16

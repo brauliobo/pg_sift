@@ -141,7 +141,6 @@
 5	fn	evict_lru
 11	fn	extract_bypass_column
 2	fn	f64_key
-8	fn	from_u16
 14	fn	get_into_vec_with
 9	fn	host_alg_available
 2	fn	is_dependent

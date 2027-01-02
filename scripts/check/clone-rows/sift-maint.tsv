@@ -62,7 +62,6 @@
 2	fn	due_soon
 10	fn	format_check_line
 11	fn	format_upgrade_line
-14	fn	from_u8
 12	fn	has_deleted_in
 9	fn	heap_sift_up
 9	struct	CMaintCursor

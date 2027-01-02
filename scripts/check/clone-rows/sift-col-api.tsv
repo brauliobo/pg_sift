@@ -52,8 +52,6 @@
 2	fn	contains
 12	fn	cut_rels_of_path
 8	fn	equi_mode
-5	fn	from_u8
-28	fn	from_u8
 8	fn	is_subset
 17	fn	path_info
 5	fn	path_rels

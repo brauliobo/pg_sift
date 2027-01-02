@@ -84,7 +84,6 @@
 3	fn	decode_le
 6	fn	encode_le
 11	fn	find_and_bump
-9	fn	from_u8
 3	fn	hash_move
 5	fn	ix_put
 2	fn	key_of

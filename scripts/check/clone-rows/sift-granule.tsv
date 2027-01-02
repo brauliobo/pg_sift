@@ -41,7 +41,6 @@
 13	fn	array_layout_from_lengths
 3	fn	from_bytes
 7	fn	from_bytes
-10	fn	from_u8
 16	fn	host_compress
 12	fn	host_decompress
 4	fn	to_bytes
