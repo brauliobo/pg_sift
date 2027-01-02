@@ -394,8 +394,8 @@ pub unsafe fn two_arm_cost(
     summary_read_out: Option<&mut f64>,
 ) -> Result<f64, SiftError> {
     unsafe {
-        let (arm_rows, arm_total) = super::ops::path_costs(arm_path.cast());
-        let (cp_rows, cp_total) = if cp.is_null() { (0.0, 0.0) } else { super::ops::path_costs(cp.cast()) };
+        let (arm_rows, arm_total) = super::ops::path_costs(&*arm_path.cast());
+        let (cp_rows, cp_total) = if cp.is_null() { (0.0, 0.0) } else { super::ops::path_costs(&*cp.cast()) };
         let base_stored_read = (SIFT_OPEN_F2_PART_OPS + 2.0 * SIFT_SCOPE_PAGE_OPS) * cpu_operator_cost;
         *fold_cells = arm_rows;
         let mut sum_oid_val = 0u32;

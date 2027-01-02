@@ -15,8 +15,8 @@ pub(super) unsafe fn arm_state<'a>(
         Ok((!state.is_null()).then(|| &*agg_state_tail(state.cast())))
     }
 }
-pub(super) unsafe fn explain_aggregate(
-    explain: *mut sift_abi::PgExplainState,
+pub(super) fn explain_aggregate(
+    explain: &mut sift_abi::PgExplainState,
     details: &crate::abi::spec::CSiftAggExplainStats,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -33,16 +33,16 @@ pub(super) unsafe fn explain_aggregate(
         })
     }
 }
-pub(super) unsafe fn explain_labels(
+pub(super) fn explain_labels(
     state: super::abi::TwoState<'_>,
-    explain: *mut sift_abi::PgExplainState,
+    explain: &mut sift_abi::PgExplainState,
     key_index: i64,
     cell_index: i64,
     agg_index: i64,
 ) -> Result<(), SiftError> {
     unsafe {
         let st_p = state_tail(state);
-        let es = explain;
+        let es = ptr::from_mut(explain);
         let mut aggs = ptr::null_mut();
         let klist = list_nth_ptr(st_p.labels.cast::<PgList>().as_ref(), key_index as i32);
         let keys: Vec<&CStr> = crate::abi::pg_leaves::list_iter_ptr::<u8>(klist.cast())

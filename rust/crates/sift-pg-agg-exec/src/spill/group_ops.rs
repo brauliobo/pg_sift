@@ -319,7 +319,7 @@ pub fn sift_rs_group_spill_open(g: &mut CSiftAggGroup) -> Result<(), SiftError> 
                 if !set.tlht.is_null() {
                     sift_r3_sp_tlht_free(set)?;
                 } else {
-                    sift_r3_sp_ht_destroy((&raw mut set.ht).cast())?;
+                    sift_r3_sp_ht_destroy(&mut set.ht)?;
                 }
                 if !set.spill.is_null() {
                     sift_r3_sp_gspill_iter_begin(set, iter_budget)?;
@@ -329,11 +329,11 @@ pub fn sift_rs_group_spill_open(g: &mut CSiftAggGroup) -> Result<(), SiftError> 
         Ok(())
     }
 }
-unsafe fn vec_row_bytes(v: *const sift_pg_col::host::types::SiftVec, r: u16) -> Result<u64, sift_host::SiftError> {
+fn vec_row_bytes(v: Option<&sift_pg_col::host::types::SiftVec>, r: u16) -> Result<u64, sift_host::SiftError> {
+    let Some(v) = v else {
+        return Ok(0);
+    };
     unsafe {
-        let Some(v) = v.as_ref() else {
-            return Ok(0);
-        };
         let valid = v.all_valid || ((*v.valid.add((r >> 6) as usize) >> (r & 63)) & 1) != 0;
         if !valid {
             return Ok(0);
@@ -366,13 +366,14 @@ pub unsafe fn sift_rs_group_wide_row_bytes(
         let mut bytes: u64 = 0;
         if set.wide {
             for &k in &set.kidx[..set.nk.max(0) as usize] {
-                bytes += vec_row_bytes((*keyvec.add(k as usize)).cast(), r)?;
+                bytes +=
+                    vec_row_bytes((*keyvec.add(k as usize)).cast::<sift_pg_col::host::types::SiftVec>().as_ref(), r)?;
             }
         }
         if g.own_recs {
             for (j, call) in (*g.spec).calls.iter().enumerate() {
                 if is_text_slot(call) || is_gen_call(call) {
-                    bytes += vec_row_bytes((*argvec.add(j)).cast(), r)?;
+                    bytes += vec_row_bytes((*argvec.add(j)).cast::<sift_pg_col::host::types::SiftVec>().as_ref(), r)?;
                 }
             }
         }

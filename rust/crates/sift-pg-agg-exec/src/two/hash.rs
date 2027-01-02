@@ -125,14 +125,14 @@ pub unsafe extern "C" fn sift_rs_two_hash_spill(
     };
     unsafe { crate::common::status(put(), err) }
 }
-unsafe fn spill_begin(
+fn spill_begin(
     h: &mut CTwoHash,
     budget: u64,
-    ps: *const sift_pg_base::sys::pg::PlanState,
+    ps: Option<&sift_pg_base::sys::pg::PlanState>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let row_bytes = if h.nrows > 0 { (h.bytes as u64 / h.nrows as u64).max(64) } else { 128 };
-        let plan_rows = sift_r3_th_plan_rows(ps.as_ref()).max(0.0);
+        let plan_rows = sift_r3_th_plan_rows(ps).max(0.0);
         let expect = ((h.bytes as u64) * 2).max((plan_rows * (row_bytes as f64)).min((u64::MAX / 2) as f64) as u64);
         h.nparts = two_spill_nparts(expect, budget);
         h.spill = new_spill_set(h)?;
@@ -179,7 +179,7 @@ pub(crate) unsafe fn two_hash_new(
                     && (*h_ptr).spill.is_null()
                     && ((*h_ptr).bytes as u64) + (row_bytes as u64) + (grow as u64) > budget
                 {
-                    spill_begin(&mut *h_ptr, budget, ps.cast())?;
+                    spill_begin(&mut *h_ptr, budget, ps.as_ref())?;
                 }
                 if !(*h_ptr).spill.is_null() {
                     let tmp_row = HashRow {

@@ -289,7 +289,13 @@ pub unsafe extern "C" fn sift_tgv_two_explain(
         crate::guard::call_host(|eb| {
             explain_int(es, c"Input Aggregate Count".as_ptr(), ptr::null(), i64::from(narms), eb)
         })?;
-        super::explain::explain_labels(node, es, i64::from(TWOL_KEYS), i64::from(TWOL_CELLS), i64::from(TWOL_AGGS))?;
+        super::explain::explain_labels(
+            node,
+            &mut *es,
+            i64::from(TWOL_KEYS),
+            i64::from(TWOL_CELLS),
+            i64::from(TWOL_AGGS),
+        )?;
         let (mut analyze, mut text_fmt, mut verbose) = (false, false, false);
         crate::guard::call_host(|_| {
             crate::shared::externs::vector::sift_vx_explain(es, &mut analyze, &mut text_fmt, &mut verbose)

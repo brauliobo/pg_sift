@@ -422,7 +422,7 @@ pub unsafe fn two_explain_arms(
             return Ok(());
         }
         if sift_rs_two_explain_has_stats(&ex) {
-            super::explain::explain_aggregate(es, &ex)?;
+            super::explain::explain_aggregate(&mut *es, &ex)?;
         }
         Ok(())
     }

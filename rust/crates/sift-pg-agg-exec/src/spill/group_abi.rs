@@ -59,8 +59,8 @@ pub fn sift_r3_sp_agg_class(typid: u32) -> i32 {
     }) as i32
 }
 #[inline]
-pub unsafe fn sift_r3_sp_ht_destroy(ht: *mut c_void) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::hash::table::sift_ht_destroy(ht.cast()) };
+pub fn sift_r3_sp_ht_destroy(ht: &mut crate::abi::vec::CSiftSaltedHT) -> Result<(), sift_host::SiftError> {
+    unsafe { crate::hash::table::sift_ht_destroy(ht) };
     Ok(())
 }
 pub use crate::leaf::{
@@ -101,8 +101,8 @@ pub fn key_typid(spec: &CSiftAggSpec, k: i32) -> u32 {
 pub(super) use crate::par::fold::group_is_gen as is_gen_call;
 pub(super) use crate::par::fold::group_is_text_slot as is_text_slot;
 #[inline]
-pub unsafe fn budget_room(b: *const CSiftAggBudget, self_bytes: u64) -> u64 {
-    unsafe { b.as_ref() }.map_or(u64::MAX, |sb| sb.room(self_bytes))
+pub fn budget_room(b: Option<&CSiftAggBudget>, self_bytes: u64) -> u64 {
+    b.map_or(u64::MAX, |sb| sb.room(self_bytes))
 }
 #[inline]
 pub fn spill_avail(g: &CSiftAggGroup) -> u64 {
@@ -111,7 +111,7 @@ pub fn spill_avail(g: &CSiftAggGroup) -> u64 {
         let local = budget.saturating_sub(dist_budget);
         let exec_b: *const c_void = g.exec_budget.cast();
         let tracked = g.tracked_group;
-        local.min(budget_room(exec_b.cast(), tracked))
+        local.min(budget_room(exec_b.cast::<CSiftAggBudget>().as_ref(), tracked))
     }
 }
 #[inline]

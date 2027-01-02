@@ -50,20 +50,26 @@ unsafe extern "C" {
     fn sift_add_path(rel: *mut c_void, path: *mut c_void);
     static sift_agg_two_path_methods: c_void;
 }
-unsafe fn path_rows_get(path: *const sift_abi::PgNode) -> f64 {
-    unsafe { path.cast::<u8>().add(pg_layout().path_rows).cast::<f64>().read() }
+fn path_rows_get(path: &sift_abi::PgNode) -> f64 {
+    unsafe { ptr::from_ref(path).cast::<u8>().add(pg_layout().path_rows).cast::<f64>().read() }
 }
-unsafe fn path_rows_set(path: *mut sift_abi::PgNode, rows: f64) {
-    unsafe { path.cast::<u8>().add(pg_layout().path_rows).cast::<f64>().write(rows) };
+fn path_rows_set(path: &mut sift_abi::PgNode, rows: f64) {
+    unsafe { ptr::from_mut(path).cast::<u8>().add(pg_layout().path_rows).cast::<f64>().write(rows) };
 }
-unsafe fn path_total_get(path: *const sift_abi::PgNode) -> f64 {
-    unsafe { path.cast::<u8>().add(pg_layout().path_total).cast::<f64>().read() }
+fn path_total_get(path: &sift_abi::PgNode) -> f64 {
+    unsafe { ptr::from_ref(path).cast::<u8>().add(pg_layout().path_total).cast::<f64>().read() }
 }
-unsafe fn path_target_set(path: *mut sift_abi::PgNode, pt: *mut c_void) {
-    unsafe { path.cast::<u8>().add(pg_layout().path_target).cast::<*mut c_void>().write(pt) };
+fn path_target_set(path: &mut sift_abi::PgNode, pt: &mut sift_pg_base::sys::pg::PathTarget) {
+    unsafe {
+        ptr::from_mut(path)
+            .cast::<u8>()
+            .add(pg_layout().path_target)
+            .cast::<*mut c_void>()
+            .write(ptr::from_mut(pt).cast())
+    };
 }
-unsafe fn path_safe_set(path: *mut sift_abi::PgNode, safe: bool) {
-    unsafe { path.cast::<u8>().add(pg_layout().path_safe).cast::<bool>().write(safe) };
+fn path_safe_set(path: &mut sift_abi::PgNode, safe: bool) {
+    unsafe { ptr::from_mut(path).cast::<u8>().add(pg_layout().path_safe).cast::<bool>().write(safe) };
 }
 const ARM_NAME_TWO_LEVEL: &str = "two_level";
 fn preagg_ops(spec: &CSiftAggSpec) -> Result<Option<&crate::abi::win_topn::CSiftPreaggOps>, SiftError> {
@@ -181,8 +187,8 @@ pub(super) unsafe fn dimension_info(
         Ok((ok, dimension_rows, dimension_width, columns, relids, cheapest))
     }
 }
-pub(super) unsafe fn path_costs(path: *const sift_abi::PgNode) -> (f64, f64) {
-    unsafe { (path_rows_get(path), path_total_get(path)) }
+pub(super) fn path_costs(path: &sift_abi::PgNode) -> (f64, f64) {
+    (path_rows_get(path), path_total_get(path))
 }
 pub(super) fn arm_children_cost(cp: core::ptr::NonNull<c_void>, ispec: &CSiftAggSpec) -> Result<f64, SiftError> {
     unsafe {
@@ -203,7 +209,7 @@ pub(super) fn arm_children_cost(cp: core::ptr::NonNull<c_void>, ispec: &CSiftAgg
             if d as i32 == dead_dim || child.is_null() {
                 continue;
             }
-            total += path_total_get(child.cast());
+            total += path_total_get(&*child.cast());
         }
         Ok(total)
     }
@@ -227,8 +233,8 @@ pub(super) unsafe fn subquery_path(
             c_try(|| add_column_to_pathtarget(pt.cast(), v.cast(), 0))?;
         }
         c_try(|| set_pathtarget_cost_width(root, pt.cast()))?;
-        path_target_set(sp.cast(), pt);
-        path_rows_set(sp.cast(), path_rows_get(path));
+        path_target_set(&mut *sp.cast(), &mut *pt.cast());
+        path_rows_set(&mut *sp.cast(), path_rows_get(&*path));
         Ok(sp)
     }
 }
@@ -258,10 +264,10 @@ pub(super) unsafe fn cheapest_cost(
         let mut c = -1.0f64;
         let mut g = 1.0f64;
         for p in crate::abi::pg_leaves::list_iter_ptr::<u8>(pl.cast()) {
-            let tc = path_total_get(p.cast());
+            let tc = path_total_get(&*p.cast());
             if c < 0.0 || tc < c {
                 c = tc;
-                g = path_rows_get(p.cast());
+                g = path_rows_get(&*p.cast());
             }
         }
         Ok((c, g))
@@ -535,7 +541,7 @@ pub(super) unsafe fn build_path(
                 arms,
             )
         })?;
-        path_safe_set(cp.cast(), parallel_safe);
+        path_safe_set(&mut *cp.cast(), parallel_safe);
         Ok(cp.cast())
     }
 }
@@ -563,7 +569,7 @@ pub(super) unsafe fn submit_path(
 ) -> Result<(), SiftError> {
     unsafe {
         if !best.is_null() {
-            let cost = path_total_get(best.cast());
+            let cost = path_total_get(&*best.cast());
             sift_agg_arm_priced(ARM_NAME_TWO_LEVEL, cost, normal)?;
             c_try(|| {
                 sift_agg_force_price(best.cast());
