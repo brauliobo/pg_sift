@@ -332,7 +332,7 @@ pub unsafe extern "C" fn sift_rs_maint_owed_space_cb(arg: *mut c_void) {
         (r.space)(r.index.as_ptr(), r.arg, r.message_level);
     }
 }
-pub unsafe extern "C" fn sift_rs_maint_owed_xact_cb(event: c_int) {
+pub extern "C" fn sift_rs_maint_owed_xact_cb(event: c_int) {
     let due = VAC_OWED.take();
     if event != XACT_EVENT_PRE_COMMIT || due.is_empty() {
         return;
@@ -462,10 +462,10 @@ fn reclaim_space_impl(ops: &HostMaintOps, index: &HostRel, elevel: c_int) -> Res
 pub(crate) fn reclaim_space(ops: &HostMaintOps, index: &HostRel, elevel: c_int) {
     pg_call(|| reclaim_space_impl(ops, index, elevel));
 }
-pub unsafe extern "C" fn sift_mops_reclaim_space(ops: *const HostMaintOps, index: *mut HostRel, elevel: c_int) {
-    // SAFETY: C passes its operation table and the open index.
-    let (ops, index) = unsafe { (&*ops, &*index) };
-    reclaim_space(ops, index, elevel);
+pub extern "C" fn sift_mops_reclaim_space(ops: Option<&HostMaintOps>, index: Option<&HostRel>, elevel: c_int) {
+    if let (Some(ops), Some(index)) = (ops, index) {
+        reclaim_space(ops, index, elevel);
+    }
 }
 pub(crate) fn cut_free_end_impl(ops: &HostMaintOps, index: &HostRel, released: bool) -> Result<(), SiftError> {
     if !pg::vacuum_truncate(ops, index)? || recovery_in_progress() {

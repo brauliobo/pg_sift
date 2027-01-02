@@ -80,7 +80,7 @@ pub(super) use crate::col::types::{
 pub(super) use crate::crt::cachebudget_evict::sift_cache_cx_bytes;
 pub(super) use crate::crt::cachebudget_evict::{sift_cache_budget_explicit, sift_cache_limit_bytes, sift_cache_tick};
 pub(super) use crate::crt::cachebudget_ops::sift_cache_delete_context;
-unsafe extern "C" fn on_relcache_changed() {
+extern "C" fn on_relcache_changed() {
     RELATIONS_CHANGED.store(true, Ordering::Release);
 }
 /// Deletes the context of an entry that left the cache. 0 is none.
@@ -114,22 +114,22 @@ fn unpin_entry(ent_id: u64) {
     let cx = cache().unpin(ent_id, || sift_cache_tick());
     delete_context(cx);
 }
-unsafe extern "C" fn on_unpin(ent_id: u64) {
+extern "C" fn on_unpin(ent_id: u64) {
     unpin_entry(ent_id);
 }
-unsafe extern "C" fn dict_oldest_cb(_ctx: *mut c_void) -> u64 {
+extern "C" fn dict_oldest_cb(_ctx: *mut c_void) -> u64 {
     cache().oldest_tick()
 }
-unsafe extern "C" fn dict_evict_one_cb(_ctx: *mut c_void) -> bool {
+extern "C" fn dict_evict_one_cb(_ctx: *mut c_void) -> bool {
     let cx = cache().evict_one();
     delete_context(cx);
     cx != 0
 }
-unsafe extern "C" fn dict_evict_all_cb(_ctx: *mut c_void) {
+extern "C" fn dict_evict_all_cb(_ctx: *mut c_void) {
     let evicted = cache().evict_all();
     evicted.into_iter().for_each(delete_context);
 }
-unsafe extern "C" fn dict_bytes_cb(_ctx: *mut c_void) -> usize {
+extern "C" fn dict_bytes_cb(_ctx: *mut c_void) -> usize {
     let cx = cache().cache_cx;
     if cx == 0 { 0 } else { unsafe { sift_cache_cx_bytes(cx as *mut HostMemCtx) } }
 }

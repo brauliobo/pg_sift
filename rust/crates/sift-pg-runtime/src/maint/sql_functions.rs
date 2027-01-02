@@ -259,7 +259,7 @@ pub fn sift_maint_pacer(call: SqlCall<'_>) -> Result<Row, PgError> {
     let status = sift_maint_table().map_or_else(CMaintStatus::default, |table| table.status());
     let mut pace = CPacerSnapshot::default();
     // SAFETY: the record is this function's own.
-    unsafe { sift_pacer_snapshot(&mut pace) };
+    sift_pacer_snapshot(Some(&mut pace));
     let diag = sift_maint_diag();
     let effective_max = if diag.mode >= SIFT_MAINT_MODE_DYNAMIC { diag.effective_max as isize as usize } else { 0 };
     let values = [

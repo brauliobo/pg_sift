@@ -339,8 +339,8 @@ pub unsafe extern "C" fn sift_col_shred_reset_keys(a: *mut SiftColShredAdapter) 
         }
     }
 }
-pub unsafe extern "C" fn sift_col_shred_keep_payloads(a: *mut SiftColShredAdapter) {
-    if let Some(a) = unsafe { a.as_mut() } {
+pub extern "C" fn sift_col_shred_keep_payloads(a: Option<&mut SiftColShredAdapter>) {
+    if let Some(a) = a {
         a.keep_payloads = true;
         if let Some(sh) = unsafe { a.sh.cast::<CSiftShred>().as_mut() } {
             sh.enable_jsonb_payloads();

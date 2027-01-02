@@ -293,13 +293,14 @@ pub(super) fn paced_step(claim: &CMaintClaim) -> Result<u32, sift_host::SiftErro
 ///
 /// # Safety
 /// `yielded` must be valid for a write.
-pub unsafe extern "C" fn sift_rs_maint_serve(db: u32, yielded: *mut bool) -> c_int {
+pub extern "C" fn sift_rs_maint_serve(db: u32, yielded: Option<&mut bool>) -> c_int {
     let run = |steps: &mut c_int| {
         let Some(table) = sift_maint_table() else { return Ok(()) };
         let (ran, yields) = serve(&table, db)?;
         *steps = ran as c_int;
-        // SAFETY: the caller passes the place.
-        unsafe { *yielded = yields };
+        if let Some(y) = yielded {
+            *y = yields;
+        }
         Ok(())
     };
     // SAFETY: C calls this function, and nothing here needs a destructor when the error is raised.

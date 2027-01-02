@@ -153,15 +153,17 @@ pub unsafe extern "C" fn sift_col_def_typid(desc: *const sift_abi::PgTupleDesc, 
         type_of_tag(d.col_type)
     }
 }
-pub unsafe extern "C" fn sift_col_leaf_path(desc: *const sift_abi::PgTupleDesc, def: *const SiftColDef) -> *mut c_char {
+pub extern "C" fn sift_col_leaf_path(desc: Option<&sift_abi::PgTupleDesc>, def: Option<&SiftColDef>) -> *mut c_char {
+    let Some(d) = def else {
+        return ptr::null_mut();
+    };
     unsafe {
-        let Some(d) = def.as_ref() else {
-            return ptr::null_mut();
-        };
         let src = if let Some(path) = d.path().filter(|p| !p.is_empty()) {
             path.as_ptr()
+        } else if let Some(desc) = desc {
+            sift_flip7_types_desc_att_name(desc, d.attno as i32).map_or(ptr::null(), CStr::as_ptr)
         } else {
-            sift_flip7_types_desc_att_name(&*desc, d.attno as i32).map_or(ptr::null(), CStr::as_ptr)
+            ptr::null()
         };
         if src.is_null() {
             return ptr::null_mut();
@@ -170,14 +172,16 @@ pub unsafe extern "C" fn sift_col_leaf_path(desc: *const sift_abi::PgTupleDesc, 
         host_strdup_bytes(ptr::null_mut(), bytes)
     }
 }
-pub unsafe extern "C" fn sift_col_leaf_type(desc: *const sift_abi::PgTupleDesc, def: *const SiftColDef) -> *mut c_char {
+pub extern "C" fn sift_col_leaf_type(desc: Option<&sift_abi::PgTupleDesc>, def: Option<&SiftColDef>) -> *mut c_char {
+    let desc_ptr = desc.map_or(ptr::null(), ptr::from_ref);
+    let def_ptr = def.map_or(ptr::null(), ptr::from_ref);
     unsafe {
-        let typid = sift_col_def_typid(desc, def);
+        let typid = sift_col_def_typid(desc_ptr, def_ptr);
         let base = pg_global::result_out(ptr::null_mut(), |out| {
             *out = sift_flip7_types_format_type(typid)?;
             Ok(())
         });
-        let lane = def.as_ref().map_or(0, |d| d.lane);
+        let lane = def.map_or(0, |d| d.lane);
         if lane == 0 || base.is_null() {
             return base;
         }
@@ -204,7 +208,7 @@ pub unsafe extern "C" fn sift_col_numeric_scale(att: *const c_void, scale: *mut 
 pub extern "C" fn sift_col_is_array_type(typid: u32) -> bool {
     unsafe { sift_flip7_types_is_array(typid) }
 }
-unsafe fn make_lanes(attname: &str, defs: &mut [SiftColDef], lanes: usize) -> c_int {
+fn make_lanes(attname: &str, defs: &mut [SiftColDef], lanes: usize) -> c_int {
     unsafe {
         let head_type = defs[0].col_type;
         let head_scale = defs[0].scale;
@@ -358,7 +362,8 @@ pub extern "C" fn sift_col_numeric_key_fits(scale: c_int, value: usize) -> bool 
         })
     }
 }
-pub unsafe extern "C" fn sift_col_numeric_leaf_key(scale: c_int, value: usize, key: *mut i64) -> bool {
+pub extern "C" fn sift_col_numeric_leaf_key(scale: c_int, value: usize, key: Option<&mut i64>) -> bool {
+    let Some(key) = key else { return false };
     unsafe {
         pg_global::result_out(false, |out| {
             if let Some(found) = numeric_leaf_key(scale, value)? {
@@ -393,13 +398,14 @@ pub extern "C" fn sift_col_key_numeric(scale: c_int, key: i64) -> usize {
         })
     }
 }
-pub unsafe extern "C" fn sift_col_numeric_wide_key(
+pub extern "C" fn sift_col_numeric_wide_key(
     scale: c_int,
     value: usize,
     round: c_int,
-    hi: *mut i64,
-    lo: *mut i64,
+    hi: Option<&mut i64>,
+    lo: Option<&mut i64>,
 ) -> c_int {
+    let (Some(hi), Some(lo)) = (hi, lo) else { return 0 };
     unsafe {
         pg_global::result_out(0, |out| {
             let (status, lanes) = sift_flip7_types_numeric_wide_key(scale, value, round)?;
@@ -421,7 +427,8 @@ pub extern "C" fn sift_col_w128_numeric(v: i128, scale: c_int) -> usize {
         })
     }
 }
-pub unsafe extern "C" fn sift_col_numeric_image(value: usize, len: *mut u32, dscale: *mut i32) -> *mut u8 {
+pub extern "C" fn sift_col_numeric_image(value: usize, len: Option<&mut u32>, dscale: Option<&mut i32>) -> *mut u8 {
+    let (Some(len), Some(dscale)) = (len, dscale) else { return ptr::null_mut() };
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
             use sift_pg_base::pg::{McxtOps, McxtRef};
@@ -455,14 +462,16 @@ pub unsafe extern "C" fn sift_col_numeric_exception(xp: *const c_char, xplen: u3
         dst as usize
     }
 }
-pub unsafe extern "C" fn sift_col_interval_lanes(iv: *const PgInterval, hi: *mut i64, lo: *mut i64, md: *mut i64) {
-    unsafe {
-        if iv.is_null() || hi.is_null() || lo.is_null() || md.is_null() {
-            return;
-        }
-        let iv = &*iv;
-        [*hi, *lo, *md] = sift_flip7_types_interval_to_lanes(iv);
-    }
+pub extern "C" fn sift_col_interval_lanes(
+    iv: Option<&PgInterval>,
+    hi: Option<&mut i64>,
+    lo: Option<&mut i64>,
+    md: Option<&mut i64>,
+) {
+    let (Some(iv), Some(hi), Some(lo), Some(md)) = (iv, hi, lo, md) else {
+        return;
+    };
+    [*hi, *lo, *md] = sift_flip7_types_interval_to_lanes(iv);
 }
 pub extern "C" fn sift_col_lanes_interval(hi: i64, lo: i64, md: i64) -> *mut PgInterval {
     unsafe {
@@ -593,7 +602,7 @@ pub unsafe extern "C" fn sift_col_datum_values_att(
                     sift_flip7_types_datum_to_values(dref, attlen, attbyval, d, vals)?;
                     if (dref.col_type == SIFT_COLT_BYTEA || dref.col_type == SIFT_COLT_VARLENA) && dref.shape() != 0 {
                         let img_datum = (&*v).v.s as usize;
-                        sift_col_shape_values(def, img_datum, v);
+                        sift_col_shape_values(def.as_ref(), img_datum, v.cast::<[SiftColValue; 3]>().as_mut());
                     }
                 }
             }

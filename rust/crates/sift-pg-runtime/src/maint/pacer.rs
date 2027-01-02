@@ -155,25 +155,24 @@ fn current_for_db(t: &PacerTelemetry, db: u32, observer: bool) -> CPaceDecision 
     }
     CPaceDecision { mode: w.pacer_mode.load(Ordering::Relaxed), share_pm: w.share_pm.load(Ordering::Relaxed) as i32 }
 }
-pub unsafe extern "C" fn sift_pacer_snapshot(out: *mut CPacerSnapshot) {
-    unsafe {
-        let t = telemetry();
-        let db = my_db_id();
-        let Some((_, w)) = slot_ptrs(t, db, false) else {
-            *out = CPacerSnapshot { active_oltp: 0, mode: SIFT_PACE_FULL, delay_ms: 0 };
-            return;
-        };
-        let last = w.last_sample_ts.load(Ordering::Relaxed);
-        if last != 0 && now_ts() - (last as i64) >= 2 * SAMPLE_US {
-            let obs = maintenance_reads::my_backend_type() == BackendType::B_BACKEND;
-            let _ = current_for_db(t, db, obs);
-        }
-        *out = CPacerSnapshot {
-            active_oltp: w.active_oltp.load(Ordering::Relaxed),
-            mode: w.pacer_mode.load(Ordering::Relaxed),
-            delay_ms: w.eff_delay_ms.load(Ordering::Relaxed) as i32,
-        };
+pub extern "C" fn sift_pacer_snapshot(out: Option<&mut CPacerSnapshot>) {
+    let Some(out) = out else { return };
+    let t = telemetry();
+    let db = my_db_id();
+    let Some((_, w)) = slot_ptrs(t, db, false) else {
+        *out = CPacerSnapshot { active_oltp: 0, mode: SIFT_PACE_FULL, delay_ms: 0 };
+        return;
+    };
+    let last = w.last_sample_ts.load(Ordering::Relaxed);
+    if last != 0 && now_ts() - (last as i64) >= 2 * SAMPLE_US {
+        let obs = maintenance_reads::my_backend_type() == BackendType::B_BACKEND;
+        let _ = current_for_db(t, db, obs);
     }
+    *out = CPacerSnapshot {
+        active_oltp: w.active_oltp.load(Ordering::Relaxed),
+        mode: w.pacer_mode.load(Ordering::Relaxed),
+        delay_ms: w.eff_delay_ms.load(Ordering::Relaxed) as i32,
+    };
 }
 fn feed_foreground(db: u32, usecs: i64, now: i64) {
     let skip = PACER_LOC.with(|l| {
@@ -508,16 +507,15 @@ pub fn sift_maint_worker_budget_bytes(nparticipants: c_int, noperators: c_int) -
     out
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_pacer_test_state(ewma_us: *mut u64, base_us: *mut u64) {
-    unsafe {
-        let t = telemetry();
-        if let Some((fg, _)) = slot_ptrs(t, my_db_id(), false) {
-            *ewma_us = fg.fg_lat_ewma_us.load(Ordering::Relaxed);
-            *base_us = fg.fg_lat_base_us.load(Ordering::Relaxed);
-        } else {
-            *ewma_us = 0;
-            *base_us = 0;
-        }
+pub extern "C" fn sift_pacer_test_state(ewma_us: Option<&mut u64>, base_us: Option<&mut u64>) {
+    let (Some(ewma_us), Some(base_us)) = (ewma_us, base_us) else { return };
+    let t = telemetry();
+    if let Some((fg, _)) = slot_ptrs(t, my_db_id(), false) {
+        *ewma_us = fg.fg_lat_ewma_us.load(Ordering::Relaxed);
+        *base_us = fg.fg_lat_base_us.load(Ordering::Relaxed);
+    } else {
+        *ewma_us = 0;
+        *base_us = 0;
     }
 }
 #[cfg(feature = "testing")]

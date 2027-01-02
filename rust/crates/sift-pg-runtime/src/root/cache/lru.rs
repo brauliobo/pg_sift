@@ -62,7 +62,7 @@ pub unsafe extern "C" fn sift_cache_lru_touch(c: *mut SiftCacheLru, entry: *mut 
 ///
 /// # Safety
 /// `c` describes a cache of this backend.
-unsafe fn lru_context(c: &mut SiftCacheLru) -> Result<*mut HostMemCtx, SiftError> {
+fn lru_context(c: &mut SiftCacheLru) -> Result<*mut HostMemCtx, SiftError> {
     if c.cx.is_null() {
         // SAFETY: the caller upholds the contract.
         unsafe {
@@ -121,9 +121,9 @@ pub unsafe fn enter(c: *mut SiftCacheLru, key: *const c_void) -> Result<*mut c_v
 ///
 /// # Safety
 /// As [`context`].
-pub unsafe extern "C" fn sift_cache_lru_context(c: *mut SiftCacheLru) -> *mut HostMemCtx {
-    // SAFETY: the caller upholds the contract; no value to drop is alive.
-    unsafe { pg_global::result_out(ptr::null_mut(), |out| lru_context(&mut *c).map(|cx| *out = cx)) }
+pub extern "C" fn sift_cache_lru_context(c: Option<&mut SiftCacheLru>) -> *mut HostMemCtx {
+    let Some(c) = c else { return ptr::null_mut() };
+    unsafe { pg_global::result_out(ptr::null_mut(), |out| lru_context(c).map(|cx| *out = cx)) }
 }
 /// [`enter`] for C, which gets the error raised.
 ///

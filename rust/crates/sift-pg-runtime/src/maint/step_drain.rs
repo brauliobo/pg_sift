@@ -139,10 +139,9 @@ pub fn sift_maint_step_lock(kind: u32, part_id: u64) -> c_int {
         SHARE_UPDATE_EXCLUSIVE_LOCK
     }
 }
-pub unsafe extern "C" fn sift_maint_relation_step(rel: *mut sift_abi::HostRel, claim: *const CMaintClaim) -> u32 {
+pub extern "C" fn sift_maint_relation_step(rel: Option<&sift_abi::HostRel>, claim: Option<&CMaintClaim>) -> u32 {
+    let (Some(rel), Some(&c)) = (rel, claim) else { return SIFT_MSTEP_DONE };
     unsafe {
-        // SAFETY: C passes the open relation of the claim.
-        let (rel, c) = (&*rel, *claim);
         if c.kind == SIFT_MK_QUARANTINE_MARK {
             let mut reason: [c_char; 128] = [0; 128];
             if sift_maint_crash_quarantine_reason(c.db, c.rel, &mut reason) {
@@ -184,11 +183,11 @@ pub unsafe extern "C" fn sift_maint_relation_step(rel: *mut sift_abi::HostRel, c
             }
             let derived = sift_am_oid_is_derived(maintenance_reads::access_method(rel));
             out = if c.kind == SIFT_MK_TAIL_SHRINK && derived {
-                pg::derived_reclaim(rel.as_ptr().cast(), crate::ffi_ptr(claim))? as u32
+                pg::derived_reclaim(rel.as_ptr().cast(), crate::ffi_ptr(&c))? as u32
             } else {
                 // SAFETY: `rel` and `claim` are valid; runs inside `PG_TRY`.
                 sift_pg_base::pg::pg_try_call(|| {
-                    crate::crt::host::io_meta::sift_maint_storage_step(&rel, &*claim.cast())
+                    crate::crt::host::io_meta::sift_maint_storage_step(rel, &*core::ptr::from_ref(&c).cast())
                 })? as u32
             };
             Ok(())
@@ -267,7 +266,7 @@ pub(super) fn sift_maint_step(claim: &CMaintClaim) -> u32 {
                 }
                 pg::test_maint_snapshot_gate(i64::from(c.kind))?;
                 if c.kind == SIFT_MK_QUARANTINE_MARK || pg_try_call(|| sift_maint_worker_options(rel))? {
-                    step = pg_try_call(|| sift_maint_relation_step(rel, claim))?;
+                    step = pg_try_call(|| sift_maint_relation_step(rel.as_ref(), Some(claim)))?;
                 }
                 if pushed {
                     pg::pop_active_snapshot()?;

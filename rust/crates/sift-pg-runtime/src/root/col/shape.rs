@@ -137,7 +137,7 @@ pub(crate) fn sift_col_shape_of(typid: u32) -> c_int {
 }
 /// # Safety
 /// `d` is a range datum.
-unsafe fn range_bounds(d: usize) -> Result<RangeBounds, SiftError> {
+fn range_bounds(d: usize) -> Result<RangeBounds, SiftError> {
     let mut b = RangeBounds::default();
     {
         sift_flip7_shape_range_deser(SiftFlip7ShapeRangeDeserArgs {
@@ -157,7 +157,7 @@ unsafe fn range_bounds(d: usize) -> Result<RangeBounds, SiftError> {
 ///
 /// # Safety
 /// `d` is an `inet` or `cidr` datum.
-unsafe fn network(d: usize) -> Result<(bool, i32, u64), SiftError> {
+fn network(d: usize) -> Result<(bool, i32, u64), SiftError> {
     let (mut is_v4, mut bits, mut prefix) = (true, 0i32, 0u64);
     unsafe { sift_flip7_shape_inet_info(d, &mut is_v4, &mut bits, &mut prefix) }?;
     Ok((is_v4, bits, prefix))
@@ -175,14 +175,14 @@ pub unsafe fn sift_col_range_span(d: usize, first: *mut i64, last: *mut i64) -> 
 }
 /// # Safety
 /// `d` is a datum of the type of `def`.
-unsafe fn shape_values(def: &SiftColDef, d: usize, vals: &mut [SiftColValue]) -> Result<(), SiftError> {
+fn shape_values(def: &SiftColDef, d: usize, vals: &mut [SiftColValue]) -> Result<(), SiftError> {
     let [_, first, last, ..] = vals else {
         return Ok(());
     };
     let (start, end) = if def.shape() == SIFT_COL_SHAPE_RANGE {
-        unsafe { range_bounds(d) }?.span().unzip()
+        range_bounds(d)?.span().unzip()
     } else {
-        let (is_v4, bits, prefix) = unsafe { network(d) }?;
+        let (is_v4, bits, prefix) = network(d)?;
         (Some(net_node(is_v4, prefix, bits).0), is_v4.then(|| inet_v4_host_bits(prefix, bits)))
     };
     let overflow = start.is_none();
@@ -194,34 +194,29 @@ unsafe fn shape_values(def: &SiftColDef, d: usize, vals: &mut [SiftColValue]) ->
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_col_shape_values(def: *const SiftColDef, d: usize, v: *mut SiftColValue) {
-    unsafe {
-        pg_global::result(|| def.as_ref().map_or(Ok(()), |def| shape_values(def, d, opt_slice_mut(v, 3))));
-    }
+pub extern "C" fn sift_col_shape_values(def: Option<&SiftColDef>, d: usize, v: Option<&mut [SiftColValue; 3]>) {
+    let (Some(def), Some(v)) = (def, v) else { return };
+    unsafe { pg_global::result(|| shape_values(def, d, v)) };
 }
-/// # Safety
-/// `operand` is a datum of the type that `op` compares a `typid` value with.
-unsafe fn shape_plan(def: &SiftColDef, typid: u32, op: c_int, operand: usize) -> Result<ShapePlan, SiftError> {
+fn shape_plan(def: &SiftColDef, typid: u32, op: c_int, operand: usize) -> Result<ShapePlan, SiftError> {
     let col = def.id as i32;
     if op >= COLW_R_UNARY {
         let elem = if op >= COLW_R_LOWER_INC { sift_flip7_shape_range_elem_oid(typid)? } else { 0 };
         return Ok(build_unary_plan(col, elem, op));
     }
-    unsafe {
-        if def.shape() == SIFT_COL_SHAPE_INET {
-            let (is_v4, bits, prefix) = network(operand)?;
-            return Ok(build_inet_plan(col, op, is_v4, bits, prefix));
-        }
-        if op == COLW_R_ELEM {
-            let v = sift_flip7_shape_elem_key(typid, operand)?;
-            let fits = v > -SPAN_FIT && v < SPAN_FIT;
-            return Ok(build_range_plan(col, op, fits, false, v.wrapping_mul(2), v.wrapping_mul(2)));
-        }
-        let bounds = range_bounds(operand)?;
-        let span = bounds.span();
-        let (first, last) = span.unwrap_or_default();
-        Ok(build_range_plan(col, op, span.is_some(), bounds.empty, first, last))
+    if def.shape() == SIFT_COL_SHAPE_INET {
+        let (is_v4, bits, prefix) = network(operand)?;
+        return Ok(build_inet_plan(col, op, is_v4, bits, prefix));
     }
+    if op == COLW_R_ELEM {
+        let v = sift_flip7_shape_elem_key(typid, operand)?;
+        let fits = v > -SPAN_FIT && v < SPAN_FIT;
+        return Ok(build_range_plan(col, op, fits, false, v.wrapping_mul(2), v.wrapping_mul(2)));
+    }
+    let bounds = range_bounds(operand)?;
+    let span = bounds.span();
+    let (first, last) = span.unwrap_or_default();
+    Ok(build_range_plan(col, op, span.is_some(), bounds.empty, first, last))
 }
 pub unsafe extern "C" fn sift_col_shape_test(
     def: *const SiftColDef,
@@ -344,15 +339,13 @@ fn shape_apply(unit: Unit<'_>, wt: &SiftColWTest, sh: &SiftColShape<'_>, rows: &
     words_mut(rows).copy_from_slice(words(pass));
     recount(rows) > 0
 }
-pub unsafe extern "C" fn sift_col_shape_apply(
-    unit: *const SiftColUnit,
-    t: *const SiftColWTest,
-    sel: *mut SiftColSel,
+pub extern "C" fn sift_col_shape_apply(
+    unit: Option<&SiftColUnit>,
+    t: Option<&SiftColWTest>,
+    sel: Option<&mut SiftColSel>,
 ) -> bool {
-    unsafe {
-        let (Some(unit), Some(wt), Some(rows)) = (unit.as_ref(), t.as_ref(), sel.as_mut()) else {
-            return false;
-        };
-        wt.shape.cast::<SiftColShape<'_>>().as_ref().is_some_and(|sh| shape_apply(Unit(unit), wt, sh, rows))
-    }
+    let (Some(unit), Some(wt), Some(rows)) = (unit, t, sel) else {
+        return false;
+    };
+    unsafe { wt.shape.cast::<SiftColShape<'_>>().as_ref() }.is_some_and(|sh| shape_apply(Unit(unit), wt, sh, rows))
 }

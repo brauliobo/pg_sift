@@ -226,20 +226,19 @@ pub unsafe extern "C" fn sift_maint_kind_backoff_ms(meta: *const CMetaPageHead, 
     let lim = maintenance_reads::limit_or() as i64;
     sift_rs_maint_f1_backoff_ms(unsafe { (*meta).flags }, nap, p0, lim)
 }
-pub unsafe extern "C" fn backoff_ms(meta: *const CMetaPageHead) -> i64 {
-    unsafe { sift_maint_kind_backoff_ms(meta, false) }
+pub extern "C" fn backoff_ms(meta: Option<&CMetaPageHead>) -> i64 {
+    meta.map_or(0, |meta| unsafe { sift_maint_kind_backoff_ms(meta, false) })
 }
 pub fn sift_maint_in_kind_backoff(m: &CMetaPageHead, p0: bool) -> bool {
     let nap = maintenance_reads::maintenance_naptime() as i64;
     let lim = maintenance_reads::limit_or() as i64;
     sift_rs_maint_f1_in_backoff(now_ts(), m.maint_requested_at, m.flags, nap, p0, lim)
 }
-pub unsafe extern "C" fn in_backoff(meta: *const CMetaPageHead) -> bool {
-    unsafe { sift_maint_in_kind_backoff(&*meta, false) }
+pub extern "C" fn in_backoff(meta: Option<&CMetaPageHead>) -> bool {
+    meta.is_some_and(|meta| sift_maint_in_kind_backoff(meta, false))
 }
-pub unsafe extern "C" fn sift_maint_f1_has_sealed(index: *mut sift_abi::HostRel) -> bool {
-    // SAFETY: C passes an open index.
-    let index = unsafe { &*index };
+pub extern "C" fn sift_maint_f1_has_sealed(index: Option<&sift_abi::HostRel>) -> bool {
+    let Some(index) = index else { return false };
     let mut has = false;
     pg_call(|| {
         has = sift_rs_maint_count_sealed(pg::dir_read(index)?.segs()) > 0;
@@ -247,10 +246,10 @@ pub unsafe extern "C" fn sift_maint_f1_has_sealed(index: *mut sift_abi::HostRel)
     });
     has
 }
-pub unsafe extern "C" fn sift_mops_cut_free_end(ops: *const sift_abi::HostMaintOps, index: *mut sift_abi::HostRel) {
-    // SAFETY: C passes its operation table and the open index.
-    let (ops, index) = unsafe { (&*ops, &*index) };
-    cut_free_end(ops, index, false);
+pub extern "C" fn sift_mops_cut_free_end(ops: Option<&sift_abi::HostMaintOps>, index: Option<&sift_abi::HostRel>) {
+    if let (Some(ops), Some(index)) = (ops, index) {
+        cut_free_end(ops, index, false);
+    }
 }
 /* ---- Index open & worker stay helpers ---- */
 fn open_index_table_first(
@@ -268,9 +267,9 @@ fn open_index_table_first(
     }
 }
 pub unsafe extern "C" fn sift_try_open_index(indexoid: u32, lock: c_int) -> *mut sift_abi::HostRel {
-    unsafe { sift_try_open_index_under(indexoid, lock, lock).cast() }
+    sift_try_open_index_under(indexoid, lock, lock).cast()
 }
-pub unsafe extern "C" fn sift_try_open_index_under(indexoid: u32, table_lock: c_int, index_lock: c_int) -> *mut c_void {
+pub extern "C" fn sift_try_open_index_under(indexoid: u32, table_lock: c_int, index_lock: c_int) -> *mut c_void {
     let mut out = ptr::null_mut();
     pg_call(|| {
         out = open_index_table_first(indexoid, table_lock, index_lock, true)?;
@@ -299,9 +298,8 @@ fn mops_open_or_raise(ops: &HostMaintOps, indexoid: u32, lock: c_int, maint: boo
     });
     out
 }
-pub unsafe extern "C" fn sift_mops_open(ops: *const HostMaintOps, indexoid: u32, lock: c_int) -> *mut c_void {
-    // SAFETY: C passes its operation table.
-    mops_open_or_raise(unsafe { &*ops }, indexoid, lock, false).map_or(ptr::null_mut(), |r| r.as_ptr().cast())
+pub extern "C" fn sift_mops_open(ops: Option<&HostMaintOps>, indexoid: u32, lock: c_int) -> *mut c_void {
+    ops.and_then(|ops| mops_open_or_raise(ops, indexoid, lock, false)).map_or(ptr::null_mut(), |r| r.as_ptr().cast())
 }
 pub(crate) fn open_maintain(ops: &HostMaintOps, indexoid: u32) -> Result<OpenRel<HostRel>, SiftError> {
     let raw = mops_open_impl(ops, indexoid, ROW_EXCLUSIVE_LOCK as i32, true)?.as_ptr();
@@ -309,9 +307,8 @@ pub(crate) fn open_maintain(ops: &HostMaintOps, indexoid: u32) -> Result<OpenRel
     unsafe { OpenRel::from_raw(raw, LockMode::ROW_EXCLUSIVE) }
         .ok_or_else(|| SiftError::invariant("mops_open_impl returned null"))
 }
-pub unsafe extern "C" fn sift_mops_open_maintain(ops: *const HostMaintOps, indexoid: u32) -> *mut c_void {
-    // SAFETY: C passes its operation table.
-    mops_open_or_raise(unsafe { &*ops }, indexoid, ROW_EXCLUSIVE_LOCK as i32, true)
+pub extern "C" fn sift_mops_open_maintain(ops: Option<&HostMaintOps>, indexoid: u32) -> *mut c_void {
+    ops.and_then(|ops| mops_open_or_raise(ops, indexoid, ROW_EXCLUSIVE_LOCK as i32, true))
         .map_or(ptr::null_mut(), |r| r.as_ptr().cast())
 }
 #[unsafe(no_mangle)]

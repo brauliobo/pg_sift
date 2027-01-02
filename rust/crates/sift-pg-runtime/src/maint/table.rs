@@ -166,10 +166,9 @@ pub extern "C" fn sift_maint_tail_cursor(rel: u32) -> CTailCursor {
 
 /// # Safety
 /// `cursor` must point to a cursor.
-pub unsafe extern "C" fn sift_maint_tail_cursor_set(rel: u32, cursor: *const CTailCursor) {
-    if let Some(table) = sift_maint_table() {
-        // SAFETY: the caller passes a cursor.
-        table.write().tail.set(my_db_id(), rel, unsafe { *cursor });
+pub extern "C" fn sift_maint_tail_cursor_set(rel: u32, cursor: Option<&CTailCursor>) {
+    if let (Some(table), Some(&cursor)) = (sift_maint_table(), cursor) {
+        table.write().tail.set(my_db_id(), rel, cursor);
     }
 }
 

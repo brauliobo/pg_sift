@@ -64,9 +64,8 @@ pub struct CMaintSwitch {
     pub nmore: c_int,
     pub inserted: u32,
 }
-pub unsafe extern "C" fn sift_maint_options_written(index: *mut HostRel) {
-    // SAFETY: C passes an open relation.
-    let index = unsafe { &*index };
+pub extern "C" fn sift_maint_options_written(index: Option<&HostRel>) {
+    let Some(index) = index else { return };
     OPTIONS_INDEX.with(|c| c.set(index.oid()));
     OPTIONS_XID.with(|c| c.set(maintenance_reads::get_top_transaction_id() as u32));
 }
@@ -85,9 +84,8 @@ pub fn maint_unlock_mode(index: &HostRel, mode: c_int) {
     }
     maintenance_reads::unlock_page(index, mode);
 }
-pub unsafe extern "C" fn sift_maint_lock(index: *mut HostRel, wait: bool) -> bool {
-    // SAFETY: C passes an open index.
-    maint_lock_mode(unsafe { &*index }, wait, EXCLUSIVE_LOCK)
+pub extern "C" fn sift_maint_lock(index: Option<&HostRel>, wait: bool) -> bool {
+    index.is_some_and(|index| maint_lock_mode(index, wait, EXCLUSIVE_LOCK))
 }
 pub unsafe extern "C" fn sift_maint_unlock(index: *mut HostRel) {
     // SAFETY: C passes an open index.
