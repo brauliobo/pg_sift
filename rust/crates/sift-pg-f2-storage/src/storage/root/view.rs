@@ -205,7 +205,7 @@ unsafe fn sparse_codes(
     }
 }
 #[inline]
-unsafe fn sparse_scalar_view<'a, T: Copy>(
+fn sparse_scalar_view<'a, T: Copy>(
     n: c_int,
     rows: &[u16],
     read: impl FnOnce(&mut [MaybeUninit<T>]),

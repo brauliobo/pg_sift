@@ -2,7 +2,7 @@ pub use crate::abi::sift_types::CSiftCell;
 use crate::f2::storage::abi::consts::SIFT_STAGE_HEAP_REFS;
 pub use crate::f2::storage::abi::structs::CSiftF2Rel;
 use crate::f2::storage::abi::structs::CSiftPartSpec;
-use crate::f2::storage::common::{pg_mcxt_reset, pg_rs_call_out};
+use crate::f2::storage::common::pg_mcxt_reset;
 use crate::f2::storage::root::pg_prims::mf_read_range;
 use crate::guard::opt_slice;
 use core::cell::RefCell;
@@ -75,8 +75,17 @@ pub fn column_encoding(d: &sift_abi::ffi::CSiftColDef) -> (i32, u8) {
     let info = rel_def_info(d);
     (def_kind(info.store), def_hint(info.store, info.col_type, info.lanes, info.flags, info.has_kinds, info.is_present))
 }
-pub unsafe extern "C" fn sift_f2_scope_key_order(index: *mut HostRel, r: *const SiftColRel) -> *const c_char {
-    unsafe { pg_rs_call_out(index, ptr::null(), |out, eb| sift_f2s3_rel_scope_key_order_try(index, r.cast(), out, eb)) }
+pub extern "C" fn sift_f2_scope_key_order(index: &HostRel, r: Option<&SiftColRel>) -> *const c_char {
+    crate::storage::root::root_call_out(index, ptr::null(), || {
+        sift_pg_base::guard::host_out(ptr::null(), |out, eb| unsafe {
+            sift_f2s3_rel_scope_key_order_try(
+                index.as_ptr(),
+                r.map_or(ptr::null(), |r| ptr::from_ref(r).cast()),
+                out,
+                eb,
+            )
+        })
+    })
 }
 fn def_top_key_info(info: &CColDefInfo) -> Option<(usize, usize)> {
     unsafe {
@@ -300,9 +309,9 @@ pub unsafe extern "C" fn sift_f2_key_leaf(f: *const CSiftF2Rel, attno: c_int, ke
         -1
     }
 }
-pub unsafe extern "C" fn sift_f2_value_cell(kind: i32, v: *const SiftColValue) -> CSiftCell {
+pub extern "C" fn sift_f2_value_cell(kind: i32, v: &SiftColValue) -> CSiftCell {
     let _ = (SIFT_CELL_INT, SIFT_CELL_F8, cell_tag);
-    unsafe { rel_val_info(&*v.cast(), kind) }
+    rel_val_info(unsafe { &*ptr::from_ref(v).cast() }, kind)
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_key_of(
@@ -420,20 +429,16 @@ pub unsafe extern "C" fn sift_f2_href_row_bounds(
         Ok(())
     });
 }
-pub unsafe extern "C" fn sift_f2_href_tuple_bounds(
-    index: *mut HostRel,
-    heap: *mut HostRel,
-    tup: *mut HeapTupleData,
-    key: *const u8,
-    row_b: *mut SiftL0Bounds,
+pub extern "C" fn sift_f2_href_tuple_bounds(
+    index: &HostRel,
+    heap: &HostRel,
+    tup: &mut HeapTupleData,
+    key: &[u8; SIFT_BOUND_BYTES],
+    row_b: &mut SiftL0Bounds,
 ) {
-    let index = unsafe { &*index };
-    crate::storage::root::root_call(index, || unsafe {
-        row_b.cast::<sift_pg_table::types::CL0Bounds>().write(rel_href_bounds(
-            index,
-            BoundsSource::Heap(&*heap, &*tup),
-            &*key.cast(),
-        )?);
+    crate::storage::root::root_call(index, || {
+        let bounds = rel_href_bounds(index, BoundsSource::Heap(heap, tup), key)?;
+        unsafe { ptr::from_mut(row_b).cast::<sift_pg_table::types::CL0Bounds>().write(bounds) };
         Ok(())
     });
 }

@@ -311,22 +311,16 @@ pub unsafe fn sift_tail_write_below_cut<T>(
 pub extern "C" fn sift_tail_slab_run_start(rel: &HostRel, high_water: u32) -> u32 {
     crate::storage::root::root_call_out(rel, high_water, || slab_run_start(rel, high_water))
 }
-pub unsafe extern "C" fn sift_tail_collect(
-    rel: *mut HostRel,
-    meta: *const sift_f2_manifest::SiftColMetaPageData,
+pub extern "C" fn sift_tail_collect(
+    rel: &HostRel,
+    meta: &sift_f2_manifest::SiftColMetaPageData,
     slab_lo: u32,
-    key: *mut u8,
-    resume: *mut CTailResume,
+    key: &mut [u8; SIFT_BOUND_BYTES],
+    resume: Option<&mut CTailResume>,
 ) -> CTail {
-    let rel = unsafe { &*rel };
-    crate::storage::root::root_call_out(rel, FromZeros::new_zeroed(), || unsafe {
-        let mut k = [0u8; SIFT_BOUND_BYTES];
-        sift_pg_base::guard::copy_opt(key, k.as_mut_ptr(), SIFT_BOUND_BYTES);
-        let hw = (*meta).high_water;
+    crate::storage::root::root_call_out(rel, FromZeros::new_zeroed(), || {
         let snap = sift_f2s3_tail_rel_snap_try(rel, None, false)?;
-        let t = tail_collect(rel, hw, snap.nscopes, slab_lo, &mut k, resume.as_mut())?;
-        sift_pg_base::guard::copy_opt(k.as_ptr(), key, SIFT_BOUND_BYTES);
-        Ok(t)
+        tail_collect(rel, meta.high_water, snap.nscopes, slab_lo, key, resume)
     })
 }
 pub unsafe extern "C" fn sift_tail_pick(

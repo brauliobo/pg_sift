@@ -79,15 +79,16 @@ pub fn sift_f2_pin_zones<'a>(
 pub fn sift_f2_pin_point<'a>(rel: &HostRel, pin: &'a SiftF2PartPin) -> Option<&'a SiftPointDir> {
     pg_try_out(rel, None, || unsafe { sift_rs_f2_pin_point(rel, &mut *pin.as_ptr().cast()) })
 }
-pub unsafe extern "C" fn sift_f2_pin_range_zone(
-    rel: *mut HostRel,
-    pin: *mut SiftF2PartPin,
+pub extern "C" fn sift_f2_pin_range_zone(
+    rel: &HostRel,
+    pin: &mut SiftF2PartPin,
     g: u32,
     col: c_int,
     type_oid: u32,
 ) -> *const CRangeZone {
-    pg_try_out(unsafe { &*rel }, ptr::null(), || unsafe {
-        Ok(sift_rs_f2_pin_range_zone(&*rel, &mut *pin.cast(), g, col, type_oid)?.map_or(ptr::null(), ptr::from_ref))
+    pg_try_out(rel, ptr::null(), || unsafe {
+        Ok(sift_rs_f2_pin_range_zone(rel, &mut *pin.as_ptr().cast(), g, col, type_oid)?
+            .map_or(ptr::null(), ptr::from_ref))
     })
 }
 pub fn sift_f2_pin_daymask<'a>(rel: &HostRel, pin: &'a SiftF2PartPin) -> Option<&'a SiftDaymask> {

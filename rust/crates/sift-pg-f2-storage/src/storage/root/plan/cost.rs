@@ -101,16 +101,18 @@ fn cost_part_count(rel: &HostRel, loc: CRelFileLocator, version: u64) -> Result<
         Ok(stats)
     }
 }
-pub unsafe extern "C" fn sift_f2_amcostestimate(
-    root: *mut sift_abi::HostPlannerInfo,
-    path: *mut sift_pg_sys::pg::IndexPath,
+pub extern "C" fn sift_f2_amcostestimate(
+    root: &sift_abi::HostPlannerInfo,
+    path: &sift_pg_sys::pg::IndexPath,
     loop_count: f64,
-    index_startup_cost: *mut f64,
-    index_total_cost: *mut f64,
-    index_selectivity: *mut f64,
-    index_correlation: *mut f64,
-    index_pages: *mut f64,
+    index_startup_cost: &mut f64,
+    index_total_cost: &mut f64,
+    index_selectivity: &mut f64,
+    index_correlation: &mut f64,
+    index_pages: &mut f64,
 ) {
+    let root = root.as_ptr();
+    let path = core::ptr::from_ref(path).cast_mut();
     crate::storage::root::root_global_call(|| unsafe {
         let mut inp = CAmCostPgInput::default();
         let mut in_arg: CScatteredInArg = FromZeros::new_zeroed();

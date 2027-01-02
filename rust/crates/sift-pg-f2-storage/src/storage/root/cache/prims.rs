@@ -9,7 +9,6 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::CSiftManifestScopeRef;
 use sift_abi::handles::{SiftF2ScopeLayout, SiftScopeBaseBins, SiftScopeMapMeasures};
-use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 pub(crate) struct PlanPreaggHdr {
     part_gen: u64,
@@ -32,9 +31,9 @@ pub struct PlanPreaggView<'a> {
 }
 pub(super) fn cache_env(rel: &HostRel) -> F2CacheEnv {
     let mut c = leaf::RootCacheEnv::default();
-    unsafe {
-        crate::f2::storage::common::pg_rs_call(rel.as_ptr(), |eb| leaf::f2r_cache_env(rel.as_ptr(), &mut c, eb));
-    }
+    crate::storage::root::root_call(rel, || unsafe {
+        sift_pg_base::host_result!(leaf::f2r_cache_env(rel.as_ptr(), &mut c))
+    });
     F2CacheEnv {
         locator: crate::f2::storage::abi::base::CRelFileLocator {
             spc_oid: c.spc_oid,
@@ -95,8 +94,8 @@ pub(super) fn sift_f2s3_cache_scope_map_read(
     unsafe {
         let mut c = leaf::RootReadScopeMap::default();
         let bb_ptr = bb_out.map_or(ptr::null_mut(), |b| ptr::from_mut(b).cast());
-        pg_global::call(|eb| {
-            leaf::f2r_read_scope_map(
+        crate::storage::root::root_global_call(|| {
+            sift_pg_base::host_result!(leaf::f2r_read_scope_map(
                 m.as_ptr().cast(),
                 ord,
                 meta_gen,
@@ -104,8 +103,7 @@ pub(super) fn sift_f2s3_cache_scope_map_read(
                 ptr::from_mut(dims_out).cast(),
                 bb_ptr,
                 &mut c,
-                eb,
-            )
+            ))
         });
         if c.found {
             *schema_hash = c.schema_hash;

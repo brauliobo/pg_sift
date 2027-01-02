@@ -3,7 +3,7 @@ use crate::abi::{
     XACT_EVENT_PRE_PREPARE,
 };
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_QUARANTINED;
-use crate::f2::storage::common::{pg_rs_call, unsupported_err};
+use crate::f2::storage::common::unsupported_err;
 use crate::f2::storage::root::leaf;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
@@ -32,7 +32,10 @@ pub unsafe extern "C" fn sift_f2_init_rel(
     _defs: *const c_void,
     names: *mut *mut c_char,
 ) {
-    unsafe { pg_rs_call(index, |eb| sift_f2s3_relops_init_rel_try(index, r, names, eb)) };
+    let index_ref = unsafe { &*index };
+    crate::storage::root::root_call(index_ref, || unsafe {
+        sift_pg_base::host_result!(sift_f2s3_relops_init_rel_try(index, r, names))
+    });
 }
 pub extern "C" fn sift_f2s3_relops_xact_cb_rs(event: c_int) {
     let items = PENDING_HASHES.with(|c| {
@@ -157,5 +160,7 @@ pub extern "C" fn sift_f2_take_leaves(index: &HostRel) -> bool {
     })
 }
 pub extern "C" fn sift_f2_alter_check(index: &HostRel, before: usize) {
-    unsafe { pg_rs_call(index.as_ptr(), |eb| sift_f2s3_relops_alter_check_try(index.as_ptr(), before, eb)) };
+    crate::storage::root::root_call(index, || unsafe {
+        sift_pg_base::host_result!(sift_f2s3_relops_alter_check_try(index.as_ptr(), before))
+    });
 }

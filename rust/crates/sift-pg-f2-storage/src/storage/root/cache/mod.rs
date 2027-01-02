@@ -477,35 +477,30 @@ pub fn sift_plan_cache_matches(rel: &HostRel, m: &CShmIndexMeta) -> bool {
         })
     }
 }
-pub unsafe extern "C" fn sift_plan_cache_peek_route(
-    rel: *mut HostRel,
-    key_bytes: *const u8,
-    route: *mut CManifestRoute,
+pub extern "C" fn sift_plan_cache_peek_route(
+    rel: &HostRel,
+    key_bytes: Option<&[u8; 40]>,
+    route: &mut CManifestRoute,
 ) -> bool {
-    unsafe {
-        let env = cache_env(&*rel);
-        let key = LocKey::of(env.locator);
-        let Some(s) = CACHE.with_data(|s| s.by_loc.get(&key).copied()) else {
-            return false;
-        };
-        let sr = &*s;
-        if sr.npartitions() == 0 || (key_bytes.is_null() && sr.npartitions() > 1) {
-            return false;
-        }
-        let idx = if key_bytes.is_null() {
-            0
-        } else {
-            sift_f2_manifest::partdir::leaf_search(
-                sift_pg_base::guard::opt_slice(sr.partitions().as_ptr().cast(), sr.npartitions()),
-                &*key_bytes.cast::<[u8; 40]>(),
-            ) as i32
-        };
-        {
-            (*route).entry = sr.partitions()[idx as usize];
-            (*route).version = sr.manifest_version;
-        }
-        true
+    let env = cache_env(rel);
+    let key = LocKey::of(env.locator);
+    let Some(s) = CACHE.with_data(|s| s.by_loc.get(&key).copied()) else {
+        return false;
+    };
+    let sr = unsafe { &*s };
+    if sr.npartitions() == 0 || (key_bytes.is_none() && sr.npartitions() > 1) {
+        return false;
     }
+    let idx = match key_bytes {
+        None => 0,
+        Some(kb) => {
+            let parts = unsafe { sift_pg_base::guard::opt_slice(sr.partitions().as_ptr().cast(), sr.npartitions()) };
+            sift_f2_manifest::partdir::leaf_search(parts, kb) as i32
+        }
+    };
+    route.entry = sr.partitions()[idx as usize];
+    route.version = sr.manifest_version;
+    true
 }
 pub fn sift_plan_cache_nparts(rel: &HostRel, version: u64, out: &mut CPlanPartStats) -> bool {
     unsafe {

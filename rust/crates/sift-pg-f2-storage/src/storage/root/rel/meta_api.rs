@@ -334,8 +334,8 @@ pub unsafe extern "C" fn sift_col_meta_init_fork(
     let a = prepare_build_arg(am, compat_flags, schema_hash, state_flags);
     write_meta_pages(unsafe { rel.as_ref() }, None, 0, true, &a);
 }
-pub unsafe extern "C" fn sift_col_meta_init_smgr(
-    srel: *mut SMgrRelationData,
+pub extern "C" fn sift_col_meta_init_smgr(
+    srel: Option<&mut SMgrRelationData>,
     fork: c_int,
     use_wal: bool,
     am: i32,
@@ -344,5 +344,5 @@ pub unsafe extern "C" fn sift_col_meta_init_smgr(
     state_flags: u32,
 ) {
     let a = prepare_build_arg(am, compat_flags, schema_hash, state_flags);
-    write_meta_pages(None, unsafe { srel.as_mut() }, fork, use_wal, &a);
+    write_meta_pages(None, srel, fork, use_wal, &a);
 }
