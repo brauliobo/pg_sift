@@ -367,35 +367,12 @@ const PIN_VISIT_SPECS: [(&[u8], &[u8]); 5] = [
 #[cfg(feature = "testing")]
 fn pin_visit_ids() -> &'static [usize; 5] {
     static TABLE: OnceLock<[usize; 5]> = OnceLock::new();
-    TABLE.get_or_init(|| {
-        let phases = sift_pg_base::pg::bounds::phases();
-        let resources = sift_pg_base::pg::bounds::resources();
-        let mut out = [usize::MAX; 5];
-        for (i, res) in resources.iter().enumerate() {
-            let Some(rid) = res.id.get().map(CStr::to_bytes) else { continue };
-            let Some(p) = phases.get(res.phase as usize).and_then(|p| p.id.get()).map(CStr::to_bytes) else { continue };
-            for (k, &(want_p, want_r)) in PIN_VISIT_SPECS.iter().enumerate() {
-                if p == want_p && rid == want_r {
-                    out[k] = i;
-                }
-            }
-        }
-        out
-    })
+    TABLE.get_or_init(|| sift_pg_base::pg::bounds::lookup_resource_ids(PIN_VISIT_SPECS, usize::MAX))
 }
 
 fn pin_visit(idx: usize) {
     #[cfg(feature = "testing")]
-    {
-        let id = pin_visit_ids()[idx];
-        if id < 4096 {
-            // SAFETY: single-backend visit counter array.
-            unsafe {
-                sift_pg_base::pg::bounds::sift_backend_visits[id] =
-                    sift_pg_base::pg::bounds::sift_backend_visits[id].wrapping_add(1);
-            }
-        }
-    }
+    super::bump_visit(pin_visit_ids()[idx]);
     #[cfg(not(feature = "testing"))]
     let _ = idx;
 }
@@ -1125,30 +1102,28 @@ pub(crate) unsafe fn f2r_error_note(error: *const PgErrorData, msg: *mut u8, cap
         let mut combined = [0u8; SIFT_COL_MAINT_ERR_LEN * 2];
         let msg_bytes = if ed.message.is_null() { &[][..] } else { CStr::from_ptr(ed.message).to_bytes() };
         let det_bytes = if ed.detail.is_null() { &[][..] } else { CStr::from_ptr(ed.detail).to_bytes() };
-        let (src_ptr, src_len) = if !det_bytes.is_empty() {
+        let src: &[u8] = if !det_bytes.is_empty() {
             let mut pos = 0usize;
             let cap = combined.len() - 1;
             let n1 = msg_bytes.len().min(cap);
             combined[..n1].copy_from_slice(&msg_bytes[..n1]);
             pos += n1;
-            for &b in b": " {
-                if pos < cap {
-                    combined[pos] = b;
-                    pos += 1;
-                }
-            }
+            let sep = &b": "[..cap.saturating_sub(pos).min(2)];
+            combined[pos..pos + sep.len()].copy_from_slice(sep);
+            pos += sep.len();
             let n2 = det_bytes.len().min(cap - pos);
             combined[pos..pos + n2].copy_from_slice(&det_bytes[..n2]);
             pos += n2;
             combined[pos] = 0;
-            (combined.as_ptr(), pos)
+            &combined[..pos]
         } else {
-            (msg_bytes.as_ptr(), msg_bytes.len())
+            msg_bytes
         };
         (*out).sqlstate = ed.sqlerrcode as u32;
         (*out).ts = pg::GetCurrentTimestamp();
-        let clipped = pg::pg_mbcliplen(src_ptr.cast(), src_len as c_int, (capacity - 1) as c_int).max(0) as usize;
-        opt_slice_mut(msg, clipped).copy_from_slice(opt_slice(src_ptr, clipped));
+        let clipped = pg::pg_mbcliplen(src.as_ptr().cast(), src.len() as c_int, capacity.saturating_sub(1) as c_int)
+            .max(0) as usize;
+        opt_slice_mut(msg, clipped).copy_from_slice(&src[..clipped]);
     }
 }
 
@@ -1418,7 +1393,7 @@ pub(crate) unsafe fn sift_f2s3_pin_win_take_check_try(
                     let n = sv.npreds.max(0) as usize;
                     let (decided_sl, cf_ok_sl) = (opt_slice(decided, n), opt_slice(sv.cf_ok, n));
                     opt_slice(sv.preds, n).iter().enumerate().all(|(k, pr)| {
-                        decided_sl[k]
+                        decided_sl.get(k).copied().unwrap_or(false)
                             || (cf_ok_sl.get(k).copied().unwrap_or(false)
                                 && (pr.op == ABI_COLOP_KEY_EXISTS as i32
                                     || !sift_f2_exc_has(pp.exc, pp.nexc, g, pr.col)))

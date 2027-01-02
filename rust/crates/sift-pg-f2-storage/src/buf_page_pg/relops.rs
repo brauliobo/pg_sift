@@ -37,6 +37,8 @@ use crate::f2::storage::root::leaf::{
 use crate::f2::storage::root::rel::ops::{sift_f2s3_relops_subxact_cb_rs, sift_f2s3_relops_xact_cb_rs};
 use crate::f2::storage::root::rel::rel::{CColDefInfo, CRelBuildCtx, sift_f2_holds_rows, sift_f2_rel};
 
+use super::pack_tid;
+
 const SIFT_F2_MAX_COLS: i64 = 1024;
 const COL_OPTS_KO_N_OFF: usize = 184;
 const COL_OPTS_KO_NAME_OFF: usize = 188;
@@ -56,11 +58,6 @@ unsafe extern "C-unwind" {
         row: *mut SiftColRow,
         mcxt: *mut HostMemCtx,
     );
-}
-
-#[inline]
-fn pack_tid(tid: &CItemPointerData) -> u64 {
-    (u64::from(tid.block()) << 16) | u64::from(tid.ip_posid)
 }
 
 #[repr(C)]

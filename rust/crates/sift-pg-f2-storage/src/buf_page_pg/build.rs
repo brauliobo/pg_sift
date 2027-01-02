@@ -276,21 +276,7 @@ const L0_VISIT_SPECS: [(&[u8], &[u8]); 14] = [
 #[cfg(feature = "testing")]
 fn l0_visit_ids() -> &'static [usize; 14] {
     static TABLE: OnceLock<[usize; 14]> = OnceLock::new();
-    TABLE.get_or_init(|| {
-        let phases = sift_pg_base::pg::bounds::phases();
-        let resources = sift_pg_base::pg::bounds::resources();
-        let mut out = [usize::MAX; 14];
-        for (i, res) in resources.iter().enumerate() {
-            let Some(rid) = res.id.get().map(CStr::to_bytes) else { continue };
-            let Some(p) = phases.get(res.phase as usize).and_then(|p| p.id.get()).map(CStr::to_bytes) else { continue };
-            for (k, &(want_p, want_r)) in L0_VISIT_SPECS.iter().enumerate() {
-                if p == want_p && rid == want_r {
-                    out[k] = i;
-                }
-            }
-        }
-        out
-    })
+    TABLE.get_or_init(|| sift_pg_base::pg::bounds::lookup_resource_ids(L0_VISIT_SPECS, usize::MAX))
 }
 
 pub(crate) fn sift_l0_phase_visit(group: c_int, which: c_int) {
@@ -303,14 +289,7 @@ pub(crate) fn sift_l0_phase_visit(group: c_int, which: c_int) {
         } else {
             13
         };
-        let id = l0_visit_ids()[idx];
-        if id < 4096 {
-            // SAFETY: single-backend visit counter array.
-            unsafe {
-                sift_pg_base::pg::bounds::sift_backend_visits[id] =
-                    sift_pg_base::pg::bounds::sift_backend_visits[id].wrapping_add(1);
-            }
-        }
+        super::bump_visit(l0_visit_ids()[idx]);
     }
     #[cfg(not(feature = "testing"))]
     let _ = (group, which);

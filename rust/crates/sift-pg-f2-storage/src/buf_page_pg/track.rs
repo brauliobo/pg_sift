@@ -42,6 +42,8 @@ use crate::f2::storage::root::rel::rel::{
     sift_f2_href_row_bounds, sift_f2_href_tuple_bounds, sift_f2_key_of, sift_f2_rel,
 };
 
+use super::pack_tid;
+
 const SIFT_SKIP_MAX_OFF: u64 = u32::MAX as u64;
 const INDEX_KEYS_CAP: usize = pg::INDEX_MAX_KEYS as usize;
 const SIFT_CHAIN_ROOTS_SIZE: usize = 20 + (pg::MaxHeapTuplesPerPage as usize) * size_of::<pg::OffsetNumber>();
@@ -96,11 +98,6 @@ const fn heap_tuple_header_is_heap_only(tup: &pg::HeapTupleHeaderData) -> bool {
 fn reset_expr_context(econtext: &pg::ExprContext) {
     // SAFETY: mirrors PostgreSQL's `ResetExprContext` macro.
     unsafe { pg::MemoryContextReset(econtext.ecxt_per_tuple_memory) }
-}
-
-#[inline]
-fn pack_tid(tid: &CItemPointerData) -> u64 {
-    (u64::from(tid.block()) << 16) | u64::from(tid.ip_posid)
 }
 
 fn catmemo_gen() -> u64 {
