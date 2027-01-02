@@ -35,7 +35,7 @@ impl SharedArea {
 
     /// # Safety
     /// Nobody in this backend may use the area any more.
-    pub unsafe fn detach(self) {
+    pub fn detach(self) {
         // SAFETY: the caller promises it.
         unsafe { pg::dsa_detach(self.0) };
     }
@@ -74,28 +74,28 @@ impl SharedArea {
     ///
     /// # Safety
     /// `chunk` must come from this area.
-    pub unsafe fn address(self, chunk: u64) -> Result<*mut c_void, SiftError> {
+    pub fn address(self, chunk: u64) -> Result<*mut c_void, SiftError> {
         // SAFETY: the caller promises it.
         Ok(guard(|| unsafe { pg::dsa_get_address(self.0, chunk) })?)
     }
 
     /// # Safety
     /// As for [`Self::bytes`], and nobody else may use the chunk while its bytes are borrowed.
-    pub unsafe fn bytes_mut<'a>(self, chunk: u64, len: usize) -> Result<&'a mut [u8], SiftError> {
+    pub fn bytes_mut<'a>(self, chunk: u64, len: usize) -> Result<&'a mut [u8], SiftError> {
         // SAFETY: the caller promises it.
         unsafe { Ok(opt_slice_mut(self.address(chunk)?.cast(), len)) }
     }
 
     /// # Safety
     /// `chunk` must come from this area, hold at least `len` bytes and not be freed while they are borrowed.
-    pub unsafe fn bytes<'a>(self, chunk: u64, len: usize) -> Result<&'a [u8], SiftError> {
+    pub fn bytes<'a>(self, chunk: u64, len: usize) -> Result<&'a [u8], SiftError> {
         // SAFETY: the caller promises it.
         unsafe { Ok(opt_slice(self.address(chunk)?.cast(), len)) }
     }
 
     /// # Safety
     /// `chunk` must come from this area, and nobody may use it any more.
-    pub unsafe fn free(self, chunk: u64) -> Result<(), SiftError> {
+    pub fn free(self, chunk: u64) -> Result<(), SiftError> {
         // SAFETY: the caller promises it.
         guard(|| unsafe { pg::dsa_free(self.0, chunk) })?;
         Ok(())
@@ -239,7 +239,7 @@ impl<'r> Spills<'r> {
             None => {
                 let shared = self.shared.map(|(set, worker)| (set, SpillName { bucket, worker }));
                 // SAFETY: `SlicePool::new` was promised that the context and the set outlive the pool.
-                let file = unsafe { StageFile::create(self.cx, shared)? };
+                let file = { StageFile::create(self.cx, shared)? };
                 self.counts.add(Count::Files, 1);
                 Ok(slot.insert(file))
             }
@@ -300,7 +300,7 @@ pub struct PoolShape {
 impl<'r> SlicePool<'r> {
     /// # Safety
     /// `cx` must live as long as the pool, and what is `shared` must stay attached for that long.
-    pub unsafe fn new(
+    pub fn new(
         shape: PoolShape,
         shared: Option<SharedStage<'r>>,
         cx: &'r HostMemCtx,
@@ -392,7 +392,7 @@ impl<'r> SlicePool<'r> {
                 free.push(node);
             }
             // SAFETY: the slice of the node is spilled or read to its end.
-            Memory::Shared(area) => unsafe { area.free(node)? },
+            Memory::Shared(area) => area.free(node)?,
         }
         if let Some(shared) = &self.shared {
             shared.pool.give(bytes);
@@ -464,7 +464,7 @@ impl<'r> SlicePool<'r> {
             return Ok(None);
         }
         // SAFETY: `share` left a head for each part there, and the heads stay for as long as the area.
-        let heads = unsafe { shared.area.bytes(chunk, self.heads.len() * SLICES_BYTES)? };
+        let heads = { shared.area.bytes(chunk, self.heads.len() * SLICES_BYTES)? };
         Ok(Some(PartSlices::take(&heads[part * SLICES_BYTES..])))
     }
 
@@ -518,7 +518,7 @@ impl<'r> SlicePool<'r> {
             return Ok(None);
         };
         // SAFETY: `new` was promised that the context and the files outlive the pool.
-        unsafe { StageFile::open(self.spills.cx, shared.files, name).map(Some) }
+        StageFile::open(self.spills.cx, shared.files, name).map(Some)
     }
 
     /// The file of `bucket` that this backend wrote and keeps open.
@@ -600,7 +600,7 @@ impl Memory {
                 nodes[node as usize].as_deref().ok_or_else(|| corrupt_err("sift: staged build spill truncated"))
             }
             // SAFETY: the heads of the pool name nodes that are not freed yet, and a node is freed by whoever has read it.
-            Self::Shared(area) => unsafe { area.bytes(node, len) },
+            Self::Shared(area) => area.bytes(node, len),
         }
     }
 

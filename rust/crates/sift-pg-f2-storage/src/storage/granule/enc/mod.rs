@@ -204,7 +204,7 @@ fn put_packed_kinds(s: &mut CStringInfoData, tags: &[u8], opt: &CChunkOpts) -> R
     let kinds: Vec<i64> = tags.iter().map(|&v| i64::from(v)).collect();
     put_cc_ints_impl(s, &kinds, opt).map(|_| ())
 }
-unsafe fn put_exceptions(
+fn put_exceptions(
     s: &mut CStringInfoData,
     mut sp: Option<&mut CChunkSplices>,
     col: &CColIn,

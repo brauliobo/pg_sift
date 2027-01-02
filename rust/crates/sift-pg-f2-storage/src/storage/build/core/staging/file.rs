@@ -55,7 +55,7 @@ pub struct SharedFiles(*mut pg::FileSet);
 impl SharedFiles {
     /// # Safety
     /// `set` must stay attached while this value or a file of it is in use.
-    pub unsafe fn new(set: &core::cell::UnsafeCell<pg::SharedFileSet>) -> Self {
+    pub fn new(set: &core::cell::UnsafeCell<pg::SharedFileSet>) -> Self {
         // SAFETY: the caller promises that the set is there.
         Self(unsafe { &raw mut (*set.get()).fs })
     }
@@ -75,7 +75,7 @@ pub struct StageFile(*mut pg::BufFile);
 impl StageFile {
     /// # Safety
     /// `cx` must outlive the file, and the transaction of the call must outlive every use of it.
-    pub unsafe fn create(cx: &HostMemCtx, shared: Option<(SharedFiles, SpillName)>) -> Result<Self, SiftError> {
+    pub fn create(cx: &HostMemCtx, shared: Option<(SharedFiles, SpillName)>) -> Result<Self, SiftError> {
         // SAFETY: the caller promises that the context is live.
         let _in = unsafe { PgMcxtGuard::switch(cx.as_ptr()) };
         let name = shared.map(|(set, name)| (set.0, name.text()));
@@ -93,7 +93,7 @@ impl StageFile {
     ///
     /// # Safety
     /// As for [`Self::create`].
-    pub unsafe fn open(cx: &HostMemCtx, set: SharedFiles, name: SpillName) -> Result<Self, SiftError> {
+    pub fn open(cx: &HostMemCtx, set: SharedFiles, name: SpillName) -> Result<Self, SiftError> {
         const O_RDONLY: i32 = 0;
         // SAFETY: the caller promises that the context is live.
         let _in = unsafe { PgMcxtGuard::switch(cx.as_ptr()) };

@@ -82,7 +82,7 @@ pub struct CScanPgInfo {
 }
 sift_pg_base::from_zeros!(CScanPgInfo);
 impl CScanPgInfo {
-    pub(crate) unsafe fn predicates(&self) -> &[CColPred] {
+    pub(crate) fn predicates(&self) -> &[CColPred] {
         unsafe { sift_pg_base::guard::opt_slice(self.preds, self.npreds.max(0) as usize) }
     }
     #[inline]

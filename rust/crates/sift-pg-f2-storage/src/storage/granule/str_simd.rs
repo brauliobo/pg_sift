@@ -29,7 +29,7 @@ fn chunk_is_slab(enc: u16) -> bool {
     matches!(enc, SIFT_CENC_STR_FSST | SIFT_CENC_STR_BLOCK | SIFT_CENC_STR_INLINE | SIFT_CENC_STR_VIEW)
 }
 /// Keeps the decoded strings for a later predicate on the same chunk, or frees them.
-unsafe fn memo_keep(
+fn memo_keep(
     m: Option<&mut CStrMemo>,
     c: &CChunk,
     offs: ScopeSlice<u32>,
@@ -232,7 +232,7 @@ fn src_bits(
         Ok(())
     }
 }
-unsafe fn fsst_live(
+fn fsst_live(
     m: Option<&mut CStrMemo>,
     o: &mut StrOp<'_>,
     c: &CChunk,
@@ -287,7 +287,7 @@ unsafe fn fsst_live(
         Ok(())
     }
 }
-unsafe fn fsst_bits(
+fn fsst_bits(
     m: Option<&mut CStrMemo>,
     o: &mut StrOp<'_>,
     c: &CChunk,
@@ -339,7 +339,7 @@ fn framed_live(o: &mut StrOp<'_>, frames: Frames<'_>, live: &[u64], dense: &mut 
     }
     Ok(())
 }
-pub(crate) unsafe fn cfstr_bits_live_in_impl(
+pub(crate) fn cfstr_bits_live_in_impl(
     m: Option<&mut CStrMemo>,
     cp: &CCfiltPred,
     c: &CChunk,
@@ -419,7 +419,7 @@ pub struct SiftR3CfstrMemoStrsInArgs {
     pub found_out: *mut bool,
     pub err: *mut SiftErrBuf,
 }
-pub unsafe fn sift_r3_cfstr_memo_strs_in(
+pub fn sift_r3_cfstr_memo_strs_in(
     SiftR3CfstrMemoStrsInArgs { m, v, col, rows, nrows, out, found_out, err }: SiftR3CfstrMemoStrsInArgs,
 ) -> SiftStatus {
     unsafe {
@@ -443,7 +443,7 @@ pub struct SiftR3CfstrBitsLiveInArgs<'a> {
     pub handled_out: *mut bool,
     pub err: *mut SiftErrBuf,
 }
-pub unsafe fn sift_r3_cfstr_bits_live_in(
+pub fn sift_r3_cfstr_bits_live_in(
     SiftR3CfstrBitsLiveInArgs { m, cp, c, dense_live, live_nn, dense, handled_out, err }: SiftR3CfstrBitsLiveInArgs<'_>,
 ) -> SiftStatus {
     unsafe {

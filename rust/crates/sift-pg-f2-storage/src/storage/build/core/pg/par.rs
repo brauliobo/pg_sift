@@ -90,7 +90,7 @@ pub fn sift_r3_par_common_init(common: &mut [u8; 44], heap: &HostRel, index: &Ho
 pub unsafe fn sift_r3_par_barrier_init(bar: *mut u8) {
     unsafe { (crate::host::bindings().crt.sift_par_barrier_init)(bar.cast()) };
 }
-pub unsafe fn sift_r3_par_barrier_await_try(member: &mut CParMember, np: c_int) -> Result<(), sift_host::SiftError> {
+pub fn sift_r3_par_barrier_await_try(member: &mut CParMember, np: c_int) -> Result<(), sift_host::SiftError> {
     Ok(guard(|| unsafe {
         (crate::host::bindings().crt.sift_par_barrier_await)(
             core::ptr::from_mut(member).cast(),
@@ -99,7 +99,7 @@ pub unsafe fn sift_r3_par_barrier_await_try(member: &mut CParMember, np: c_int) 
         );
     })?)
 }
-pub unsafe fn sift_r3_par_barrier_lead_try(member: &mut CParMember) -> Result<(), sift_host::SiftError> {
+pub fn sift_r3_par_barrier_lead_try(member: &mut CParMember) -> Result<(), sift_host::SiftError> {
     Ok(guard(|| unsafe {
         (crate::host::bindings().crt.sift_par_barrier_lead)(
             core::ptr::from_mut(member).cast(),
@@ -194,7 +194,7 @@ pub unsafe fn sift_r3_par_fuse_share_try(
     files: &core::cell::UnsafeCell<sift_pg_sys::pg::SharedFileSet>,
     pcxt: *mut sift_pg_sys::pg::ParallelContext,
 ) -> Result<(), SiftError> {
-    let at = unsafe { area.address(chunk)? };
+    let at = { area.address(chunk)? };
     Ok(guard(|| unsafe {
         (crate::host::bindings().scope.sift_f2_scope_fuse_share)(
             fz.as_ptr().cast(),
@@ -226,18 +226,18 @@ pub unsafe fn sift_r3_par_fuse_par_leader_try(
         );
     })?)
 }
-pub unsafe fn sift_r3_par_fuse_par_worker_try(
+pub fn sift_r3_par_fuse_par_worker_try(
     area: SharedArea,
     chunk: u64,
     files: &core::cell::UnsafeCell<sift_pg_sys::pg::SharedFileSet>,
 ) -> Result<(), sift_host::SiftError> {
-    let at = unsafe { area.address(chunk)? };
+    let at = { area.address(chunk)? };
     Ok(guard(|| unsafe {
         (crate::host::bindings().scope.sift_f2_scope_fuse_par_worker)(at, files.get().cast(), area.as_ptr().cast())
     })?)
 }
-pub unsafe fn sift_r3_par_fuse_par_cleanup_try(area: SharedArea, chunk: u64) -> Result<(), sift_host::SiftError> {
-    let at = unsafe { area.address(chunk)? };
+pub fn sift_r3_par_fuse_par_cleanup_try(area: SharedArea, chunk: u64) -> Result<(), sift_host::SiftError> {
+    let at = { area.address(chunk)? };
     Ok(guard(|| unsafe { (crate::host::bindings().scope.sift_f2_scope_fuse_par_cleanup)(at, area.as_ptr().cast()) })?)
 }
 pub unsafe fn sift_r3_par_worker_begin_try(w: *mut CParWorker, toc: *mut c_void) -> Result<(), SiftError> {

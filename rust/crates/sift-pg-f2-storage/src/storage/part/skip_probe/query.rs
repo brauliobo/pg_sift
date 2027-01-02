@@ -1,6 +1,6 @@
 use super::*;
 use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in, context_ptr};
-pub unsafe fn sift_rs_skip_query<'a>(
+pub fn sift_rs_skip_query<'a>(
     rr: &'a CSkipReader,
     def: &sift_pg_base::abi::sift_types::SiftColDef,
     pr: &CColPred,

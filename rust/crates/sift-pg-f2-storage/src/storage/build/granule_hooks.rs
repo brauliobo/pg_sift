@@ -70,7 +70,7 @@ const _: () = assert!(core::mem::size_of::<CColValueFull>() == 48);
 use crate::f2::storage::root::stor::{sift_f2d_uniq_filter_pg_hash_try, sift_f2d_uniq_filter_pg_init_try};
 /* ---- Marks hooks ---- */
 /// The key marks of a part, which live as long as the part.
-pub unsafe fn sift_f2d_part_key_marks_load_try<'p>(
+pub fn sift_f2d_part_key_marks_load_try<'p>(
     rel: &HostRel,
     part: &'p sift_pg_col::host::types::CSiftPart,
     spec: &CKeySpec,

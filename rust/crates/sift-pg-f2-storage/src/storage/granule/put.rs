@@ -119,7 +119,7 @@ pub fn sift_rs_granule_chunk_off(off: u64, len: u64, out: &mut u32) -> Result<()
     *out = off as u32;
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_granule_chunk_put(
+pub(crate) fn sift_rs_granule_chunk_put(
     body: &mut CStringInfoData,
     ref_: &mut CChunkRef,
     ir: &CGranuleIn,
@@ -141,7 +141,7 @@ pub(crate) unsafe fn sift_rs_granule_chunk_put(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_granule_chunk_put_buf(
+pub fn sift_rs_granule_chunk_put_buf(
     body: &mut CPartBuf,
     ref_: &mut CChunkRef,
     ir: &CGranuleIn,
@@ -168,7 +168,7 @@ pub unsafe fn sift_rs_granule_chunk_put_buf(
         res
     }
 }
-pub unsafe fn sift_rs_granule_assemble_buf(
+pub fn sift_rs_granule_assemble_buf(
     out: &mut CPartBuf,
     ir: &CGranuleIn,
     bodies: &[CPartBuf],
@@ -220,10 +220,7 @@ fn encode_all_chunks<B: Clone>(
     }
     (bodies, refs, Ok(()))
 }
-pub unsafe fn sift_rs_granule_encode_buf(
-    out: &mut CPartBuf,
-    ir: &CGranuleIn,
-) -> Result<CGranuleDesc, sift_host::SiftError> {
+pub fn sift_rs_granule_encode_buf(out: &mut CPartBuf, ir: &CGranuleIn) -> Result<CGranuleDesc, sift_host::SiftError> {
     unsafe {
         let nchunks = (ir.ncols + 1) as usize;
         let (bodies, refs, enc_res) =
@@ -239,7 +236,7 @@ pub unsafe fn sift_rs_granule_encode_buf(
         res
     }
 }
-pub unsafe fn sift_rs_granule_encode(
+pub fn sift_rs_granule_encode(
     out: &mut CStringInfoData,
     ir: &CGranuleIn,
 ) -> Result<CGranuleDesc, sift_host::SiftError> {
@@ -340,7 +337,7 @@ fn zone_of_range(z: &mut CRangeZone, col: &CColIn, nrows: usize) -> bool {
         true
     }
 }
-pub unsafe fn sift_rs_range_zone_build(
+pub fn sift_rs_range_zone_build(
     out: &mut CPartBuf,
     g: u32,
     nrows: c_int,
@@ -382,7 +379,7 @@ pub fn sift_rs_range_zone_read(
     let n = bytes.len() / size;
     Ok(unsafe { sift_pg_base::pg::PgBox::from_raw(ptr::slice_from_raw_parts_mut(bytes.into_raw().cast(), n)) })
 }
-pub unsafe fn sift_rs_range_zone_join(
+pub fn sift_rs_range_zone_join(
     out: &mut CPartBuf,
     rel: &HostRel,
     part: &sift_pg_col::host::types::CSiftPart,

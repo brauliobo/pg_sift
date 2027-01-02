@@ -115,7 +115,7 @@ pub fn sift_part_seal_due(d: &CPartDesc, horizon: u64) -> bool {
         && (d.flags & (SIFT_PART_FLAG_ALL_VISIBLE as u16)) == 0
         && older(d.max_xid, horizon)
 }
-pub unsafe fn sift_rs_part_inserts_visible(
+pub fn sift_rs_part_inserts_visible(
     rel: &HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
     snap: Option<&HostSnap>,
@@ -204,7 +204,7 @@ pub fn sift_rs_part_try_seal(
         Ok(sealed)
     }
 }
-unsafe fn open_part_and_gdir<'a>(
+fn open_part_and_gdir<'a>(
     rel: &'a HostRel,
     d: &CPartDesc,
     part_id: u32,

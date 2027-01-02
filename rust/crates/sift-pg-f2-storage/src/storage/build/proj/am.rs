@@ -16,7 +16,7 @@ use sift_f2_l0::wire::SIFT_BOUND_BYTES;
 use sift_host::SiftError;
 
 fn new_rows(layout: &CSiftPartSpec) -> Result<*mut CRowBuf, SiftError> {
-    unsafe { CRowBuf::create(layout, c"sift f2 rowbuf").map(core::ptr::NonNull::as_ptr) }
+    CRowBuf::create(layout, c"sift f2 rowbuf").map(core::ptr::NonNull::as_ptr)
 }
 unsafe fn sift_r3_pa_rowbuf_row(
     rb: *const CRowBuf,

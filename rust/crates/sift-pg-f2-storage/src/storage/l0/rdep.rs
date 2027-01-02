@@ -90,13 +90,7 @@ fn rdep_grow_recs(b: &mut SiftRdepBuilder) -> bool {
     b.rcap = next;
     true
 }
-pub fn sift_rdep_add_hash(
-    b: Option<&mut SiftRdepBuilder>,
-    domain: u8,
-    binding_id: u64,
-    key_hash: u64,
-    slice_id: u32,
-) {
+pub fn sift_rdep_add_hash(b: Option<&mut SiftRdepBuilder>, domain: u8, binding_id: u64, key_hash: u64, slice_id: u32) {
     unsafe {
         let Some(b) = b else {
             return;
@@ -111,7 +105,9 @@ pub fn sift_rdep_add_hash(
     }
 }
 pub unsafe fn sift_rdep_add_i64(b: Option<&mut SiftRdepBuilder>, domain: u8, binding_id: u64, key: i64, slice_id: u32) {
-    { sift_rdep_add_hash(b, domain, binding_id, rdep_i64_key(key), slice_id) };
+    {
+        sift_rdep_add_hash(b, domain, binding_id, rdep_i64_key(key), slice_id)
+    };
 }
 
 pub fn sift_rdep_add_composite(
@@ -238,10 +234,7 @@ fn encode_posting(slices: &[u32], entry: &mut RdepEntry, pbuf: &mut Vec<u8>) {
         entry.post_len = delta_sz as u32;
     }
 }
-pub fn sift_rdep_builder_finish(
-    builder: &mut SiftRdepBuilder,
-    max_slice: u32,
-) -> Option<crate::host::HostBytes> {
+pub fn sift_rdep_builder_finish(builder: &mut SiftRdepBuilder, max_slice: u32) -> Option<crate::host::HostBytes> {
     unsafe {
         if builder.overflow || builder.nrecs == 0 || builder.recs.is_null() {
             return None;

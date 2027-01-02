@@ -259,7 +259,7 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(mb: *mut SiftMStatsBuilder, cols
         }
     }
 }
-pub unsafe fn sift_f2_col_stats_codes(
+pub fn sift_f2_col_stats_codes(
     b: &mut sift_abi::handles::SiftColStatsBuilder,
     c: c_int,
     dict: &CDictEnc,
@@ -308,7 +308,7 @@ pub unsafe extern "C" fn sift_f2_col_stats_finish(
         bytes.leak().as_mut_ptr().cast()
     }
 }
-pub unsafe fn sift_rs_part_col_stats(
+pub fn sift_rs_part_col_stats(
     rel: &sift_abi::HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
     cs: &mut crate::f2::storage::meta::stats::SiftColStatsC,
@@ -324,7 +324,7 @@ pub unsafe fn sift_rs_part_col_stats(
         Ok(true)
     }
 }
-pub unsafe fn sift_rs_f2_marks_join(
+pub fn sift_rs_f2_marks_join(
     rel: &sift_abi::HostRel,
     src: &[&sift_pg_col::host::types::CSiftPart],
     secs: &mut [CCrcSecInput],
@@ -374,7 +374,7 @@ pub unsafe fn sift_rs_f2_marks_join(
         Ok(())
     }
 }
-pub unsafe fn sift_f2_seed_filter(
+pub fn sift_f2_seed_filter(
     rel: &sift_abi::HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
     d: &crate::f2::storage::abi::base::CPartDesc,

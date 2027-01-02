@@ -122,11 +122,7 @@ pub unsafe extern "C" fn sift_pd_apply(page: *mut u8, rec: *const CXlPdAppend, e
     }
 }
 
-pub fn sift_pend_del_worker_ready(
-    rel: &HostRel,
-    e: &sift_f2_manifest::SiftPartitionEntry,
-    urgent: bool,
-) -> bool {
+pub fn sift_pend_del_worker_ready(rel: &HostRel, e: &sift_f2_manifest::SiftPartitionEntry, urgent: bool) -> bool {
     unsafe {
         pg_result_out(rel.as_ptr(), false, |r| {
             *r = route_slab::chain_ready_impl(rel, e, None, None, SIFT_PEND_DEL_FOLD_PAGES, 0, true, urgent, None)?;

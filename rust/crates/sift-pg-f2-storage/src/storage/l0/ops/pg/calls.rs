@@ -191,7 +191,7 @@ pub fn request_slab_flush(rel: &HostRel, part_id: u64, key_lo: &BoundBytes, soon
 pub fn request_settle(rel: &HostRel, part_id: u64, key_lo: &BoundBytes) -> Result<(), SiftError> {
     use crate::f2::storage::compact::runner::vac::req_plan_api::sift_f2_maint_request_settle;
     // SAFETY: the relation is open.
-    Ok(guard(|| { sift_f2_maint_request_settle(rel, part_id, key_lo) })?)
+    Ok(guard(|| sift_f2_maint_request_settle(rel, part_id, key_lo))?)
 }
 
 /// Tells the maintenance that these partitions got parts.

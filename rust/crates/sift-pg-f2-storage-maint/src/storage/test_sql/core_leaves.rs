@@ -128,11 +128,11 @@ fn leaves_of_granule(
     let (_rec, gd, v) = open_part_granule_rs(rel, &p, g)?;
     let nr = gd.nrows as usize;
     let mut tid = vec![0u64; nr];
-    unsafe { sift_rs_granule_tids_head(&v, &mut tid) }?;
+    { sift_rs_granule_tids_head(&v, &mut tid) }?;
     let mut mask = [0u64; F2T_DV_MASK_WORDS];
     let mut any_dv = false;
     if let Some(dv) = dv {
-        let dg = unsafe { sift_dv_granule(dv, g) };
+        let dg = { sift_dv_granule(dv, g) };
         if let Some(dg) = dg {
             let nd = { sift_r3_dv_mask64(dg, snap, &mut mask) };
             any_dv = nd > 0;

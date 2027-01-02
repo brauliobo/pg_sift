@@ -484,7 +484,7 @@ impl Leader {
     }
 
     /// Merges what all participants staged, together with the workers.
-    unsafe fn merge(
+    fn merge(
         &mut self,
         build: &mut Build<'_>,
         shared: BuildSegment,
@@ -520,7 +520,7 @@ impl Leader {
     }
 
     /// Chooses the codecs of all parts from what the participants saw, and lets the workers have them.
-    unsafe fn publish_codecs(
+    fn publish_codecs(
         &self,
         build: &mut Build<'_>,
         shared: BuildSegment,
@@ -582,7 +582,7 @@ impl Leader {
         }
         (self.sort.is_worker, self.sort.n_participants) = (false, participants);
         // SAFETY: the relations are open, and the participants have sorted their keys.
-        let sorted = unsafe { KeySort::new(build.heap, build.index, 1, self.sort.arg())? };
+        let sorted = { KeySort::new(build.heap, build.index, 1, self.sort.arg())? };
         sorted.map_or(Ok(()), |keys| keys.finish(false))
     }
 

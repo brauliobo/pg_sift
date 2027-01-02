@@ -10,7 +10,7 @@ pub unsafe fn sift_rs_granule_strs_range(
     all_rows: bool,
     out: &mut [CStrCell],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
+    {
         let mut c = CChunk::default();
         sift_f2d_gran_chunk_open_try(v, col + 1, &mut c)?;
         let cr = &mut c;
@@ -45,7 +45,7 @@ pub unsafe fn sift_rs_granule_strs_range(
         res
     }
 }
-pub(crate) unsafe fn sift_rs_granule_dict_codes(
+pub(crate) fn sift_rs_granule_dict_codes(
     vr: &CGranuleView,
     col: c_int,
     map: &[u32],
@@ -142,11 +142,7 @@ pub unsafe fn sift_rs_granule_tags(
         Ok(n)
     }
 }
-pub unsafe fn sift_rs_exc_reader_open(
-    v: &CGranuleView,
-    col: c_int,
-    er: &mut CExcReader,
-) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_exc_reader_open(v: &CGranuleView, col: c_int, er: &mut CExcReader) -> Result<(), sift_host::SiftError> {
     unsafe {
         *er = sift_pg_base::zero::FromZeros::new_zeroed();
         let view = GranuleViewRef::from_ref(v);
@@ -254,7 +250,7 @@ pub struct SiftRsGranuleVisitWideArgs {
     pub arg: *mut c_void,
     pub stopped_out: *mut bool,
 }
-pub unsafe fn sift_rs_granule_visit_wide(
+pub fn sift_rs_granule_visit_wide(
     SiftRsGranuleVisitWideArgs {
         v,
         c0_in,

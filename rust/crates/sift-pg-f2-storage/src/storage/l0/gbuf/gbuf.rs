@@ -359,12 +359,7 @@ pub fn sift_r3_gbuf_cell(
         Ok(decoded)
     }
 }
-pub fn sift_r3_pin_granule_tids(
-    rel: &HostRel,
-    pin: &CSiftF2PartPin,
-    g: u32,
-    out: &mut [u64],
-) -> Result<(), SiftError> {
+pub fn sift_r3_pin_granule_tids(rel: &HostRel, pin: &CSiftF2PartPin, g: u32, out: &mut [u64]) -> Result<(), SiftError> {
     unsafe {
         let gd = &pin.granules()[g as usize];
         let tids =

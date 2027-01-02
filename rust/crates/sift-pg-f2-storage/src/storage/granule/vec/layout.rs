@@ -84,7 +84,7 @@ pub fn array_layout_from_lengths_impl(len: &[i64], isnull: &[bool], out: &mut CA
     let len_cnt = nu.max(1);
     let off_cnt = nu + 1;
     let nblocks = nu.div_ceil(64) + 1;
-    let buf = unsafe { scope_alloc_t::<u32>(len_cnt + off_cnt + nblocks, false)?.leak().as_mut_ptr().cast::<u32>() };
+    let buf = { scope_alloc_t::<u32>(len_cnt + off_cnt + nblocks, false)?.leak().as_mut_ptr().cast::<u32>() };
     // SAFETY: `buf` holds `len_cnt + off_cnt + nblocks` `u32`s.
     let (offsets, blocks, res) = unsafe {
         let offsets = buf.add(len_cnt);
@@ -359,7 +359,7 @@ pub unsafe extern "C" fn sift_vec_cursor_close(cur: *mut CGranVecCursor) {
 
 /// # Safety
 /// `v`, `dict_sv`, `out` must be valid per the C-ABI contract.
-pub unsafe fn sift_granule_dict_materialize_range(
+pub fn sift_granule_dict_materialize_range(
     vr: &mut CSiftVec,
     mut lo: u32,
     mut hi: u32,
@@ -400,7 +400,7 @@ pub unsafe fn sift_granule_dict_materialize_range(
 
 /// # Safety
 /// `lay`, `mask`, `runs` must be valid per the C-ABI contract.
-pub unsafe fn sift_array_layout_runs(
+pub fn sift_array_layout_runs(
     lay: &CArrayLayout,
     mask: Option<&[u64]>,
     off: c_int,

@@ -57,7 +57,7 @@ fn drop_last(updates: &mut Vec<StageUpdates>) {
 }
 
 /// Takes the next update from the queue, or nothing when it is not the one at `want`.
-pub fn take_update(st: &mut CTxnStage, want: Option<u64>) -> Result<Option<(u64, CStageBy)>, SiftError> {
+pub unsafe fn take_update(st: &mut CTxnStage, want: Option<u64>) -> Result<Option<(u64, CStageBy)>, SiftError> {
     {
         sift_r3_l0_phase_visit(4);
         let updates = &mut st.updates;
@@ -104,11 +104,8 @@ pub fn sift_r3_stage_queue_update(st: &mut CTxnStage, tid: u64, by: CStageBy) ->
         Ok(())
     }
 }
-pub fn sift_r3_stage_drain_updates(
-    rel: Option<&HostRel>,
-    st: &mut CTxnStage,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+pub fn sift_r3_stage_drain_updates(rel: Option<&HostRel>, st: &mut CTxnStage) -> Result<(), sift_host::SiftError> {
+    {
         sift_r3_l0_phase_visit(5);
         if let Some(rel) = rel {
             if !st.updates.is_empty() {
@@ -127,7 +124,9 @@ pub fn sift_stage_updates_end_sub(updates: &mut Vec<StageUpdates>, sub: u32, par
     sift_r3_l0_phase_visit(6);
     let Some(parent) = parent else {
         while updates.last().is_some_and(|q| q.by.sub == sub) {
-            { drop_last(updates) };
+            {
+                drop_last(updates)
+            };
         }
         return;
     };

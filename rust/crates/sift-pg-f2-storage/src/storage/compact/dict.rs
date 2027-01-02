@@ -74,7 +74,7 @@ impl DictMerge {
             let (part, _owned) = match parts.part(k) {
                 Some(part) => (part, None),
                 None => {
-                    let (part, cx) = unsafe { sift_compact_open_input(rel, desc, part_id)? };
+                    let (part, cx) = { sift_compact_open_input(rel, desc, part_id)? };
                     (part, Some(cx))
                 }
             };

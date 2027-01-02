@@ -102,11 +102,7 @@ pub(crate) fn del_slab_flush_impl(
         Ok(nsettled)
     }
 }
-pub(crate) fn l0_slab_due_impl(
-    rel: &HostRel,
-    entry: &CPartitionEntryBuf,
-    horizon: u64,
-) -> Result<CSlabDue, SiftError> {
+pub(crate) fn l0_slab_due_impl(rel: &HostRel, entry: &CPartitionEntryBuf, horizon: u64) -> Result<CSlabDue, SiftError> {
     {
         let mut tv = CPartTailViewBuf([0; 264]);
         sift_r3_del_part_tail_read_try(rel, entry, &mut tv)?;

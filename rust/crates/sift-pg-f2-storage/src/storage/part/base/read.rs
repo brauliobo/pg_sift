@@ -281,7 +281,9 @@ impl<'a> PartSection<'a> {
             self.with_stored(rel, |stored| sec_comp::decompress_section(self.entry(), stored, cx))?
         };
         // SAFETY: both decoders allocated `data` in `cx` and filled it.
-        unsafe { slots[self.at()].keep(data) };
+        {
+            slots[self.at()].keep(data)
+        };
         Ok(self.kept().unwrap_or_default())
     }
 
@@ -368,7 +370,7 @@ impl SecDecoded {
 
     /// # Safety
     /// `data` is initialized memory of the part's context that nothing writes or frees while the part is open.
-    unsafe fn keep(&self, data: PgSlice<'_, u8>) {
+    fn keep(&self, data: PgSlice<'_, u8>) {
         self.len.set(data.len());
         self.data.set(data.into_raw().cast());
     }

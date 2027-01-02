@@ -28,7 +28,7 @@ unsafe extern "C" {
 }
 use crate::f2::storage::compact::runner::f2cv_op::sift_transform_has_preagg;
 
-pub unsafe fn sift_f2d_compact_join_outputs_try(
+pub fn sift_f2d_compact_join_outputs_try(
     rel: &HostRel,
     part_id: u64,
     out: &mut [CSiftPartDesc],
@@ -99,7 +99,7 @@ fn w4b_can_freeze(part: &CSiftPartDesc, horizon: u64) -> bool {
         hs == SIFT_H_COMMITTED_OLD
     }
 }
-unsafe fn w4b_mixed_time_nulls(
+fn w4b_mixed_time_nulls(
     rel: &HostRel,
     d: &CSiftPartDesc,
     part: OpenPart<'_>,
@@ -119,7 +119,7 @@ unsafe fn w4b_mixed_time_nulls(
     Ok(mixed)
 }
 
-pub unsafe fn sift_f2d_compact_join_scratch_try(
+pub fn sift_f2d_compact_join_scratch_try(
     rel: &HostRel,
     part_id: u64,
     at_in: &[&CSiftPartDesc],
@@ -293,7 +293,7 @@ pub fn sift_f2d_cd_att_bit(attnum: i16) -> u64 {
     1u64 << ((attnum as u32) & 63)
 }
 pub fn sift_f2d_corr_row_enabled_try(rel: &HostRel) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+    {
         let meta = crate::f2::storage::build::pruning_hooks::read_col_meta_page_res(rel)?;
         Ok((meta.common.compat_flags & SIFT_F24_LOGICAL_LINEAGE) != 0 && sift_transform_has_preagg(rel))
     }

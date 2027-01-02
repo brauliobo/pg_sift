@@ -67,7 +67,7 @@ pub unsafe extern "C" fn sift_part_read_ranges(
         });
     }
 }
-pub unsafe fn sift_part_section_length(rel: &HostRel, part: &CSiftPart, tag: u16) -> u64 {
+pub fn sift_part_section_length(rel: &HostRel, part: &CSiftPart, tag: u16) -> u64 {
     unsafe {
         pg_result_out(rel.as_ptr(), 0u64, |len| {
             *len = section_of(
@@ -105,7 +105,7 @@ pub unsafe extern "C" fn sift_part_read_section(
         })
     }
 }
-pub unsafe fn sift_part_view_section<'a>(rel: &HostRel, part: &'a CSiftPart, tag: u16) -> &'a [u8] {
+pub fn sift_part_view_section<'a>(rel: &HostRel, part: &'a CSiftPart, tag: u16) -> &'a [u8] {
     unsafe {
         sift_pg_base::pg::entry::run(rel.as_ptr(), || {
             Ok(section_of(
@@ -116,7 +116,7 @@ pub unsafe fn sift_part_view_section<'a>(rel: &HostRel, part: &'a CSiftPart, tag
         })
     }
 }
-pub unsafe fn sift_part_read_section_prefix(rel: &HostRel, part: &CSiftPart, sec: &CSecDirEntry, dst: &mut [u8]) {
+pub fn sift_part_read_section_prefix(rel: &HostRel, part: &CSiftPart, sec: &CSecDirEntry, dst: &mut [u8]) {
     unsafe {
         pg_result(rel.as_ptr(), || {
             section_of(
@@ -207,7 +207,7 @@ pub unsafe extern "C" fn sift_part_open_desc(
         })
     }
 }
-pub unsafe fn sift_part_move_tail_guarded(
+pub fn sift_part_move_tail_guarded(
     rel: &sift_abi::HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
     cut: u32,
@@ -221,13 +221,13 @@ pub unsafe fn sift_part_move_tail_guarded(
         })
     }
 }
-pub unsafe fn sift_part_move_tail(
+pub fn sift_part_move_tail(
     rel: &sift_abi::HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
     cut: u32,
     to: &[CExtent],
 ) -> super::format_abi::CPartMove {
-    unsafe { sift_part_move_tail_guarded(rel, part, cut, to, None) }
+    sift_part_move_tail_guarded(rel, part, cut, to, None)
 }
 
 pub fn sift_part_slice_ranges(
@@ -238,7 +238,7 @@ pub fn sift_part_slice_ranges(
 }
 /// # Safety
 /// The caller keeps the open part and the allocation context of the copy alive for the returned borrow.
-pub unsafe fn part_section<'a>(rel: &HostRel, part: &'a CSiftPart, tag: u16) -> Result<Option<&'a [u8]>, SiftError> {
+pub fn part_section<'a>(rel: &HostRel, part: &'a CSiftPart, tag: u16) -> Result<Option<&'a [u8]>, SiftError> {
     unsafe { sift_pg_col::host::types::OpenPart::borrow(part).map(crate::storage::abi::PartViewRef::from)? }
         .section(tag)
         .map(|section| section.read(rel).map(|bytes| unsafe { &*bytes.leak() }))

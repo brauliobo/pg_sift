@@ -27,11 +27,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::host::types::PartReader;
-fn build_point_rew_dicts(
-    h: &CSiftHybridCtx<'_>,
-    pd: &CPointDir,
-    cx: &HostMemCtx,
-) -> Result<Vec<CPartDict>, SiftError> {
+fn build_point_rew_dicts(h: &CSiftHybridCtx<'_>, pd: &CPointDir, cx: &HostMemCtx) -> Result<Vec<CPartDict>, SiftError> {
     unsafe {
         let dp = &h.dp;
         let reader = PartReader::borrow(h.rel, h.in_parts[dp.dominant as usize].part.open().raw().as_ptr())?;

@@ -22,7 +22,7 @@ pub fn sift_str_own_free(o: &mut CStrOwn) {
     }
 }
 #[inline]
-pub(crate) unsafe fn run_in_arena<F>(a: &mut CArena, err: &mut CArenaErr, rewind: bool, f: F) -> bool
+pub(crate) fn run_in_arena<F>(a: &mut CArena, err: &mut CArenaErr, rewind: bool, f: F) -> bool
 where
     F: FnOnce() -> Result<(), sift_host::SiftError>,
 {
@@ -45,7 +45,7 @@ where
     }
 }
 /// The rows of the column in this granule, or its elements.
-unsafe fn chunk_values(v: &CGranuleView, col: c_int) -> Result<usize, sift_host::SiftError> {
+fn chunk_values(v: &CGranuleView, col: c_int) -> Result<usize, sift_host::SiftError> {
     let mut len = 0;
     unsafe { sift_rs_granule_chunk_len(v, col, &mut len) }?;
     Ok(len.max(0) as usize)

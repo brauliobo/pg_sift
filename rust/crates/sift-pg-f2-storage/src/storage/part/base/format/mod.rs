@@ -126,7 +126,7 @@ fn tid_envelope<'a>(indexes: impl Iterator<Item = &'a [u8]>) -> (u64, u64) {
     })
 }
 
-unsafe fn write_stream_impl(
+fn write_stream_impl(
     rel: &HostRel,
     pin: &CPartIn,
     secs: &[CSecInput],
@@ -190,7 +190,7 @@ unsafe fn write_stream_impl(
     }
 }
 
-unsafe fn part_write_header_page_impl(
+fn part_write_header_page_impl(
     rel: &HostRel,
     hdr_blk: u32,
     hdr_ver: u16,
@@ -275,12 +275,7 @@ pub(crate) fn part_write_version_impl(rel: Option<&HostRel>, fmt21_flags: u32) -
     }
     Ok(if fmt21_flags != 0 { SIFT_PARTHDR_VERSION_2_1 } else { SIFT_PARTHDR_VERSION_2_0 })
 }
-pub(super) unsafe fn part_admit_impl(
-    rel: &HostRel,
-    pin: &mut CPartIn,
-    pages: u64,
-    ninline: u32,
-) -> Result<bool, SiftError> {
+pub(super) fn part_admit_impl(rel: &HostRel, pin: &mut CPartIn, pages: u64, ninline: u32) -> Result<bool, SiftError> {
     unsafe {
         if pin.admission.is_null() {
             return Ok(true);
@@ -302,7 +297,7 @@ fn name_index(rel: &HostRel, found: SiftError) -> SiftError {
 
 /// Keeps an open part in the current memory context, in the form the C code reads.
 /// `remote` is the object that stores the part, or null when the relation does.
-unsafe fn keep_part<'a>(
+fn keep_part<'a>(
     rel: Option<&'a HostRel>,
     header: &PartHeader,
     remote: Option<PgRef<'_, sift_abi::handles::SiftTierRemote>>,
@@ -349,7 +344,7 @@ unsafe fn keep_part<'a>(
 
 fn open_part(rel: &HostRel, at: PartAt) -> Result<PgBox<'_, CSiftPart>, SiftError> {
     // SAFETY: the caller keeps the relation open.
-    unsafe {
+    {
         let header = PartHeader::open(&f2_pages(rel), at).map_err(|found| name_index(rel, found))?;
         keep_part(Some(rel), &header, None)
     }

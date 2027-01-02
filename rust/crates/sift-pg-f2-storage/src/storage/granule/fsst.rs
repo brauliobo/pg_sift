@@ -145,7 +145,7 @@ pub unsafe extern "C" fn sift_fsst_chunk_close(f: *mut CFsstChunk) {
         fr.off = ptr::null_mut();
     }
 }
-pub unsafe fn sift_rs_fsst_chunk_offsets(fr: &mut CFsstChunk, nn: u32) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_fsst_chunk_offsets(fr: &mut CFsstChunk, nn: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         if fr.all_offsets {
             return Ok(());
@@ -171,7 +171,7 @@ pub unsafe fn sift_rs_fsst_chunk_offsets(fr: &mut CFsstChunk, nn: u32) -> Result
 }
 fn ensure_fsst_clen_off(fr: &mut CFsstChunk, n: usize) -> Result<(), sift_host::SiftError> {
     if fr.clen.is_null() {
-        fr.clen = unsafe {
+        fr.clen = {
             crate::f2::storage::common::scope_alloc_t::<i64>(n + COLUMN_PADDING_BYTES / 8, false)?
                 .leak()
                 .as_mut_ptr()
@@ -179,13 +179,11 @@ fn ensure_fsst_clen_off(fr: &mut CFsstChunk, n: usize) -> Result<(), sift_host::
         };
     }
     if fr.off.is_null() {
-        fr.off = unsafe {
-            crate::f2::storage::common::scope_alloc_t::<u32>(n + 1, false)?.leak().as_mut_ptr().cast::<u32>()
-        };
+        fr.off = crate::f2::storage::common::scope_alloc_t::<u32>(n + 1, false)?.leak().as_mut_ptr().cast::<u32>();
     }
     Ok(())
 }
-unsafe fn open_fsst_chunk<'a>(c: &CChunk, f: &'a mut CFsstChunk) -> Result<&'a mut CFsstChunk, sift_host::SiftError> {
+fn open_fsst_chunk<'a>(c: &CChunk, f: &'a mut CFsstChunk) -> Result<&'a mut CFsstChunk, sift_host::SiftError> {
     unsafe {
         let ok = sift_rs_fsst_chunk_open(c, f)?;
         if !ok {
@@ -194,7 +192,7 @@ unsafe fn open_fsst_chunk<'a>(c: &CChunk, f: &'a mut CFsstChunk) -> Result<&'a m
         Ok(f)
     }
 }
-pub(crate) unsafe fn sift_rs_fsst_chunk_offsets_for(
+pub(crate) fn sift_rs_fsst_chunk_offsets_for(
     fr: &mut CFsstChunk,
     nn: u32,
     probe: Option<&[u64]>,
@@ -320,7 +318,7 @@ fn selected_offsets(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_fsst_chunk_select(
+pub(crate) fn sift_rs_fsst_chunk_select(
     cr: &CChunk,
     idx_slice: &[u32],
     mut out: StringSlots<'_>,
@@ -364,7 +362,7 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_select(
     }
 }
 /// The decoded bytes belong to the current context; null when the range is empty.
-pub unsafe fn sift_rs_fsst_chunk_range<'a>(
+pub fn sift_rs_fsst_chunk_range<'a>(
     cr: &CChunk,
     k0: c_int,
     k1: c_int,

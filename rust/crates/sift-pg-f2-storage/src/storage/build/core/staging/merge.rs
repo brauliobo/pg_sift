@@ -249,7 +249,7 @@ impl BuildStage<'_> {
         }
         self.pool.counts().add(Count::Files, 1);
         // SAFETY: `BuildStage::new` was promised that the context outlives the stage.
-        let made = unsafe { StageFile::create(self.pool.context(), None)? };
+        let made = { StageFile::create(self.pool.context(), None)? };
         Ok(Reduced { file: made, end: FilePos::default() })
     }
 
@@ -395,7 +395,7 @@ impl ClaimBoard {
             return Ok(None);
         }
         // SAFETY: `plan_claims` left the number of each part there before it let the workers go on.
-        let part = u32_at(unsafe { area.bytes(self.order.load(Ordering::Acquire), parts * 4)? }, at * 4) as usize;
+        let part = u32_at({ area.bytes(self.order.load(Ordering::Acquire), parts * 4)? }, at * 4) as usize;
         if part >= parts {
             return Err(corrupt_err(format!("sift: staged merge claimed partition {part} of {parts}")));
         }

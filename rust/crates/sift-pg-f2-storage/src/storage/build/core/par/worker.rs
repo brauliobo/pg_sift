@@ -100,7 +100,7 @@ impl StagingWorker {
         }
     }
 
-    unsafe fn take_codecs(&self, build: &mut Build<'_>, area: SharedArea, number: usize) -> Result<(), SiftError> {
+    fn take_codecs(&self, build: &mut Build<'_>, area: SharedArea, number: usize) -> Result<(), SiftError> {
         let shared = self.shared;
         // SAFETY: the leader left the codecs there before it let the workers go on, and the stage gets the copy.
         unsafe {

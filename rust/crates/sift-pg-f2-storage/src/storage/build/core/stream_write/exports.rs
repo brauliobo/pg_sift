@@ -55,7 +55,7 @@ pub(crate) fn sift_r3_part_stream_push_cursor_row<At: Copy>(
 ///
 /// # Safety
 /// `shared` must be null or live for as long as the writer, and the build must outlive it.
-pub(crate) unsafe fn sift_r3_part_stream_begin<'a>(
+pub(crate) fn sift_r3_part_stream_begin<'a>(
     build: &mut Build<'_>,
     range: usize,
     shared: Option<&'a CBuildSharedCodecs>,

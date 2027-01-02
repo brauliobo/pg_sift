@@ -34,7 +34,7 @@ pub(crate) fn chunk_release_strs_impl(c: &mut CChunk) {
     }
     chunk_close_impl(c);
 }
-pub(crate) unsafe fn validity(c: &CChunk) -> Validity<'_> {
+pub(crate) fn validity(c: &CChunk) -> Validity<'_> {
     // SAFETY: the opened chunk owns or borrows its reference and bitmap until close.
     unsafe {
         if chunk_ref_flags(c) & SIFT_CHUNK_ALL_NULL != 0 {
@@ -52,7 +52,7 @@ pub(crate) fn chunk_rank_advance_impl(
     cur_rank: &mut c_int,
     target_row: c_int,
 ) -> c_int {
-    unsafe { validity(c) }.rank(cur_word, cur_rank, target_row)
+    { validity(c) }.rank(cur_word, cur_rank, target_row)
 }
 pub(crate) fn chunk_rank_impl(c: &CChunk, row: c_int) -> c_int {
     let (mut w, mut r) = (0, 0);
@@ -339,7 +339,7 @@ pub(crate) fn chunk_ints_sel_impl(c: &CChunk, idxs: &[u32], dst: &mut [i64]) -> 
     if idxs.is_empty() {
         return Ok(());
     }
-    unsafe {
+    {
         if matches!(c.enc, SIFT_CENC_INT_FOR | SIFT_CENC_INT_DELTA | SIFT_CENC_RLE) && chunk_framed(c) {
             return sift_rs_frames_ints_sel(Frames::open(c), idxs, dst);
         }
@@ -405,7 +405,7 @@ pub fn chunk_f8_sel_impl(c: &CChunk, idx: &[u32], out: &mut [f64]) -> Result<(),
         return Ok(());
     }
     let out = out.get_mut(..idx.len()).ok_or_else(|| corrupt_err("sift: short floating point output"))?;
-    unsafe {
+    {
         match c.enc {
             SIFT_CENC_ALP_RD => open_alp_rd(c)?.decode_sel(idx, out),
             SIFT_CENC_ALP => open_alp(c)?.decode_sel(idx, out),

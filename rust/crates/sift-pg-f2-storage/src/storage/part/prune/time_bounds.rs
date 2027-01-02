@@ -36,7 +36,7 @@ fn eval_zone_probe(probe: ZoneProbe, z: &CZone, k: &CF2KeyRange, flags: u32) -> 
     }
 }
 
-unsafe fn first_true(
+fn first_true(
     rel: &sift_abi::HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
     zs: &CSecDirEntry,
@@ -99,7 +99,7 @@ pub struct SiftRsF2GranuleSpansArgs<'a0> {
     pub n_out: *mut c_int,
     pub err: &'a0 mut SiftErrBuf,
 }
-pub unsafe fn sift_rs_f2_granule_spans(
+pub fn sift_rs_f2_granule_spans(
     SiftRsF2GranuleSpansArgs { rel, part, f, ks, plan, out, cx, n_out, err }: SiftRsF2GranuleSpansArgs<'_>,
 ) -> SiftStatus {
     unsafe {

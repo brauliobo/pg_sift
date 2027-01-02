@@ -50,7 +50,7 @@ unsafe fn append<T: Copy>(
     let used = count * size_of::<T>();
     let need = used + size_of_val(items);
     // SAFETY: the caller promises it.
-    unsafe {
+    {
         if need > *cap {
             let size = need.max(*cap * 2);
             let grown = area.reserve(size)?;

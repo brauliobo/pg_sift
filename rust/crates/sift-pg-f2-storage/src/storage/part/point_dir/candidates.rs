@@ -2,7 +2,7 @@ use super::*;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::mem::{alloc_typed_in, context_ptr};
-pub unsafe fn sift_point_dir_open<'a>(
+pub fn sift_point_dir_open<'a>(
     rel: &'a sift_abi::HostRel,
     part: &'a sift_pg_col::host::types::CSiftPart,
     cx: Option<&HostMemCtx>,
@@ -140,7 +140,7 @@ fn cmp_col_val(a: &CColValue, b: &CColValue, is_str: bool) -> Ordering {
         a.i64_val().cmp(&b.i64_val())
     }
 }
-pub unsafe fn sift_point_dir_cands(
+pub fn sift_point_dir_cands(
     rel: &sift_abi::HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
     pdr: &CPointDir,
@@ -329,7 +329,7 @@ pub(crate) unsafe fn read_bucket(
 fn first_at(refs: &[u32], g: u32) -> usize {
     refs.partition_point(|&r| (r >> SIFT_POINT_ROW_BITS) < g)
 }
-pub unsafe fn sift_point_cands_rows(pcr: &CPointCands, g: u32, rows: &mut [u16]) -> c_int {
+pub fn sift_point_cands_rows(pcr: &CPointCands, g: u32, rows: &mut [u16]) -> c_int {
     unsafe {
         let refs = if pcr.n == 0 || pcr.rref.is_null() {
             &[]
@@ -348,7 +348,7 @@ pub unsafe fn sift_point_cands_rows(pcr: &CPointCands, g: u32, rows: &mut [u16])
         n as c_int
     }
 }
-pub unsafe fn sift_point_cands_next(pcr: &CPointCands, g: u32) -> u32 {
+pub fn sift_point_cands_next(pcr: &CPointCands, g: u32) -> u32 {
     unsafe {
         let refs = if pcr.n == 0 || pcr.rref.is_null() {
             &[]
@@ -359,7 +359,7 @@ pub unsafe fn sift_point_cands_next(pcr: &CPointCands, g: u32) -> u32 {
         if i < refs.len() { refs[i] >> SIFT_POINT_ROW_BITS } else { u32::MAX }
     }
 }
-pub unsafe fn sift_point_cands_verify(
+pub fn sift_point_cands_verify(
     pcr: &CPointCands,
     v: &crate::f2::storage::abi::granule::CGranuleView,
     rows: &mut [u16],

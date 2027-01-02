@@ -121,12 +121,12 @@ impl Drop for HotBlockGuard {
 
 type CacheCtx = *mut c_void;
 
-unsafe extern "C" fn sfbs_blk_cache_oldest_cb(_ctx: CacheCtx) -> u64 {
+extern "C" fn sfbs_blk_cache_oldest_cb(_ctx: CacheCtx) -> u64 {
     let lru_old = SFBS_BLK_CACHE.with(|c| c.borrow().oldest_tick());
     lru_old.min(HOT_BLK_TICK.with(Cell::get))
 }
 
-unsafe extern "C" fn sfbs_blk_cache_evict_one_cb(_ctx: CacheCtx) -> bool {
+extern "C" fn sfbs_blk_cache_evict_one_cb(_ctx: CacheCtx) -> bool {
     if SFBS_BLK_CACHE.with(|c| c.borrow_mut().evict_one()) {
         return true;
     }
@@ -137,13 +137,13 @@ unsafe extern "C" fn sfbs_blk_cache_evict_one_cb(_ctx: CacheCtx) -> bool {
     false
 }
 
-unsafe extern "C" fn sfbs_blk_cache_evict_all_cb(_ctx: CacheCtx) {
+extern "C" fn sfbs_blk_cache_evict_all_cb(_ctx: CacheCtx) {
     hot_clear();
     LZ4_COMP_SCRATCH.with(|s| s.set(Vec::new()));
     SFBS_BLK_CACHE.with(|c| c.borrow_mut().clear());
 }
 
-unsafe extern "C" fn sfbs_blk_cache_bytes_cb(_ctx: CacheCtx) -> usize {
+extern "C" fn sfbs_blk_cache_bytes_cb(_ctx: CacheCtx) -> usize {
     SFBS_BLK_CACHE.with(|c| c.borrow().total_bytes()) + HOT_BLK_BYTES.with(Cell::get)
 }
 
@@ -157,7 +157,7 @@ static SFBS_BLK_CACHE_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
     ctx: ptr::null_mut(),
 });
 
-unsafe extern "C" fn sfbs_blk_cache_inval_cb(hashvalue: u32) {
+extern "C" fn sfbs_blk_cache_inval_cb(hashvalue: u32) {
     if hashvalue == 0 {
         hot_clear();
     } else if let Some(hot) = HOT_BLK.with(Cell::take) {

@@ -2,14 +2,14 @@ pub mod eval;
 pub use self::eval::{sift_granule_filter_compressed_live_a, sift_r3_granule_filter_compressed_live};
 use super::*;
 use sift_pg_base::guard::opt_slice;
-pub(super) unsafe fn predicate_bytes(p: &CColPred, index: usize) -> &[u8] {
+pub(super) fn predicate_bytes(p: &CColPred, index: usize) -> &[u8] {
     let value = unsafe { &*p.vals.add(index) };
     let data = core::ptr::with_exposed_provenance::<u8>(value.v_bits as usize);
     unsafe { opt_slice(data, value.len as usize) }
 }
 fn fsst_needle_make(t: &crate::codec::SiftFsst, needle: &[u8], is_prefix: bool) -> Result<CFsstNeedle, SiftError> {
     let nlen = needle.len() as u32;
-    let enc = unsafe { scope_alloc(2 * needle.len() + 2, false)?.leak().as_mut_ptr() }.cast::<u8>();
+    let enc = { scope_alloc(2 * needle.len() + 2, false)?.leak().as_mut_ptr() }.cast::<u8>();
     let mut raw = nlen;
     let elen = unsafe {
         let tptr = core::ptr::from_ref(t).cast();
@@ -46,15 +46,15 @@ impl Drop for FsstPredicate {
 }
 
 impl FsstPredicate {
-    pub unsafe fn leak<'a>(self) -> Result<&'a mut CFsstPredCache, SiftError> {
+    pub fn leak<'a>(self) -> Result<&'a mut CFsstPredCache, SiftError> {
         let mut header = ScopeSlice::zeroed(1)?;
         header[0] = self.cache;
         core::mem::forget(self);
-        Ok(unsafe { &mut header.leak()[0] })
+        Ok({ &mut header.leak()[0] })
     }
 }
 
-pub unsafe fn fsst_pred_prepare_impl(fsst: &crate::codec::SiftFsst, p: &CColPred) -> Result<FsstPredicate, SiftError> {
+pub fn fsst_pred_prepare_impl(fsst: &crate::codec::SiftFsst, p: &CColPred) -> Result<FsstPredicate, SiftError> {
     unsafe {
         let set = p.op == (SIFT_COL_CMP_IN as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32);
         let n = if set { p.nvals } else { 1 };
@@ -102,7 +102,7 @@ pub unsafe fn fsst_pred_prepare_impl(fsst: &crate::codec::SiftFsst, p: &CColPred
         Ok(prepared)
     }
 }
-unsafe fn fsst_set_contains(fc: &CFsstPredCache, s: &[u8]) -> bool {
+fn fsst_set_contains(fc: &CFsstPredCache, s: &[u8]) -> bool {
     unsafe {
         let h = fsst_hash(s);
         let mut at = h & fc.ht_mask;
@@ -133,7 +133,7 @@ fn dense_and(probe: &mut [u64], live: Option<&[u64]>) {
     }
 }
 
-unsafe fn fsst_rows(f: &CFsstChunk, enc_s: &[u8], hi: i64, probe: &[u64], dense: &mut [u64], tail_s: &[u8]) -> bool {
+fn fsst_rows(f: &CFsstChunk, enc_s: &[u8], hi: i64, probe: &[u64], dense: &mut [u64], tail_s: &[u8]) -> bool {
     let elen = enc_s.len() as u32;
     let tail_len = tail_s.len() as u32;
     unsafe {
@@ -170,7 +170,7 @@ unsafe fn fsst_rows(f: &CFsstChunk, enc_s: &[u8], hi: i64, probe: &[u64], dense:
         any
     }
 }
-unsafe fn fsst_each_dense(
+fn fsst_each_dense(
     cp: &CCfiltPred,
     f: &mut CFsstChunk,
     nn: u32,
@@ -227,7 +227,7 @@ unsafe fn fsst_each_dense(
     }
     Ok(any)
 }
-unsafe fn fsst_set_dense(
+fn fsst_set_dense(
     cp: &CCfiltPred,
     f: &mut CFsstChunk,
     nn: u32,
@@ -285,12 +285,7 @@ unsafe fn fsst_set_dense(
         res
     }
 }
-unsafe fn fsst_dense(
-    cp: &CCfiltPred,
-    c: &CChunk,
-    dense_live: Option<&[u64]>,
-    dense: &mut [u64],
-) -> Result<c_int, SiftError> {
+fn fsst_dense(cp: &CCfiltPred, c: &CChunk, dense_live: Option<&[u64]>, dense: &mut [u64]) -> Result<c_int, SiftError> {
     unsafe {
         let p = &*cp.pred;
         if !matches!(
@@ -323,7 +318,7 @@ unsafe fn fsst_dense(
         Ok(dense_result_live(dense, None, nn, nn))
     }
 }
-unsafe fn validity_words(c: &CChunk, valid: &mut [u64]) {
+fn validity_words(c: &CChunk, valid: &mut [u64]) {
     let nrows = c.nrows as u32;
     let nw = (nrows as usize).div_ceil(64);
     valid[..nw].fill(0);
@@ -334,7 +329,7 @@ unsafe fn validity_words(c: &CChunk, valid: &mut [u64]) {
         valid[nw - 1] &= (1u64 << (nrows & 63)) - 1;
     }
 }
-unsafe fn dense_live_make(c: &CChunk, live: &[u64], dense_live: &mut [u64]) -> u32 {
+fn dense_live_make(c: &CChunk, live: &[u64], dense_live: &mut [u64]) -> u32 {
     let nrows = c.nrows as u32;
     let nw = (nrows as usize).div_ceil(64);
     dense_live.fill(0);
@@ -344,7 +339,9 @@ unsafe fn dense_live_make(c: &CChunk, live: &[u64], dense_live: &mut [u64]) -> u
         return dense_live[..nw].iter().map(|w| w.count_ones()).sum();
     }
     let mut valid = [0u64; SIFT_CFILT_WORDS];
-    unsafe { validity_words(c, &mut valid) };
+    {
+        validity_words(c, &mut valid)
+    };
     let (mut n, mut rank) = (0u32, 0u32);
     for (w, &vw) in valid.iter().enumerate().take(nw) {
         let mut bits = live[w] & vw;

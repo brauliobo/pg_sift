@@ -12,7 +12,7 @@ use sift_host::pg_consts::{
     XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE,
 };
 use sift_pg_base::pg::frame::global as pg_global;
-pub unsafe extern "C" fn sift_stage_epoch() -> u64 {
+pub extern "C" fn sift_stage_epoch() -> u64 {
     STAGE_EPOCH.load(Ordering::Relaxed)
 }
 pub unsafe extern "C" fn sift_part_spec_stamp(spec: *mut sift_abi::handles::SiftAggSpec) {
@@ -127,10 +127,7 @@ pub fn sift_r3_stage_discard(rel: &HostRel) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub fn sift_r3_stage_get(
-    rel: &HostRel,
-    spec: &CSiftPartSpec,
-) -> Result<core::ptr::NonNull<CTxnStage>, SiftError> {
+pub fn sift_r3_stage_get(rel: &HostRel, spec: &CSiftPartSpec) -> Result<core::ptr::NonNull<CTxnStage>, SiftError> {
     unsafe {
         if let Some(st) = stage_of(rel) {
             if (spec.r#gen != 0 && st.spec.r#gen == spec.r#gen) || same_part_spec(&st.spec, spec) {

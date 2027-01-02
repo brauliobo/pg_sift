@@ -106,7 +106,7 @@ pub fn place_hashed_rows(
     }
     Ok(overflow)
 }
-pub unsafe fn sift_rs_f2_tid_dir_granules(
+pub fn sift_rs_f2_tid_dir_granules(
     rel: &HostRel,
     pin: &mut CSiftF2PartPin,
     tid: u64,

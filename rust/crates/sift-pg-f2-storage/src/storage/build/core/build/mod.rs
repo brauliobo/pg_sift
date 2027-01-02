@@ -184,7 +184,7 @@ impl<'r> Build<'r> {
     ///
     /// # Safety
     /// What is `shared` and `stats` must outlive the build.
-    pub unsafe fn begin_stage(
+    pub fn begin_stage(
         &mut self,
         (spills_at_once, est_bytes): (bool, usize),
         shared: Option<SharedStage<'r>>,
@@ -201,7 +201,7 @@ impl<'r> Build<'r> {
             self.outs = Some(Outs::own(self.ranges.len())?);
         }
         // SAFETY: the relation is open for as long as the build, which owns the context; the caller promises the rest.
-        self.stage = Some(unsafe { BuildStage::new((self.index, self.rel), plan, shared, stats, self.cx)? });
+        self.stage = Some({ BuildStage::new((self.index, self.rel), plan, shared, stats, self.cx)? });
         sift_r3_st_stats_set_cur(Some(stats));
         Ok(())
     }
@@ -258,7 +258,7 @@ impl<'r> Build<'r> {
             ..CManifestEdit::new_zeroed()
         };
         // SAFETY: the index is open, and the edit points to live parts.
-        unsafe { sift_r3_bld_manifest_commit_try(self.index, &edit) }
+        sift_r3_bld_manifest_commit_try(self.index, &edit)
     }
 
     /// Marks rows of the parts of `range` as deleted.

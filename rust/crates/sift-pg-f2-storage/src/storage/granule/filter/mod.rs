@@ -67,15 +67,15 @@ impl DictPredicate {
     pub fn cache(&self) -> &CR3DictPredCache {
         &self.cache
     }
-    pub unsafe fn leak<'a>(self) -> Result<&'a mut CR3DictPredCache, SiftError> {
+    pub fn leak<'a>(self) -> Result<&'a mut CR3DictPredCache, SiftError> {
         let mut header = ScopeSlice::zeroed(1)?;
         header[0] = self.cache;
         core::mem::forget(self);
-        Ok(unsafe { &mut header.leak()[0] })
+        Ok({ &mut header.leak()[0] })
     }
 }
 
-pub unsafe fn dict_pred_prepare_impl(
+pub fn dict_pred_prepare_impl(
     p: &CColPred,
     dict: sift_pg_col::host::types::part::StrDict<'_>,
 ) -> Result<DictPredicate, SiftError> {
@@ -244,7 +244,7 @@ pub unsafe fn dict_pred_prepare_impl(
         Ok(prepared)
     }
 }
-pub unsafe fn cfilt_compile_impl(cp: &mut CCfiltPred, def: &CR3ColDef, p: &CColPred) -> Result<bool, SiftError> {
+pub fn cfilt_compile_impl(cp: &mut CCfiltPred, def: &CR3ColDef, p: &CColPred) -> Result<bool, SiftError> {
     unsafe {
         sift_pg_base::guard::opt_slice_mut((cp as *mut CCfiltPred).cast::<u8>(), core::mem::size_of::<CCfiltPred>())
             .fill(0);
@@ -392,7 +392,7 @@ fn frame_is_live(live: Option<&[u64]>, base: u32, nn: u32) -> bool {
     let w1 = (w0 + (GRANULE_FRAME_ROWS as usize >> 6)).min((nn as usize).div_ceil(64));
     live[w0..w1].iter().any(|&word| word != 0)
 }
-unsafe fn float_dense(
+fn float_dense(
     c: &CChunk,
     test: &CCTest,
     live: Option<&[u64]>,

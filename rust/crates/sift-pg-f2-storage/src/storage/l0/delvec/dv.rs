@@ -82,8 +82,8 @@ pub(super) fn xmax_bounds(g: &CDvGran, next: u64) -> (u64, u64) {
 pub(super) fn merge_rows(g: &mut CDvGran, base: Option<&CDvGran>, m: &[Tup]) -> Result<(), SiftError> {
     let bnd = base.map_or(0, |b| b.ndead.max(0) as usize);
     let cap = (bnd + m.len()).max(1);
-    g.rows = unsafe { scope_alloc(cap * 2, false)?.leak().as_mut_ptr() }.cast();
-    g.xmax = unsafe { scope_alloc(cap * core::mem::size_of::<CDvXmaxEntry>(), false)?.leak().as_mut_ptr() }.cast();
+    g.rows = { scope_alloc(cap * 2, false)?.leak().as_mut_ptr() }.cast();
+    g.xmax = { scope_alloc(cap * core::mem::size_of::<CDvXmaxEntry>(), false)?.leak().as_mut_ptr() }.cast();
     let (br, bx_raw, out_r, out_x_raw) = unsafe {
         let (br, bx) = match base {
             Some(b) => (raw_slice(b.rows, bnd), raw_slice(b.xmax, bnd)),
@@ -260,7 +260,7 @@ impl<'r> DvWalk<'r> {
     pub(crate) fn begin(rel: &HostRel, desc: &CSiftPartDesc, granule_rows: &'r [u16]) -> Result<Self, SiftError> {
         let (part_gen, dv_gen) = (desc.part_gen, desc.dv_gen);
         let stream = read_stream_impl(rel, desc)?;
-        let tail = NonNull::new(unsafe { scope_alloc(size_of::<CDv>(), true)?.leak().as_mut_ptr() }.cast::<CDv>());
+        let tail = NonNull::new({ scope_alloc(size_of::<CDv>(), true)?.leak().as_mut_ptr() }.cast::<CDv>());
         let mut walk = Self {
             dv_gen,
             granule_rows,

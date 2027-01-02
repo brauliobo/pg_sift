@@ -70,7 +70,7 @@ pub(super) fn eval_cf_cc_live_stats(
         Ok(handled)
     }
 }
-pub(super) unsafe fn numeric_dense(
+pub(super) fn numeric_dense(
     cp: &CCfiltPred,
     c: &CChunk,
     live: Option<&[u64]>,
@@ -159,7 +159,7 @@ fn dict_probe_bits(
     }
     Ok(())
 }
-unsafe fn dict_eval_matches(
+fn dict_eval_matches(
     handle: &sift_codec::CcChunk<'_>,
     dc: &CR3DictPredCache,
     live: Option<&[u64]>,
@@ -182,7 +182,7 @@ unsafe fn dict_eval_matches(
     }
     Ok(dense_result_live(dense, live, nn, live_nn))
 }
-pub(super) unsafe fn dict_dense(
+pub(super) fn dict_dense(
     cp: &CCfiltPred,
     c: &CChunk,
     live: Option<&[u64]>,

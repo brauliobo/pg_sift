@@ -6,11 +6,11 @@ pub mod granule;
 #[cfg(feature = "host-pg")]
 pub mod granule_gp;
 #[cfg(feature = "host-pg")]
+mod hybrid;
+#[cfg(feature = "host-pg")]
 pub mod plain;
 #[cfg(feature = "host-pg")]
 pub mod structs;
-#[cfg(feature = "host-pg")]
-mod hybrid;
 #[cfg(feature = "host-pg")]
 pub mod views;
 #[cfg(feature = "host-pg")]

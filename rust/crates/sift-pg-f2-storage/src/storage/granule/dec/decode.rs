@@ -16,7 +16,7 @@ fn fill_str_range<'a>(
     Ok(())
 }
 #[inline]
-unsafe fn chunk_body(c: &CChunk) -> &[u8] {
+fn chunk_body(c: &CChunk) -> &[u8] {
     unsafe { sift_pg_base::guard::opt_slice(c.body.cast::<u8>(), c.body_len as usize) }
 }
 pub fn chunk_strs_own_impl(
@@ -140,7 +140,7 @@ pub fn chunk_strs_own_impl(
     }
 }
 pub(crate) fn chunk_block_strs_own_impl(c: &CChunk) -> Result<(ScopeSlice<u32>, ScopeSlice<u8>), SiftError> {
-    unsafe {
+    {
         if chunk_framed(c) {
             return sift_rs_frames_block_strs(Frames::open(c));
         }

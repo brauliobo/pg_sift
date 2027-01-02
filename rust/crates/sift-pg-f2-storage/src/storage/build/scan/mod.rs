@@ -268,7 +268,7 @@ pub(crate) fn scan_part_preds_impl(
     }
     Ok(true)
 }
-pub(crate) unsafe fn load_pred_chunks_impl(
+pub(crate) fn load_pred_chunks_impl(
     rel: &sift_abi::HostRel,
     s: &sift_abi::HostF2Scan,
     schema: &CSiftColSchema,
@@ -279,7 +279,7 @@ pub(crate) unsafe fn load_pred_chunks_impl(
     let np = info.npreds.max(0) as usize;
     let mut pcols = Vec::with_capacity(np);
     let mut pnleaves = Vec::with_capacity(np);
-    for p in unsafe { info.predicates() } {
+    for p in { info.predicates() } {
         pcols.push(p.col);
         pnleaves.push(scan_col_flags(schema, p.col, Some(p)).0);
     }
@@ -288,7 +288,7 @@ pub(crate) unsafe fn load_pred_chunks_impl(
     let chunks = collect_pred_chunks(&pcols, &pnleaves, decided, ld);
     load_chunks_and_stat(rel, s, lg, &chunks)
 }
-pub(crate) unsafe fn load_payload_chunks_impl(
+pub(crate) fn load_payload_chunks_impl(
     rel: &sift_abi::HostRel,
     s: &sift_abi::HostF2Scan,
     lg: &mut CSiftLazyGranule,

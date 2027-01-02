@@ -231,7 +231,7 @@ pub unsafe extern "C" fn sift_f2_key_set(
         })
     }
 }
-pub unsafe fn sift_rs_f2_key_set(
+pub fn sift_rs_f2_key_set(
     rel: &HostRel,
     f: &CSiftF2Rel,
     preds: &[CColPred],
@@ -289,7 +289,7 @@ pub unsafe extern "C" fn sift_f2_key_set_union(
 fn key_range_at(ks: &CF2KeySet, i: usize) -> &CF2KeyRange {
     if (ks.n as usize) > SIFT_F2_MAX_RANGES { unsafe { &*ks.extra.overflow.add(i) } } else { &ks.range[i] }
 }
-pub unsafe fn sift_rs_f2_row_key_range(
+pub fn sift_rs_f2_row_key_range(
     spec: &crate::abi::sift_types::CSiftPartSpec,
     cells: &[crate::abi::sift_types::CSiftCell],
     rr: &mut CF2KeyRange,

@@ -153,7 +153,9 @@ impl RowBufGranuleReader<'_> {
                 let value = place.err().unwrap_or(&null_cell);
                 for i in 0..at.len() {
                     // SAFETY: the value of a missing column is readable.
-                    { rb.set_host_cell(c, first + i, value)? };
+                    {
+                        rb.set_host_cell(c, first + i, value)?
+                    };
                 }
                 return Ok(None);
             }
@@ -245,7 +247,9 @@ impl CRowBuf {
         self.reserve(at.len())?;
         let mut tids = vec![0u64; n.max(1)];
         // SAFETY: the array has room for the rows of the granule.
-        unsafe { sift_rs_granule_tids_head(from.view.as_raw(), &mut tids[..n])? };
+        {
+            sift_rs_granule_tids_head(from.view.as_raw(), &mut tids[..n])?
+        };
         self.set_heads(&tids[at.clone()], versions);
         let mut starts = vec![None; self.columns()];
         for (c, starts) in starts.iter_mut().enumerate() {
@@ -443,7 +447,7 @@ impl RowBufGuard {
     /// The arrays of `spec` have an entry for each of its columns, and the current context outlives the buffer.
     pub fn new(spec: &CSiftPartSpec, name: &CStr) -> Result<Self, SiftError> {
         // SAFETY: the caller promises it.
-        unsafe { CRowBuf::create(spec, name).map(Self) }
+        CRowBuf::create(spec, name).map(Self)
     }
     pub(crate) fn leak<'a>(self) -> &'a mut CRowBuf {
         unsafe { &mut *core::mem::ManuallyDrop::new(self).0.as_ptr() }

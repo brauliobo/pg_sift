@@ -3,31 +3,123 @@
 #[path = "../../sift-pg-base/tests/common/no_server.rs"]
 mod no_server;
 
-use core::mem::size_of;
+use core::mem::{offset_of, size_of};
 use sift_f2_compact::compact_digest_wire_types::CTransformColDigest;
 use sift_f2_compact::hybrid_emit::{ExcRaw, RangeZoneRaw, RowVerRaw, TStrideRaw, ZoneRaw};
-use sift_f2_wire::daymask::{DaymaskBuilder, SiftDaymaskGran};
+use sift_f2_wire::daymask::DaymaskBuilder;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::base::{CColPred, CVariantExcSummary};
 use sift_pg_f2_storage::storage::abi::structs::{CSiftHybridOutGran, CSiftPreaggSecHdr};
-use sift_pg_f2_storage::storage::meta::daymask::sift_daymask_open;
+use sift_pg_f2_storage::storage::meta::daymask::{SiftDaymaskC, sift_daymask_open};
 use sift_pg_f2_storage::storage::part::pull_prune::abi::{
     CSiftColPrune, CSiftDaymask, CSiftF2PullPrune, CSiftLazyGranule,
+};
+
+const _: () = {
+    assert!(size_of::<CSiftHybridOutGran>() == 352);
+    assert!(offset_of!(CSiftHybridOutGran, is_pass) == 0);
+    assert!(offset_of!(CSiftHybridOutGran, has_lineage_src) == 1);
+    assert!(offset_of!(CSiftHybridOutGran, has_col_lineage) == 2);
+    assert!(offset_of!(CSiftHybridOutGran, remapped) == 3);
+    assert!(offset_of!(CSiftHybridOutGran, key_cut) == 4);
+    assert!(offset_of!(CSiftHybridOutGran, km_broken) == 5);
+    assert!(offset_of!(CSiftHybridOutGran, src_part) == 6);
+    assert!(offset_of!(CSiftHybridOutGran, src_g) == 8);
+    assert!(offset_of!(CSiftHybridOutGran, spilled) == 12);
+    assert!(offset_of!(CSiftHybridOutGran, col_diff_bloom) == 16);
+    assert!(offset_of!(CSiftHybridOutGran, out_col_digests) == 24);
+    assert!(offset_of!(CSiftHybridOutGran, epoch_id) == 32);
+    assert!(offset_of!(CSiftHybridOutGran, gd) == 40);
+    assert!(offset_of!(CSiftHybridOutGran, tix) == 104);
+    assert!(offset_of!(CSiftHybridOutGran, tid_end) == 128);
+    assert!(offset_of!(CSiftHybridOutGran, key_lo) == 132);
+    assert!(offset_of!(CSiftHybridOutGran, key_hi) == 172);
+    assert!(offset_of!(CSiftHybridOutGran, rec) == 216);
+    assert!(offset_of!(CSiftHybridOutGran, zones) == 224);
+    assert!(offset_of!(CSiftHybridOutGran, tids) == 232);
+    assert!(offset_of!(CSiftHybridOutGran, vers) == 240);
+    assert!(offset_of!(CSiftHybridOutGran, tstrides) == 248);
+    assert!(offset_of!(CSiftHybridOutGran, ntstrides) == 256);
+    assert!(offset_of!(CSiftHybridOutGran, rz) == 264);
+    assert!(offset_of!(CSiftHybridOutGran, nrz) == 272);
+    assert!(offset_of!(CSiftHybridOutGran, excs) == 280);
+    assert!(offset_of!(CSiftHybridOutGran, nexcs) == 288);
+    assert!(offset_of!(CSiftHybridOutGran, rew_pa_sec) == 296);
+    assert!(offset_of!(CSiftHybridOutGran, rew_pa_len) == 304);
+    assert!(offset_of!(CSiftHybridOutGran, rew_skip_sec) == 312);
+    assert!(offset_of!(CSiftHybridOutGran, rew_skip_len) == 320);
+    assert!(offset_of!(CSiftHybridOutGran, derived_sec) == 328);
+    assert!(offset_of!(CSiftHybridOutGran, derived_len) == 336);
+    assert!(offset_of!(CSiftHybridOutGran, spill_off) == 344);
+
+    assert!(size_of::<CSiftDaymask>() == 32 && size_of::<CSiftDaymask>() == size_of::<SiftDaymaskC>());
+    assert!(offset_of!(CSiftDaymask, grans) == 0 && offset_of!(CSiftDaymask, grans) == offset_of!(SiftDaymaskC, grans));
+    assert!(
+        offset_of!(CSiftDaymask, payload) == 8
+            && offset_of!(CSiftDaymask, payload) == offset_of!(SiftDaymaskC, payload)
+    );
+    assert!(
+        offset_of!(CSiftDaymask, ngranules) == 16
+            && offset_of!(CSiftDaymask, ngranules) == offset_of!(SiftDaymaskC, ngranules)
+    );
+    assert!(
+        offset_of!(CSiftDaymask, payload_len) == 20
+            && offset_of!(CSiftDaymask, payload_len) == offset_of!(SiftDaymaskC, payload_len)
+    );
+    assert!(offset_of!(CSiftDaymask, col) == 24 && offset_of!(CSiftDaymask, col) == offset_of!(SiftDaymaskC, col));
+    assert!(
+        offset_of!(CSiftDaymask, is_usec) == 26
+            && offset_of!(CSiftDaymask, is_usec) == offset_of!(SiftDaymaskC, is_usec)
+    );
+
+    assert!(size_of::<CSiftColPrune>() == 104);
+    assert!(offset_of!(CSiftColPrune, preds) == 0 && offset_of!(CSiftColPrune, npreds) == 8);
+    assert!(offset_of!(CSiftColPrune, any) == 12 && offset_of!(CSiftColPrune, nkids) == 16);
+    assert!(offset_of!(CSiftColPrune, kids) == 24 && offset_of!(CSiftColPrune, range_head) == 32);
+    assert!(offset_of!(CSiftColPrune, range_type) == 36 && offset_of!(CSiftColPrune, sip) == 40);
+    assert!(offset_of!(CSiftColPrune, set) == 48 && offset_of!(CSiftColPrune, nset) == 56);
+    assert!(offset_of!(CSiftColPrune, key_col) == 60 && offset_of!(CSiftColPrune, sip_stats) == 64);
+    assert!(offset_of!(CSiftColPrune, has_safe_guard) == 72 && offset_of!(CSiftColPrune, safe_allow_inf) == 73);
+    assert!(offset_of!(CSiftColPrune, safe_type) == 76 && offset_of!(CSiftColPrune, safe_col) == 80);
+    assert!(offset_of!(CSiftColPrune, safe_lo) == 88 && offset_of!(CSiftColPrune, safe_hi) == 96);
+
+    assert!(size_of::<CSiftLazyGranule>() == 104);
+    assert!(offset_of!(CSiftLazyGranule, part) == 0 && offset_of!(CSiftLazyGranule, gd) == 8);
+    assert!(offset_of!(CSiftLazyGranule, rec) == 72 && offset_of!(CSiftLazyGranule, loaded) == 80);
+    assert!(offset_of!(CSiftLazyGranule, base) == 88 && offset_of!(CSiftLazyGranule, prefix_len) == 96);
+    assert!(offset_of!(CSiftLazyGranule, nchunks) == 100);
+
+    assert!(size_of::<CSiftF2PullPrune>() == 3616);
+    assert!(offset_of!(CSiftF2PullPrune, index) == 0 && offset_of!(CSiftF2PullPrune, npred) == 8);
+    assert!(offset_of!(CSiftF2PullPrune, pred) == 16 && offset_of!(CSiftF2PullPrune, nzone_tests) == 24);
+    assert!(offset_of!(CSiftF2PullPrune, zone_tests) == 32 && offset_of!(CSiftF2PullPrune, nelem) == 40);
+    assert!(offset_of!(CSiftF2PullPrune, elem) == 48 && offset_of!(CSiftF2PullPrune, possible) == 56);
+    assert!(offset_of!(CSiftF2PullPrune, router) == 64 && offset_of!(CSiftF2PullPrune, cf) == 72);
+    assert!(offset_of!(CSiftF2PullPrune, cf_ok) == 80 && offset_of!(CSiftF2PullPrune, psets) == 88);
+    assert!(offset_of!(CSiftF2PullPrune, keys) == 96 && offset_of!(CSiftF2PullPrune, plan) == 1912);
+    assert!(offset_of!(CSiftF2PullPrune, win) == 3280 && offset_of!(CSiftF2PullPrune, part) == 3320);
+    assert!(offset_of!(CSiftF2PullPrune, zs) == 3328 && offset_of!(CSiftF2PullPrune, dir) == 3336);
+    assert!(offset_of!(CSiftF2PullPrune, nspans) == 3344 && offset_of!(CSiftF2PullPrune, span) == 3348);
+    assert!(offset_of!(CSiftF2PullPrune, next) == 3352 && offset_of!(CSiftF2PullPrune, spans) == 3360);
+    assert!(offset_of!(CSiftF2PullPrune, end) == 3496 && offset_of!(CSiftF2PullPrune, zones) == 3504);
+    assert!(offset_of!(CSiftF2PullPrune, zone_by_leaf) == 3512 && offset_of!(CSiftF2PullPrune, part_cf) == 3520);
+    assert!(offset_of!(CSiftF2PullPrune, skip) == 3528 && offset_of!(CSiftF2PullPrune, sq) == 3536);
+    assert!(offset_of!(CSiftF2PullPrune, elem_dict_none) == 3544 && offset_of!(CSiftF2PullPrune, exc) == 3552);
+    assert!(offset_of!(CSiftF2PullPrune, nexc) == 3560 && offset_of!(CSiftF2PullPrune, patch) == 3568);
+    assert!(offset_of!(CSiftF2PullPrune, npatch) == 3576 && offset_of!(CSiftF2PullPrune, daymask) == 3584);
+    assert!(offset_of!(CSiftF2PullPrune, dm_use) == 3592 && offset_of!(CSiftF2PullPrune, dm_lo) == 3600);
+    assert!(offset_of!(CSiftF2PullPrune, dm_hi) == 3608);
 };
 
 #[test]
 fn hybrid_out_gran_safe_accessors_handle_null_negative_and_valid_slices() {
     let mut og: CSiftHybridOutGran = FromZeros::new_zeroed();
-    assert_eq!(og.nrows(), 0);
-    assert_eq!(og.data_len(), 0);
-    assert!(!og.has_rec());
     assert!(og.rec_bytes().is_none());
     assert!(og.rec_prefix(4).is_none());
     assert!(og.tids().is_empty());
     assert!(og.zones(3).is_empty());
     assert!(og.zones_raw(3).is_empty());
     assert!(og.excs().is_empty());
-    assert!(og.exc_summaries().is_empty());
     assert!(og.range_zones().is_empty());
     assert!(og.tstrides().is_empty());
     assert!(og.vers().is_empty());
@@ -45,15 +137,8 @@ fn hybrid_out_gran_safe_accessors_handle_null_negative_and_valid_slices() {
     let mut tstrides: [TStrideRaw; 1] = [[6u8; 16]];
     let mut vers: [RowVerRaw; 2] = [[7u8; 8], [8u8; 8]];
     let mut digests = [CTransformColDigest::default(); 2];
-    let mut pa_hdr = CSiftPreaggSecHdr {
-        magic: 0,
-        version: 0,
-        ncubes: 0,
-        ngranules: 0,
-        flags: 0x5a,
-        cubes_off: 0,
-        dist_off: 0,
-    };
+    let mut pa_hdr =
+        CSiftPreaggSecHdr { magic: 0, version: 0, ncubes: 0, ngranules: 0, flags: 0x5a, cubes_off: 0, dist_off: 0 };
     let mut skip = [9u8, 8, 7];
     let derived = [4u8, 3, 2, 1];
 
@@ -77,7 +162,6 @@ fn hybrid_out_gran_safe_accessors_handle_null_negative_and_valid_slices() {
     og.derived_sec = derived.as_ptr().cast();
     og.derived_len = derived.len() as u64;
 
-    assert!(og.has_rec());
     assert_eq!(og.rec_bytes(), Some(rec.as_slice()));
     assert_eq!(og.rec_prefix(4), Some(&rec[..4]));
     assert!(og.rec_prefix(7).is_none());
@@ -100,7 +184,6 @@ fn hybrid_out_gran_safe_accessors_handle_null_negative_and_valid_slices() {
     og.nrz = 2;
     og.rew_pa_len = size_of::<CSiftPreaggSecHdr>() as u64;
     assert_eq!(og.excs().len(), 1);
-    assert_eq!(og.exc_summaries().len(), 1);
     assert_eq!(og.range_zones().len(), 2);
     assert_eq!(og.rew_pa_hdr().unwrap().flags, 0x5a);
 }
@@ -121,28 +204,9 @@ fn pull_prune_daymask_col_prune_and_lazy_granule_accessors() {
         _pad0: [0; 5],
     };
     assert_eq!(dm.col_idx(), 4);
-    assert_eq!(dm.col_usize(), 4);
-    assert_eq!(dm.ngranules(), 1);
-    assert_eq!(dm.grans().len(), 1);
-    assert!(dm.granule(0).is_some());
-    assert!(dm.granule(1).is_none());
-    assert_eq!(dm.payload().len(), opened.payload_len as usize);
     assert!(dm.overlaps(0, 100, 100));
     assert!(!dm.overlaps(0, 101, 101));
     assert!(dm.overlaps(0, 102, 105));
-
-    let empty_dm = CSiftDaymask {
-        grans: core::ptr::null(),
-        payload: core::ptr::null(),
-        ngranules: 4,
-        payload_len: 8,
-        col: 0,
-        is_usec: false,
-        _pad0: [0; 5],
-    };
-    assert!(empty_dm.grans().is_empty());
-    assert!(empty_dm.payload().is_empty());
-    let _: &[SiftDaymaskGran] = empty_dm.grans();
 
     let mut preds = [CColPred::default(); 2];
     preds[0].col = 2;
@@ -160,7 +224,6 @@ fn pull_prune_daymask_col_prune_and_lazy_granule_accessors() {
     root.has_safe_guard = true;
     root.safe_col = 6;
     assert_eq!(root.kids().len(), 1);
-    assert_eq!(root.set_keys(), &set_keys);
     assert!(root.has_set());
     assert!(!root.has_sip());
     assert!(!root.has_range_head());
@@ -177,25 +240,17 @@ fn pull_prune_daymask_col_prune_and_lazy_granule_accessors() {
     assert!(neg_prune.kids().is_empty());
 
     let mut loaded = [false, true, false];
-    let mut rec = [0xabu8; 12];
     let mut lg = CSiftLazyGranule::default();
-    assert!(lg.part().is_none());
     assert!(lg.loaded().is_empty());
-    assert!(lg.rec_bytes().is_none());
     assert!(!lg.has_chunk(-1));
     assert!(!lg.has_chunk(0));
     lg.loaded = loaded.as_mut_ptr();
     lg.nchunks = loaded.len() as u32;
-    lg.rec = rec.as_mut_ptr().cast();
-    lg.gd.data_len = rec.len() as u32;
     assert!(lg.has_chunk(0));
     assert!(!lg.has_chunk(3));
     assert!(!lg.is_chunk_loaded(0));
     assert!(lg.is_chunk_loaded(1));
     assert!(!lg.is_chunk_loaded(9));
-    lg.loaded_mut()[2] = true;
-    assert!(lg.is_chunk_loaded(2));
-    assert_eq!(lg.rec_bytes(), Some(rec.as_slice()));
 
     let mut pr: CSiftF2PullPrune = FromZeros::new_zeroed();
     assert!(pr.index().is_none());
@@ -207,7 +262,7 @@ fn pull_prune_daymask_col_prune_and_lazy_granule_accessors() {
     assert!(pr.patch().is_empty());
     assert!(pr.spans().is_empty());
     assert!(pr.daymask().is_none());
-    assert!(pr.granule_dir().is_empty());
+    assert!(pr.granule_desc(0).is_none());
     assert!(pr.zone_for_granule(0, 0).is_none());
 
     let mut spans = [[0u32, 3], [5, 8], [10, 14]];

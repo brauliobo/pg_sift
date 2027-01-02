@@ -290,7 +290,7 @@ impl SinkHost for PgCompact<'_> {
             // SAFETY: the dictionaries are those of the part just written, kept until `end_sink`.
             let _guard = merging.contexts.switch_to_all();
             let (part, own) =
-                unsafe { crate::storage::build::compact_hooks::sift_compact_open_input(rel, &pending, part_id)? };
+                { crate::storage::build::compact_hooks::sift_compact_open_input(rel, &pending, part_id)? };
             let dicts = crate::storage::granule::part::read_exports::part_codec_dicts(rel, part)?;
             merging.adopted = AdoptedDicts { dicts, cx: unsafe { own.into_raw().as_ref() } };
         }
@@ -409,7 +409,9 @@ impl GranuleHost for PgCompact<'_> {
         };
         let rb = &*rows;
         // SAFETY: as above.
-        { sift_corr_row_diff_after_fold(corr_buf, before.as_ref(), &*rb, part_gen, g, row0, dead) };
+        {
+            sift_corr_row_diff_after_fold(corr_buf, before.as_ref(), &*rb, part_gen, g, row0, dead)
+        };
         let bytes = sift_compact_row_bytes_of(&rows);
         Ok((rows, bytes))
     }

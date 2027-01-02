@@ -787,7 +787,7 @@ pub(crate) fn run_hand_off_host(
                 }
             })
         },
-        || { pg_try(move || sift_f2_maint_queue_rewrites(rel, &mr, backpressure)) },
+        || pg_try(move || sift_f2_maint_queue_rewrites(rel, &mr, backpressure)),
     )
 }
 

@@ -244,7 +244,7 @@ pub fn part_open_rs(
     part_gen: u64,
     part_id: u32,
 ) -> Result<sift_pg_base::pg::PgBox<'_, CSiftPart>, SiftError> {
-    unsafe { sift_r3_part_open(rel, header_blk, part_gen, part_id) }
+    sift_r3_part_open(rel, header_blk, part_gen, part_id)
 }
 /// Opens a part for its only holder: reads keep what they decoded in it.
 pub fn part_open_desc_rs<'r>(

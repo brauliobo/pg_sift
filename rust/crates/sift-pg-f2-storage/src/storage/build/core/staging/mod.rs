@@ -216,7 +216,7 @@ pub struct BuildStage<'r> {
 impl<'r> BuildStage<'r> {
     /// # Safety
     /// Shared memory must stay attached through the merge.
-    pub unsafe fn new(
+    pub fn new(
         (index, rel): (&'r HostRel, &'r CSiftF2Rel),
         plan: StagePlan,
         shared: Option<SharedStage<'r>>,
@@ -230,7 +230,7 @@ impl<'r> BuildStage<'r> {
             PoolShape { parts: plan.parts, buckets: plan.buckets(), limit: plan.pool(), build_budget: plan.budget };
         let seed = shared.as_ref().map_or(0, |shared| shared.worker) as u64 + 1;
         // SAFETY: the caller promises it.
-        let pool = unsafe { SlicePool::new(shape, shared, cx, counts)? };
+        let pool = { SlicePool::new(shape, shared, cx, counts)? };
         let scratch = rows_budget()?;
         // SAFETY: the relation is open.
         let (summary, keys) =

@@ -97,7 +97,7 @@ pub(super) static TABLE: StorageHost = StorageHost {
     sift_part_open: crate::f2::storage::part::base::format::format_exports::tail::sift_part_open,
     sift_part_read_section: crate::f2::storage::part::base::api::sift_part_read_section,
     sift_part_section: crate::f2::storage::part::base::api::sift_part_section,
-    sift_r3_f2_validate_concurrent: |heap, index, info, snapshot, state, build, out_blocks, err| unsafe {
+    sift_r3_f2_validate_concurrent: |heap, index, info, snapshot, state, build, out_blocks, err| {
         crate::f2::storage::build::core::validate::sift_r3_f2_validate_concurrent(
             crate::f2::storage::build::core::validate::SiftR3F2ValidateConcurrentArgs {
                 heap: heap.as_ptr(),
@@ -117,15 +117,13 @@ pub(super) static TABLE: StorageHost = StorageHost {
     sift_r3_mcxt_current: crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current,
     sift_r3_mcxt_switch: crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch,
     sift_r3_part_open: crate::f2::storage::part::base::format::format_exports::tail::sift_r3_part_open,
-    sift_r3_part_open_desc: |rel, desc, id| unsafe {
-        crate::f2::storage::part::base::sift_r3_part_open_desc(rel, &desc, id)
-    },
+    sift_r3_part_open_desc: |rel, desc, id| crate::f2::storage::part::base::sift_r3_part_open_desc(rel, &desc, id),
     sift_r3_part_read_section: crate::f2::storage::part::base::api::sift_r3_part_read_section,
     sift_r3_part_read_section_bytes: crate::f2::storage::part::base::api::sift_r3_part_read_section_bytes,
     exc_payload_one: crate::f2::storage::granule::core::exc_payload_one,
     sift_rs_granule_frame_f8: crate::f2::storage::granule::codes::sift_rs_granule_frame_f8,
     sift_rs_granule_frame_ref: crate::f2::storage::granule::codes::sift_rs_granule_frame_ref,
-    sift_rs_granule_frame_str: |v, col, frame| unsafe {
+    sift_rs_granule_frame_str: |v, col, frame| {
         let strings = crate::f2::storage::granule::codes::sift_rs_granule_frame_str(v, col, frame)?;
         let count = strings.len() as i32;
         Ok((strings.offsets.leak().as_mut_ptr(), strings.bytes.leak().as_mut_ptr().cast(), count))

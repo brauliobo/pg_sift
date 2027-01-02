@@ -277,7 +277,7 @@ fn end_subtransaction(is_abort: bool, own: u32, parent: u32) {
 }
 /// # Safety
 /// Called by PostgreSQL before the backend exits.
-unsafe extern "C" fn on_exit(_code: c_int, _arg: usize) {
+extern "C" fn on_exit(_code: c_int, _arg: usize) {
     owned_release_where(0, |_| true);
 }
 /// # Safety

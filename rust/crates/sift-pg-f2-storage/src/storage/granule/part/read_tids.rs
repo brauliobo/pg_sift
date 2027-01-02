@@ -50,7 +50,7 @@ fn decode_tids(
     (view.rec, view.len, view.hdr) = (rec.as_mut_ptr().cast(), rec.len() as u32, rec.as_ptr().cast());
     let tids = &mut tids[..usize::from(gd.nrows)];
     // SAFETY: the view holds the header and the `_tid` chunk; `tids` takes a row address for each row.
-    unsafe { sift_rs_granule_tids_head(&view, tids) }
+    sift_rs_granule_tids_head(&view, tids)
 }
 pub(super) fn read_tids(
     rel: &HostRel,

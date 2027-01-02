@@ -116,13 +116,13 @@ fn str_cmp_and_chunk_filter_masks() {
         dict: ptr::null(),
     };
     // SAFETY: `cv` is valid.
-    assert_eq!(unsafe { decoded_bytes(&cv, 10, None) }, 90);
+    assert_eq!({ decoded_bytes(&cv, 10, None) }, 90);
     cv.kind = 0;
     let lengths = [2, 5, 7];
     cv.slen = lengths.as_ptr();
-    assert_eq!(unsafe { decoded_bytes(&cv, 3, None) }, 29);
-    assert_eq!(unsafe { decoded_bytes(&cv, 3, Some(&[0, 2])) }, 19);
-    assert_eq!(unsafe { decoded_bytes(&cv, 3, Some(&[])) }, 0);
+    assert_eq!({ decoded_bytes(&cv, 3, None) }, 29);
+    assert_eq!({ decoded_bytes(&cv, 3, Some(&[0, 2])) }, 19);
+    assert_eq!({ decoded_bytes(&cv, 3, Some(&[])) }, 0);
 }
 
 #[test]

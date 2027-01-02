@@ -452,7 +452,7 @@ impl<'a> RangeSplit<'a> {
 
 fn has_dead_rows(deletes: &CDv, granule: u32) -> bool {
     // SAFETY: the deletes of a part are read as a whole.
-    unsafe { sift_dv_granule(deletes, granule) }.is_some_and(|granule| granule.ndead > 0)
+    { sift_dv_granule(deletes, granule) }.is_some_and(|granule| granule.ndead > 0)
 }
 
 fn rows_of(granules: &[CGranuleDesc], first: u32, len: u32) -> u64 {

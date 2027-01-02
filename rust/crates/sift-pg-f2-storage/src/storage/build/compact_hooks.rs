@@ -149,7 +149,7 @@ pub(crate) struct CompactRanges<'a> {
 }
 
 impl<'a> CompactRanges<'a> {
-    pub(crate) unsafe fn open(
+    pub(crate) fn open(
         rel: &'a HostRel,
         part_id: u32,
         spec: &sift_pg_base::abi::CSiftPartSpec,
@@ -249,7 +249,7 @@ pub(crate) fn ranges_overlap(
         Ok(found)
     }
 }
-pub(crate) unsafe fn open_maint_part<'a>(
+pub(crate) fn open_maint_part<'a>(
     rel: &HostRel,
     d: &CSiftPartDesc,
     part_id: u32,
@@ -261,7 +261,7 @@ pub(crate) unsafe fn open_maint_part<'a>(
         sift_pg_col::host::types::OpenPart::borrow(part).map(crate::storage::abi::PartViewRef::from)
     }
 }
-pub(crate) unsafe fn sift_compact_open_input<'a>(
+pub(crate) fn sift_compact_open_input<'a>(
     rel: &HostRel,
     d: &CSiftPartDesc,
     part_id: u32,
@@ -281,7 +281,7 @@ pub fn sift_f2d_compact_release_outputs_try(
     part_id: u64,
     out: &mut [CSiftPartDesc],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
+    {
         for slot in out {
             let d = *slot;
             if d.header_blk == INVALID_BLOCK_NUMBER {

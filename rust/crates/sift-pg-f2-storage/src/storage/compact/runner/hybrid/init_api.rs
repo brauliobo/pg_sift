@@ -49,13 +49,7 @@ fn dict_range(ds: Option<&CSiftPartDicts>, col: c_int, kind: u8) -> Option<(u64,
         Some((entry.off, entry.len))
     }
 }
-fn part_codec_entry_matches(
-    rel: &HostRel,
-    a: PartViewRef<'_>,
-    b: PartViewRef<'_>,
-    col: c_int,
-    kind: u8,
-) -> bool {
+fn part_codec_entry_matches(rel: &HostRel, a: PartViewRef<'_>, b: PartViewRef<'_>, col: c_int, kind: u8) -> bool {
     unsafe {
         let da = sift_part_dicts(rel, &*a.open().raw().as_ptr());
         let db = sift_part_dicts(rel, &*b.open().raw().as_ptr());

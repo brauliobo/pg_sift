@@ -65,6 +65,6 @@ fn granule_batch(rows: &Rows, lent: &LentRows<'_>, span: Range<usize>) -> Result
 fn encode(to: &mut CStringInfoData, granule: &CGranuleIn) -> Result<(), SiftError> {
     sb_append(to, &[0; SIFT_L0_BATCH_HDR_SIZE])?;
     // SAFETY: the arrays of `granule` hold its rows.
-    let _ = unsafe { sift_rs_granule_encode(to, granule) }?;
+    let _ = { sift_rs_granule_encode(to, granule) }?;
     Ok(())
 }

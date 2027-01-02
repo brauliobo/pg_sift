@@ -87,7 +87,7 @@ pub(crate) fn with_open_part<T>(
     part_gen: u64,
     read: impl for<'a> FnOnce(PartViewRef<'a>) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
-    let mut part = unsafe { sift_r3_part_open(rel, header_blk, part_gen, 0) }?;
+    let mut part = { sift_r3_part_open(rel, header_blk, part_gen, 0) }?;
     read(unsafe { sift_pg_col::host::types::OpenPart::borrow(ptr::from_mut(&mut *part))? }.into())
 }
 pub(crate) fn find_lineage_ref_try(

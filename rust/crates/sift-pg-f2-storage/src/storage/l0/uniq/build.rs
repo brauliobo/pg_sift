@@ -64,7 +64,7 @@ impl<'a> KeySort<'a> {
     ///
     /// # Safety
     /// The sort lives no longer than the current context and than `coordinate`.
-    pub unsafe fn new(
+    pub fn new(
         table: &'a HostRel,
         index: &'a HostRel,
         participants: c_int,

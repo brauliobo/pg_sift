@@ -73,10 +73,7 @@ pub fn sift_transform_encode_inline<'a>(d: &mut CSiftTransformDraft, ngranules: 
         })
     }
 }
-pub fn sift_transform_prepare_batch(
-    rel: &sift_abi::HostRel,
-    drafts: &[CSiftTransformDraft],
-) -> CSiftTransformPrepared {
+pub fn sift_transform_prepare_batch(rel: &sift_abi::HostRel, drafts: &[CSiftTransformDraft]) -> CSiftTransformPrepared {
     unsafe {
         sift_xform_pg_visit(17);
         if drafts.is_empty() {

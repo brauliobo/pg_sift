@@ -104,7 +104,9 @@ pub(super) fn dv_v2_dirty_granules_impl(
     nwords: usize,
     dirty_bits: Option<&mut [u64]>,
 ) -> Result<Option<u32>, SiftError> {
-    { sift_r3_dv_phase_visit(2) };
+    {
+        sift_r3_dv_phase_visit(2)
+    };
     dv_read_coverage_impl(rel, d, |bits, _| {
         let words = bits.as_chunks::<8>().0.iter().copied().map(u64::from_ne_bytes).take(nwords);
         if let Some(dirty) = dirty_bits.filter(|_| !bits.is_empty()) {

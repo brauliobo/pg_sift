@@ -115,7 +115,9 @@ pub fn sift_rs_del_apply_dv_delta(
     append: &CDvAppend,
     updated: &mut Vec<CSiftPartDesc>,
 ) -> Result<(), sift_host::SiftError> {
-    { sift_r3_dv_write_delta(rel, d, append)? };
+    {
+        sift_r3_dv_write_delta(rel, d, append)?
+    };
     let sflags = u32::from(SIFT_PART_DESC_DV_TAIL_KNOWN | SIFT_PART_DESC_HAS_DELTA_TAIL);
     if let Some(section_flags) = dv_delta_updated_section_flags(d.section_flags, sflags, SIFT_PART_DESC_DV_META.into())
     {

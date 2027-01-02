@@ -130,7 +130,7 @@ impl Build<'_> {
     ///
     /// # Safety
     /// `chunk` in `area` and `files` must be those that the leader shares.
-    pub unsafe fn fuse_attach(
+    pub fn fuse_attach(
         &mut self,
         area: super::staging::SharedArea,
         chunk: u64,
@@ -138,7 +138,7 @@ impl Build<'_> {
         who: c_int,
     ) -> Result<(), SiftError> {
         // SAFETY: the caller promises it, and the relations are open.
-        self.fuse = unsafe { sift_r3_bs_fuse_attach_try(self.heap, self.index, area, chunk, files, who)? };
+        self.fuse = sift_r3_bs_fuse_attach_try(self.heap, self.index, area, chunk, files, who)?;
         ATTACHED.set(self.fuse);
         // SAFETY: the callback only ends summaries that are still attached.
         guard(|| unsafe { pg::before_shmem_exit(Some(leave_attached), pg::Datum::default()) })?;

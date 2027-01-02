@@ -127,7 +127,9 @@ pub unsafe fn slab_wide_extents(rel: &HostRel, part_id: u64, head: u32) -> Resul
             return Ok(Vec::new());
         };
         let (spec, mut rows) = (&store.spec, new_rows(&store.spec)?);
-        unsafe { read_slab(rel, part_id, head, spec, None, &Pick::default(), Some(&mut rows))? };
+        {
+            read_slab(rel, part_id, head, spec, None, &Pick::default(), Some(&mut rows))?
+        };
         extents_of(rel, release, &rows, |_, _| true)
     }
 }

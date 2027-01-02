@@ -33,8 +33,7 @@ pub(super) static TABLE: L0Host = L0Host {
     l0_pace_pay: crate::f2::storage::l0::ops::pg::l0::pace_pay,
     slab_tids: crate::f2::storage::l0::ops::slab::slab_tids,
     sift_r3_pdel_idx_build: |tids| {
-        crate::f2::storage::l0::del::pend::sift_r3_pdel_idx_build(tids)
-            .map(|p| core::ptr::from_mut(p.leak()).cast())
+        crate::f2::storage::l0::del::pend::sift_r3_pdel_idx_build(tids).map(|p| core::ptr::from_mut(p.leak()).cast())
     },
     sift_r3_pend_del_read_chain: |rel, part_id, head| {
         use crate::f2::storage::l0::del;

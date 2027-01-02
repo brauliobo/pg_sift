@@ -78,7 +78,6 @@ pub(crate) fn sift_rs_hyb_emit_assemble_meta<'a>(
         .collect();
     let mut outs_meta = Vec::with_capacity(ngr);
     for og in grans {
-        let view = og.view();
         outs_meta.push(EmitOutGranMeta {
             is_pass: og.is_pass,
             src_part: og.src_part,
@@ -86,10 +85,10 @@ pub(crate) fn sift_rs_hyb_emit_assemble_meta<'a>(
             gd_flags: u32::from(og.gd.flags),
             gd_nrows: og.gd.nrows,
             zones: og.zones(nc),
-            excs: view.excs,
-            rzs: view.range_zones,
-            tstrides: view.tstrides,
-            vers: view.vers,
+            excs: og.excs(),
+            rzs: og.range_zones(),
+            tstrides: og.tstrides(),
+            vers: og.vers(),
         });
     }
     let asm = assemble_emit_granule_meta(&ins_meta, &outs_meta, nc, has_tstride);
@@ -199,12 +198,7 @@ fn splice_skip(
         })
     })
 }
-fn splice_col_stats(
-    cins: &[HybridInput<'_>],
-    cgrs: &[CSiftHybridOutGran],
-    ncols: u16,
-    dicts: &HybridDicts,
-) -> Vec<u8> {
+fn splice_col_stats(cins: &[HybridInput<'_>], cgrs: &[CSiftHybridOutGran], ncols: u16, dicts: &HybridDicts) -> Vec<u8> {
     let np = cins.len();
     let ng = cgrs.len() as u32;
     let nc = usize::from(ncols);

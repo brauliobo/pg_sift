@@ -131,7 +131,7 @@ impl CompactWalkHost for PgMaintHost<'_, '_> {
 
     fn l0_crowded(&mut self) -> Result<bool, SiftError> {
         let rel = self.ctx.rel;
-        pg_try(move || { sift_f2_l0_crowded(rel) })
+        pg_try(move || sift_f2_l0_crowded(rel))
     }
 
     fn pacer_defer_p2(&mut self) -> Result<bool, SiftError> {

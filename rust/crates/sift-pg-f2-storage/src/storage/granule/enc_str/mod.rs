@@ -43,7 +43,7 @@ const UUID_PREFIX_MAX: usize = 8;
 pub(crate) fn xp_len(col: &CColIn, i: usize) -> u32 {
     col_in_xplen(col, i + 1).last().copied().unwrap_or_default()
 }
-unsafe fn cc_encode_strs_to_sb(
+fn cc_encode_strs_to_sb(
     out: &mut CStringInfoData,
     off: &[u32],
     bytes: &[u8],
@@ -61,7 +61,7 @@ struct Strings<'a> {
     n: usize,
 }
 impl<'a> Strings<'a> {
-    unsafe fn borrow(col: &'a CColIn, n: c_int) -> Self {
+    fn borrow(col: &'a CColIn, n: c_int) -> Self {
         Self { col, n: n as usize }
     }
     fn get(self, i: usize) -> Option<&'a [u8]> {
@@ -111,7 +111,7 @@ impl<'a> Strings<'a> {
     }
 }
 
-unsafe fn put_dict(
+fn put_dict(
     s: &mut CStringInfoData,
     strings: Strings<'_>,
     code: &[u32],
@@ -157,7 +157,7 @@ unsafe fn put_dict(
         res
     }
 }
-unsafe fn put_inline(
+fn put_inline(
     s: &mut CStringInfoData,
     mut sp: Option<&mut CChunkSplices>,
     strings: Strings<'_>,
@@ -169,18 +169,20 @@ unsafe fn put_inline(
         sb_append(s, &off.to_ne_bytes())?;
     }
     for value in strings.values() {
-        unsafe { chunk_bytes_impl(s, sp.as_deref_mut(), value)? };
+        {
+            chunk_bytes_impl(s, sp.as_deref_mut(), value)?
+        };
     }
-    unsafe { chunk_pad8_impl(s, sp) }
+    chunk_pad8_impl(s, sp)
 }
-unsafe fn put_block_frames(
+fn put_block_frames(
     s: &mut CStringInfoData,
     nn: c_int,
     offsets: &[u32],
     bytes: &[u8],
     pol: &SiftCcPolicy,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         sift_rs_frames_put(s, nn, |frame, first, count| {
             let start = first as usize;
             let base = offsets[start];
@@ -200,12 +202,7 @@ unsafe fn put_block_frames(
         })
     }
 }
-unsafe fn put_block(
-    s: &mut CStringInfoData,
-    strings: Strings<'_>,
-    nn: c_int,
-    opt: &CChunkOpts,
-) -> Result<u16, SiftError> {
+fn put_block(s: &mut CStringInfoData, strings: Strings<'_>, nn: c_int, opt: &CChunkOpts) -> Result<u16, SiftError> {
     unsafe {
         let mut off = vec![0u32; nn as usize + 1];
         let mut total = 0u64;
@@ -309,12 +306,7 @@ fn put_fsst_payload(
     }
     Ok(())
 }
-unsafe fn put_fsst(
-    s: &mut CStringInfoData,
-    strings: Strings<'_>,
-    nn: c_int,
-    opt: &CChunkOpts,
-) -> Result<bool, SiftError> {
+fn put_fsst(s: &mut CStringInfoData, strings: Strings<'_>, nn: c_int, opt: &CChunkOpts) -> Result<bool, SiftError> {
     unsafe {
         let samples: Vec<_> = strings.values().collect();
         let raw = samples.iter().map(|v| v.len() as u64).sum::<u64>();
@@ -352,20 +344,15 @@ pub(crate) fn fsst_beats_block(fsst_len: usize, block_len: usize, tier: c_int, b
         block_len * 4 > fsst_len * 3
     }
 }
-unsafe fn put_cold_strs(
-    s: &mut CStringInfoData,
-    strings: Strings<'_>,
-    nn: c_int,
-    opt: &CChunkOpts,
-) -> Result<u16, SiftError> {
+fn put_cold_strs(s: &mut CStringInfoData, strings: Strings<'_>, nn: c_int, opt: &CChunkOpts) -> Result<u16, SiftError> {
     let mut block = crate::f2::storage::granule::enc::sb_zeroed();
     let mut fsst = crate::f2::storage::granule::enc::sb_zeroed();
     let r = (|| {
         sb_init(&mut block)?;
         sb_init(&mut fsst)?;
-        let mods = unsafe { put_block(&mut block, strings, nn, opt)? };
+        let mods = { put_block(&mut block, strings, nn, opt)? };
         let use_fsst = opt.alg >= 0
-            && unsafe { put_fsst(&mut fsst, strings, nn, opt)? }
+            && { put_fsst(&mut fsst, strings, nn, opt)? }
             && fsst_beats_block(fsst.len as usize, block.len as usize, opt.tier, (mods & SIFT_ENC_FRAMED) != 0);
         if use_fsst {
             sb_append_raw(s, unsafe { sift_pg_base::guard::opt_slice(fsst.data, fsst.len as usize) })?;
@@ -379,7 +366,7 @@ unsafe fn put_cold_strs(
     sb_free(&mut fsst);
     r
 }
-unsafe fn put_part_fsst(
+fn put_part_fsst(
     s: &mut CStringInfoData,
     strings: Strings<'_>,
     nn: c_int,

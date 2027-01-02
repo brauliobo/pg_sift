@@ -324,14 +324,12 @@ pub(crate) fn dvb_finish_impl(
         Ok(data)
     }
 }
-pub(super) fn serialize_dv(
-    dv: &CDv,
-    dir: &[CGranuleDesc],
-    ops: &CDvOps,
-) -> Result<crate::host::HostBytes, SiftError> {
+pub(super) fn serialize_dv(dv: &CDv, dir: &[CGranuleDesc], ops: &CDvOps) -> Result<crate::host::HostBytes, SiftError> {
     let mut b = CDvBuilder::new(ops, dv.ngranules, dv.part_gen, dv.dv_gen);
     for granule in unsafe { sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty.max(0) as usize) } {
-        { dvb_gran_impl(&mut b, granule)? };
+        {
+            dvb_gran_impl(&mut b, granule)?
+        };
     }
     dvb_finish_impl(&mut b, dir)
 }
@@ -465,7 +463,7 @@ fn dv_write_streams_body_impl<'a>(
         flush_q(&q, &mut nq)
     }
 }
-pub unsafe extern "C" fn sift_dvb_new(ops: &CDvOps, ngranules: u32, part_gen: u64, dv_gen: u64) -> *mut CDvBuilder<'_> {
+pub extern "C" fn sift_dvb_new(ops: &CDvOps, ngranules: u32, part_gen: u64, dv_gen: u64) -> *mut CDvBuilder<'_> {
     Box::into_raw(Box::new(CDvBuilder::new(ops, ngranules, part_gen, dv_gen)))
 }
 pub unsafe extern "C" fn sift_dvb_gran(p_0: *mut CDvBuilder<'_>, p_1: *const CDvGran) {

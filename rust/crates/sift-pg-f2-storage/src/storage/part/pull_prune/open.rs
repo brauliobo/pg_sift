@@ -1,7 +1,7 @@
 use super::*;
 use crate::f2::storage::meta::key_marks::HeldKeyMarks;
 use sift_pg_base::pg::mem::alloc_typed;
-pub unsafe fn sift_rs_f2_pull_prune_open(
+pub fn sift_rs_f2_pull_prune_open(
     prr: &mut CSiftF2PullPrune,
     index: &sift_abi::HostRel,
     pin: &mut CSiftF2PartPin,
@@ -75,7 +75,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             z.mark_leaves(&mut pruned_leaf);
         }
         if let Some(dmr) = prr.daymask() {
-            let dm_col = dmr.col_usize();
+            let dm_col = usize::from(dmr.col);
             if dm_col < pruned_leaf.len() {
                 pruned_leaf[dm_col] = true;
             }
@@ -253,11 +253,7 @@ pub(super) fn zones_rule_out(
         let elems = pr.elems();
         let psets = pr.psets.cast::<u8>();
         for k in from..(from + n) {
-            let p = if k < npred {
-                preds.get(k as usize)
-            } else {
-                elems.get((k - npred) as usize)
-            };
+            let p = if k < npred { preds.get(k as usize) } else { elems.get((k - npred) as usize) };
             let (Some(pr_ref), Some(zone)) = (p, pr.zone_for_granule(k as usize, g)) else {
                 continue;
             };
@@ -265,7 +261,15 @@ pub(super) fn zones_rule_out(
             let cdef = cols.add(pr_ref.col as usize).cast();
             let pset = psets.add((k as usize) * SIFT_PRED_SET_SIZE).cast();
             let mut verdict: c_int = 0;
-            sift_f2d_zone_verdict_try(cdef, ptr::from_ref(pr_ref), ptr::from_ref(zone), nrows, exc, pset, &mut verdict)?;
+            sift_f2d_zone_verdict_try(
+                cdef,
+                ptr::from_ref(pr_ref),
+                ptr::from_ref(zone),
+                nrows,
+                exc,
+                pset,
+                &mut verdict,
+            )?;
             if verdict == Z_NONE {
                 return Ok(true);
             }
@@ -274,7 +278,7 @@ pub(super) fn zones_rule_out(
     }
 }
 /// The next granule that the filters do not rule out.
-pub unsafe fn sift_rs_f2_pull_prune_next(
+pub fn sift_rs_f2_pull_prune_next(
     prr: &mut CSiftF2PullPrune,
     stats: &mut CSiftF2PullStats,
 ) -> Result<Option<u32>, sift_host::SiftError> {
@@ -329,9 +333,7 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
                 && let Some(dmr) = prr.daymask()
             {
                 let dm_col = dmr.col_idx();
-                if !prr.has_exc(at, dm_col, true)
-                    && !prr.has_exc(at, dm_col, false)
-                    && !dmr.overlaps(at, dm_lo, dm_hi)
+                if !prr.has_exc(at, dm_col, true) && !prr.has_exc(at, dm_col, false) && !dmr.overlaps(at, dm_lo, dm_hi)
                 {
                     zskip = true;
                 }

@@ -112,7 +112,7 @@ pub unsafe extern "C" fn sift_f2_exc_has(ex: *const CVariantExcSummary, nex: c_i
     let slice = unsafe { sift_pg_base::guard::opt_slice(ex, nex.max(0) as usize) };
     exc_find_idx(slice, g, col).is_some()
 }
-pub unsafe fn sift_rs_f2_scan_pin<'a>(
+pub fn sift_rs_f2_scan_pin<'a>(
     rel: &'a HostRel,
     d: &CPartDesc,
     part_id: u32,
@@ -155,7 +155,7 @@ pub unsafe fn sift_f2_exc_blocks_pred(
     }
 }
 
-pub unsafe fn sift_rs_f2_exc_blocks_pred(
+pub fn sift_rs_f2_exc_blocks_pred(
     rel: &HostRel,
     pin: Option<&mut CSiftF2PartPin>,
     part: Option<&sift_pg_col::host::types::CSiftPart>,
@@ -217,7 +217,7 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
     }
 }
 
-pub unsafe fn sift_rs_f2_exc_blocks_part_pred(
+pub fn sift_rs_f2_exc_blocks_part_pred(
     rel: &HostRel,
     part: Option<&sift_pg_col::host::types::CSiftPart>,
     def: Option<&CColDef>,
@@ -225,7 +225,7 @@ pub unsafe fn sift_rs_f2_exc_blocks_part_pred(
     ex: &[CVariantExcSummary],
     col: c_int,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+    {
         if ex.is_empty() {
             return Ok(false);
         }
@@ -260,7 +260,7 @@ pub unsafe fn sift_rs_f2_exc_blocks_part_pred(
         Ok(blocked)
     }
 }
-unsafe fn classify_exc_lazy<'a>(
+fn classify_exc_lazy<'a>(
     rel: &'a HostRel,
     part: &'a sift_pg_col::host::types::CSiftPart,
     gdir: &mut Option<sift_pg_base::pg::PgSlice<'a, CGranuleDesc>>,
@@ -277,7 +277,7 @@ unsafe fn classify_exc_lazy<'a>(
     let (tm, fl) = unsafe { sift_f2d_part_classify_exc_try(rel, part, dir.as_ptr(), granule, col)? };
     Ok(ExcClassEntry { tag_mask: tm, flags: fl, pad: 0 })
 }
-unsafe fn pin_read_optional_sec<'a>(
+fn pin_read_optional_sec<'a>(
     rel: &'a HostRel,
     pin: &CSiftF2PartPin,
     tag: u16,
@@ -287,7 +287,7 @@ unsafe fn pin_read_optional_sec<'a>(
         Ok(sift_f2d_part_read_sec_try(reader, tag)?.filter(|b| !b.is_empty()))
     }
 }
-pub unsafe fn sift_rs_f2_exc_has_wide_blob(
+pub fn sift_rs_f2_exc_has_wide_blob(
     rel: &HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
 ) -> Result<bool, sift_host::SiftError> {
@@ -315,7 +315,7 @@ pub unsafe fn sift_rs_f2_exc_has_wide_blob(
         Ok(found)
     }
 }
-pub unsafe fn sift_rs_f2_pin_exc<'a>(
+pub fn sift_rs_f2_pin_exc<'a>(
     rel: &HostRel,
     state: &'a mut CSiftF2PartPin,
 ) -> Result<&'a [CVariantExcSummary], sift_host::SiftError> {
@@ -334,7 +334,7 @@ pub unsafe fn sift_rs_f2_pin_exc<'a>(
         Ok(state.exceptions().unwrap_or_default())
     }
 }
-pub unsafe fn sift_rs_f2_pin_zones<'a>(
+pub fn sift_rs_f2_pin_zones<'a>(
     rel: &HostRel,
     state: &'a mut CSiftF2PartPin,
     leaf: c_int,
@@ -382,7 +382,7 @@ pub unsafe fn sift_rs_f2_pin_zones<'a>(
         Ok(Some(sift_pg_base::guard::opt_slice(z, ng as usize)))
     }
 }
-pub unsafe fn sift_rs_f2_pin_point<'a>(
+pub fn sift_rs_f2_pin_point<'a>(
     rel: &HostRel,
     state: &'a mut CSiftF2PartPin,
 ) -> Result<Option<&'a sift_abi::handles::SiftPointDir>, sift_host::SiftError> {
@@ -398,7 +398,7 @@ pub unsafe fn sift_rs_f2_pin_point<'a>(
         Ok(state.point.cast::<sift_abi::handles::SiftPointDir>().as_ref())
     }
 }
-pub unsafe fn sift_rs_f2_pin_range_zone<'a>(
+pub fn sift_rs_f2_pin_range_zone<'a>(
     rel: &HostRel,
     state: &'a mut CSiftF2PartPin,
     g: u32,
@@ -449,7 +449,7 @@ pub unsafe fn pin_dyn_part<'a>(
         Ok(PgOwned::<DynPart>::from_opaque(part)?.into_mut().map(|part| &*part))
     }
 }
-pub unsafe fn sift_rs_f2_pin_daymask<'a>(
+pub fn sift_rs_f2_pin_daymask<'a>(
     rel: &HostRel,
     state: &'a mut CSiftF2PartPin,
 ) -> Result<Option<&'a sift_abi::handles::SiftDaymask>, sift_host::SiftError> {

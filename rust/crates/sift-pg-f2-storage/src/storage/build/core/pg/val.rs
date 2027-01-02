@@ -193,7 +193,7 @@ pub unsafe fn sift_r3_val_mq_create_receivers_try(parts: *mut c_void, workers: c
         }
     })?)
 }
-pub unsafe fn sift_r3_val_launch_workers_try(ldr: &mut CParLeader) -> Result<c_int, SiftError> {
+pub fn sift_r3_val_launch_workers_try(ldr: &mut CParLeader) -> Result<c_int, SiftError> {
     Ok(sift_pg_base::pg::guard(|| unsafe {
         (crate::host::bindings().crt.sift_par_launch_workers)(ptr::from_mut(ldr).cast())
     })?)

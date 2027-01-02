@@ -161,7 +161,7 @@ crate::records! {
     SiftSecBlockHdr { magic, version, alg, block_size, nblocks, raw_len, dir_crc32c, reserved }
     SiftSecBlockDesc { off, comp_len, raw_len, crc32c, alg, flags }
 }
-unsafe fn compress_section_blocked(
+fn compress_section_blocked(
     sec: &mut CCrcSecInput,
     alg: c_int,
     cxp: &mut Option<PgMemCtx<'_>>,

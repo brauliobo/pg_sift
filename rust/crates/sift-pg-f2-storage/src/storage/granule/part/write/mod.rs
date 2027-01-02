@@ -305,7 +305,7 @@ fn part_dict_encs(rows: &CRows) -> Result<Option<ScopeSlice<Option<PgRef<'_, CR3
         Ok(Some(slots))
     }
 }
-pub(crate) unsafe fn part_put_str_dict_impl(
+pub(crate) fn part_put_str_dict_impl(
     sec: &mut CPartBuf,
     c: c_int,
     d: &CR3DictEnc,

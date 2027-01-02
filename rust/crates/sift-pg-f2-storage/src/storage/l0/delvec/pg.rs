@@ -52,20 +52,20 @@ fn payload_pages(bytes: u64) -> u64 {
 }
 pub fn sift_r3_dv_ops_fxid(ops: &CDvOps, xmax: u32) -> Result<u64, SiftError> {
     let mut r = WriteDeletes { oid: xmax, ..WriteDeletes::new(0, 0, ops) };
-    unsafe { r.delete_result() }?;
+    { r.delete_result() }?;
     Ok(r.value)
 }
 pub fn sift_r3_dv_ops_committed(ops: &CDvOps, xmax: u32) -> Result<bool, SiftError> {
     let mut r = WriteDeletes { oid: xmax, ..WriteDeletes::new(1, 0, ops) };
-    unsafe { r.delete_result() }?;
+    { r.delete_result() }?;
     Ok(r.value != 0)
 }
 pub fn sift_r3_dv_meta_upgrade_v2(rel: &HostRel) -> Result<(), SiftError> {
     let mut r = WriteDeletes::new(2, 0, rel.as_ptr());
-    unsafe { r.delete_result() }
+    r.delete_result()
 }
 pub fn sift_r3_dv_test_fail_replace(dv_blk: u32) -> bool {
-    unsafe { DeleteMetadata::run_oid(3, 2, dv_blk).mode != 0 }
+    DeleteMetadata::run_oid(3, 2, dv_blk).mode != 0
 }
 pub fn sift_r3_dv_fsm_alloc(rel: &HostRel, npages: u32) -> Result<CExtent, SiftError> {
     let ext = alloc(rel, npages)?;
@@ -86,33 +86,35 @@ pub fn sift_r3_dv_write_fn_try(write_fn: CDvWriteFn, rel: &HostRel, q: &[CDvQPag
         page: q.as_ptr().cast_mut().cast(),
         ..WriteDeletes::new(3, q.len() as c_int, rel.as_ptr())
     };
-    unsafe { r.delete_result() }
+    r.delete_result()
 }
 pub(super) fn dv_settle_aux(rel: &HostRel, kind: c_int, blk: u32, xid: u64) -> Result<c_int, SiftError> {
     let mut request = WriteDeletes { kind, relation: rel.as_ptr().cast(), oid: blk, value: xid, ..Default::default() };
-    unsafe { request.delete_result()? };
+    {
+        request.delete_result()?
+    };
     Ok(request.mode)
 }
-pub fn sift_r3_dv_write_delta_try(
-    rel: &HostRel,
-    d: &CSiftPartDesc,
-    append: &CDvAppend,
-) -> Result<(), SiftError> {
+pub fn sift_r3_dv_write_delta_try(rel: &HostRel, d: &CSiftPartDesc, append: &CDvAppend) -> Result<(), SiftError> {
     let mut r = WriteDeletes {
         snapshot: core::ptr::from_ref(d).cast_mut().cast(),
         page: core::ptr::from_ref(append).cast_mut().cast(),
         ..WriteDeletes::new(9, 0, rel.as_ptr())
     };
-    unsafe { r.delete_result() }
+    r.delete_result()
 }
 pub fn sift_r3_dv_phase_visit(which: c_int) {
     if (0..=3).contains(&which) {
-        unsafe { DeleteMetadata::run_op(2, which) };
+        {
+            DeleteMetadata::run_op(2, which)
+        };
     }
 }
 pub fn sift_r3_dv_count_image_walk() {
     let mut r = DeleteMetadata::default();
-    unsafe { r.inspect(3) };
+    {
+        r.inspect(3)
+    };
 }
 pub fn sift_r3_dv_conflict_out_try(
     rel: &HostRel,
@@ -124,13 +126,15 @@ pub fn sift_r3_dv_conflict_out_try(
         oid: xmax,
         ..WriteDeletes::new(6, 0, rel.as_ptr())
     };
-    unsafe { r.delete_result() }
+    r.delete_result()
 }
 /// Boxed: `ops.ctx` points at the horizon itself, whose address must outlive every use of `ops`.
 pub fn dv_horizon_open() -> Result<Box<CDvHorizon>, SiftError> {
     let mut hz = Box::new(<CDvHorizon as sift_pg_base::zero::FromZeros>::new_zeroed());
     let mut r = WriteDeletes::new(5, 0, core::ptr::from_mut(&mut *hz));
-    unsafe { r.delete_result()? };
+    {
+        r.delete_result()?
+    };
     Ok(hz)
 }
 pub fn sift_r3_dv_write_streams_try(
@@ -148,7 +152,7 @@ pub fn sift_r3_dv_write_streams_try(
         records: guard.map_or(ptr::null_mut(), |g| ptr::from_mut(g).cast()),
         ..WriteDeletes::new(4, streams.len() as c_int, rel.as_ptr())
     };
-    unsafe { r.delete_result() }
+    r.delete_result()
 }
 /* ---- Pure-Rust DV consolidation orchestration (replaces f2_del_pg.c) ---- */
 struct DvFold<'a> {
@@ -203,7 +207,9 @@ fn dv_tail_stamp(rel: &HostRel, d: &SiftPartDesc, stamp: &mut CChainStamp) -> Re
         value: d.dv_gen,
         ..WriteDeletes::new(14, 0, rel.as_ptr())
     };
-    unsafe { r.delete_result()? };
+    {
+        r.delete_result()?
+    };
     let lsn = r.size;
     let ver_ok = h.version == 1 || h.version == 2;
     let delta_tail = (h.flags & SIFT_DV_FLAG_DELTA_TAIL) != 0;

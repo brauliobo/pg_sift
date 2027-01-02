@@ -31,22 +31,28 @@ pub struct DeleteMetadata {
 }
 const _: () = assert!(size_of::<DeleteMetadata>() == 192);
 impl DeleteMetadata {
-    pub(crate) unsafe fn run_op(op: u32, kind: i32) -> Self {
+    pub(crate) fn run_op(op: u32, kind: i32) -> Self {
         let mut r = Self { kind, ..Default::default() };
-        unsafe { r.inspect(op) };
+        {
+            r.inspect(op)
+        };
         r
     }
     pub(crate) unsafe fn run<T>(op: u32, kind: i32, relation: *const T) -> Self {
         let mut r = Self { kind, relation: (relation).cast_mut().cast(), ..Default::default() };
-        unsafe { r.inspect(op) };
+        {
+            r.inspect(op)
+        };
         r
     }
-    pub(crate) unsafe fn run_oid(op: u32, kind: i32, oid: u32) -> Self {
+    pub(crate) fn run_oid(op: u32, kind: i32, oid: u32) -> Self {
         let mut r = Self { kind, oid, ..Default::default() };
-        unsafe { r.inspect(op) };
+        {
+            r.inspect(op)
+        };
         r
     }
-    pub unsafe fn inspect(&mut self, op: u32) {
+    pub fn inspect(&mut self, op: u32) {
         let sift = match op {
             1 => matches!(self.kind, 4 | 5),
             2 => true,
@@ -91,13 +97,15 @@ impl WriteDeletes {
         part: *mut sift_abi::handles::SiftPart,
     ) -> Result<*mut CGranuleDesc, SiftError> {
         let mut request = Self { kind: 12, relation: rel.as_ptr().cast(), snapshot: part.cast(), ..Default::default() };
-        unsafe { request.delete_result()? };
+        {
+            request.delete_result()?
+        };
         Ok(request.snapshot.cast())
     }
-    pub unsafe fn delete_result(&mut self) -> Result<(), SiftError> {
+    pub fn delete_result(&mut self) -> Result<(), SiftError> {
         crate::guard::call_host(|err| unsafe { self.delete(err) })
     }
-    pub unsafe fn pending_result(&mut self) -> Result<(), SiftError> {
+    pub fn pending_result(&mut self) -> Result<(), SiftError> {
         crate::guard::call_host(|err| unsafe { self.pending(err) })
     }
     pub unsafe fn pending(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
@@ -151,7 +159,9 @@ pub(crate) unsafe fn mf_part_tail_read_res(rel: &HostRel, entry: *const u8, tv: 
 pub(crate) fn maint_step_can_write_est(budget: u64, bytes: u64, force_one: bool) -> bool {
     let mut r =
         DeleteMetadata { kind: 4, mode: i32::from(force_one), value: budget, size: bytes, ..Default::default() };
-    unsafe { r.inspect(1) };
+    {
+        r.inspect(1)
+    };
     r.mode != 0
 }
 pub(crate) unsafe fn alloc_small_cx(
@@ -160,19 +170,27 @@ pub(crate) unsafe fn alloc_small_cx(
 ) -> Result<*mut c_void, SiftError> {
     let mut r = WriteDeletes { kind: 13, relation: parent.cast(), ..Default::default() };
     r.page = (name).cast_mut().cast();
-    unsafe { r.delete_result()? };
+    {
+        r.delete_result()?
+    };
     Ok(r.snapshot.cast())
 }
 pub(crate) unsafe fn reset_mcxt(cx: *mut sift_abi::HostMemCtx) {
     let mut r = DeleteMetadata { relation: cx.cast(), ..Default::default() };
-    unsafe { r.inspect(4) };
+    {
+        r.inspect(4)
+    };
 }
 pub(crate) fn unlock_release_buf(buf: c_int) {
     let mut r = DeleteMetadata { kind: 1, mode: buf, ..Default::default() };
-    unsafe { r.inspect(4) };
+    {
+        r.inspect(4)
+    };
 }
 pub(crate) fn buf_page_and_blk(buf: c_int) -> (*mut u8, u32) {
     let mut r = DeleteMetadata { kind: 2, mode: buf, ..Default::default() };
-    unsafe { r.inspect(4) };
+    {
+        r.inspect(4)
+    };
     (r.relation.cast(), r.oid)
 }

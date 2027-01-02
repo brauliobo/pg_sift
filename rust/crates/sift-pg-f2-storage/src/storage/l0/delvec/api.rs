@@ -17,7 +17,7 @@ pub unsafe extern "C" fn sift_dv_mask64(g: *const CDvGran, snap: *mut sift_abi::
     unsafe { sift_r3_dv_mask64(&*g, snap.as_ref(), &mut *words128.cast()) }
 }
 pub fn sift_dv_settle<'a>(dv: &'a CDv, horizon: u64, stripped: &mut u64) -> sift_pg_base::pg::PgBox<'a, CDv> {
-    crate::manifest::pg_io::pg_call_res(None, || { sift_r3_dv_settle(dv, horizon, stripped) })
+    crate::manifest::pg_io::pg_call_res(None, || sift_r3_dv_settle(dv, horizon, stripped))
 }
 pub fn sift_dv_extents_push(
     rel: &sift_abi::HostRel,
@@ -44,9 +44,7 @@ pub fn sift_dv_read_stream<'a>(
     granule_rows: &[u16],
     stream_len: &mut u32,
 ) -> sift_pg_base::pg::PgBox<'a, CDv> {
-    crate::manifest::pg_io::pg_call_res(Some(rel), || {
-        sift_r3_dv_read_stream(rel, desc, granule_rows, stream_len)
-    })
+    crate::manifest::pg_io::pg_call_res(Some(rel), || sift_r3_dv_read_stream(rel, desc, granule_rows, stream_len))
 }
 pub fn sift_dv_read<'a>(
     rel: &'a sift_abi::HostRel,
@@ -135,11 +133,7 @@ pub fn sift_dv_dirty_granules(
         pg_result_out(rel.as_ptr(), 0u32, |n| sift_r3_dv_dirty_granules(rel, d, granule_rows, ngranules, dirty_bits, n))
     }
 }
-pub fn sift_dv_consolidate(
-    rel: &sift_abi::HostRel,
-    part_id: u64,
-    key_lo: &sift_f2_manifest::BoundBytes,
-) -> c_int {
+pub fn sift_dv_consolidate(rel: &sift_abi::HostRel, part_id: u64, key_lo: &sift_f2_manifest::BoundBytes) -> c_int {
     unsafe {
         pg_result_out(rel.as_ptr(), 0, |t| {
             *t = super::pg::sift_r3_dv_consolidate_try(rel, part_id, key_lo)?;

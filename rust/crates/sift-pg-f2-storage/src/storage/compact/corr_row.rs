@@ -44,15 +44,7 @@ fn make_corr_val(leaf: usize, ck: i32, base_f: u8, is_n: bool) -> CCorrVal {
         val: 0,
     }
 }
-fn emit_row_from_rb(
-    buf: &mut CorrRows,
-    rb: &CSiftRowBuf,
-    r: usize,
-    src_gen: u64,
-    granule: u32,
-    kind: u16,
-    flags: u16,
-) {
+fn emit_row_from_rb(buf: &mut CorrRows, rb: &CSiftRowBuf, r: usize, src_gen: u64, granule: u32, kind: u16, flags: u16) {
     unsafe {
         if !buf.enabled || buf.overflow {
             return;
@@ -213,14 +205,7 @@ pub(crate) fn capture_before_fold(
         sift_corr_row_snapshot_before_fold(buf, rows)
     }
 }
-fn sift_corr_row_capture_dead(
-    br: &mut CorrRows,
-    one: &CSiftRowBuf,
-    src_gen: u64,
-    granule: u32,
-    r0: u32,
-    dead: &[u64],
-) {
+fn sift_corr_row_capture_dead(br: &mut CorrRows, one: &CSiftRowBuf, src_gen: u64, granule: u32, r0: u32, dead: &[u64]) {
     {
         if dead.is_empty() {
             return;
@@ -418,7 +403,9 @@ pub(crate) fn sift_corr_row_attach_draft(
         d.fold_overflow = true;
         d.flags &= !SIFT_XFORM_F_COMPLETE_CORR;
     } else if !buf.corrs.is_empty() {
-        { append_corrections(d, &buf.corrs, &buf.payload)? };
+        {
+            append_corrections(d, &buf.corrs, &buf.payload)?
+        };
     }
     Ok(())
 }

@@ -88,7 +88,7 @@ impl CRowBuf {
     ///
     /// # Safety
     /// The arrays of `spec` must have an entry for each of its columns.
-    pub(crate) unsafe fn create(spec: &CSiftPartSpec, name: &CStr) -> Result<NonNull<Self>, SiftError> {
+    pub(crate) fn create(spec: &CSiftPartSpec, name: &CStr) -> Result<NonNull<Self>, SiftError> {
         // SAFETY: the context is new, and the caller promises the rest.
         unsafe {
             let owner = sift_r3_rb_ctx_create_exact(name)?;
@@ -400,7 +400,9 @@ impl CRowBuf {
         for (c, cell) in cells.iter().enumerate().take(self.columns()) {
             if self.group_of(c).is_none() {
                 // SAFETY: the caller promises it.
-                { self.set_host_cell(c, row, cell)? };
+                {
+                    self.set_host_cell(c, row, cell)?
+                };
             }
         }
         for at in 0..self.groups().len() {

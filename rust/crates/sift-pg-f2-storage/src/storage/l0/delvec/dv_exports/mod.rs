@@ -17,7 +17,7 @@ use sift_abi::{HostRel, HostSnap};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::xact;
-pub unsafe fn sift_dv_granule(dv: &CDv, granule: u32) -> Option<&CDvGran> {
+pub fn sift_dv_granule(dv: &CDv, granule: u32) -> Option<&CDvGran> {
     let grans = unsafe { sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty.max(0) as usize) };
     grans.binary_search_by_key(&granule, |g| g.granule_id).ok().map(|i| &grans[i])
 }
@@ -61,7 +61,9 @@ pub fn sift_dv_row_deleted(g: &CDvGran, row: u16, xc: Option<&mut CXidCacheBuf>)
 pub fn visit_deleted(g: &CDvGran, snap: Option<&HostSnap>, mut visit: impl FnMut(usize, u16)) -> u16 {
     let mut xc = CXidCacheBuf([0; 536]);
     if snap.is_some() && !g.xmax.is_null() {
-        { sift_r3_dv_xid_cache_init(&mut xc, snap) };
+        {
+            sift_r3_dv_xid_cache_init(&mut xc, snap)
+        };
     }
     let mut count = 0;
     for (i, &row) in unsafe { sift_pg_base::guard::opt_slice(g.rows, g.ndead as usize) }.iter().enumerate() {
@@ -79,11 +81,7 @@ pub fn sift_r3_dv_mask64(g: &CDvGran, snap: Option<&HostSnap>, words: &mut [u64;
     }
     visit_deleted(g, snap, |_, r| words[(r >> 6) as usize] |= 1u64 << (r & 63))
 }
-pub fn sift_dv_visible_rows(
-    g: &CDvGran,
-    snap: Option<&HostSnap>,
-    rows: &mut [core::mem::MaybeUninit<u16>],
-) -> u16 {
+pub fn sift_dv_visible_rows(g: &CDvGran, snap: Option<&HostSnap>, rows: &mut [core::mem::MaybeUninit<u16>]) -> u16 {
     {
         visit_deleted(g, snap, |i, r| {
             if let Some(slot) = rows.get_mut(i) {

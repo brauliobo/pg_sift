@@ -97,7 +97,7 @@ impl UniqueColumn {
             // SAFETY: any other value of a fixed length is a pointer to that many bytes.
             Ok(len) => Some(unsafe { opt_slice(*value as *const u8, len) }),
             // SAFETY: a negative length means a value of variable length.
-            Err(_) if only => { inline_varlena(*value) },
+            Err(_) if only => inline_varlena(*value),
             Err(_) => None,
         }
     }
@@ -127,8 +127,7 @@ impl UniqueKey {
     pub(super) fn new(index: &HostRel, memory: McxtRef<'_>) -> Result<Self, SiftError> {
         let Some(shape) = index.index() else { return Err(SiftError::invariant("a table has no unique key")) };
         // SAFETY: the caller upholds the same contract.
-        let columns =
-            (0..shape.keys).map(|at| { UniqueColumn::new(index, at, memory) }).collect::<Result<_, _>>()?;
+        let columns = (0..shape.keys).map(|at| UniqueColumn::new(index, at, memory)).collect::<Result<_, _>>()?;
         Ok(Self { columns, nulls_not_distinct: shape.nulls_not_distinct })
     }
 
@@ -226,7 +225,7 @@ impl<'a> UniqueKeyValues<'a> {
         let mut kept = CUniqKey::new(locator, hash);
         for ((column, value), hash) in self.columns().zip(hashes) {
             // SAFETY: the value is of the type of its column.
-            kept.add(hash, value.and_then(|value| { column.stored(value, self.key.len() == 1) }));
+            kept.add(hash, value.and_then(|value| column.stored(value, self.key.len() == 1)));
         }
         Ok(kept)
     }

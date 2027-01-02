@@ -46,7 +46,7 @@ impl AdoptReadState<'_> {
         let (reader, dir, _) = match &mut self.opened {
             Some(opened) => opened,
             None => {
-                let (part, owned) = unsafe { sift_compact_open_input(self.rel, self.d, self.part_id as u32)? };
+                let (part, owned) = { sift_compact_open_input(self.rel, self.d, self.part_id as u32)? };
                 let reader = PartReader { rel: self.rel, part: part.open() };
                 let dir = crate::storage::granule::part::read_exports::sift_r3_part_granule_dir(reader)?;
                 self.opened.insert((reader, dir, owned))

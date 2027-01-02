@@ -1,7 +1,7 @@
 use super::*;
 use sift_pg_base::colz;
 
-pub(crate) unsafe fn wide_write_impl(
+pub(crate) fn wide_write_impl(
     rel: &sift_abi::HostRel,
     pin: &mut CPartIn,
     secs: &mut [CSecInput],

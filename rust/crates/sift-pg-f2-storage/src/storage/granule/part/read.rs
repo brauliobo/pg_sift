@@ -375,7 +375,7 @@ pub(super) fn lazy_granule_init(
         lg.base = base;
         lg.prefix_len = prefix_len;
         lg.nchunks = nchunks;
-        lg.loaded = unsafe { scope_alloc(nchunks as usize, true)?.leak().as_mut_ptr() }.cast();
+        lg.loaded = { scope_alloc(nchunks as usize, true)?.leak().as_mut_ptr() }.cast();
         Ok(())
     }
 }
@@ -401,11 +401,7 @@ pub(super) fn lazy_chunk_ref(
 }
 /// # Safety
 /// `lg` was opened and its part is still open.
-pub unsafe fn sift_r3_lazy_granule_load(
-    rel: &HostRel,
-    lg: &mut CLazyGranule,
-    chunks: &[c_int],
-) -> Result<u64, SiftError> {
+pub fn sift_r3_lazy_granule_load(rel: &HostRel, lg: &mut CLazyGranule, chunks: &[c_int]) -> Result<u64, SiftError> {
     unsafe {
         let hdrlen = 16 + lg.nchunks * 16;
         let mut ranges = Vec::with_capacity(chunks.len().max(1));
@@ -434,7 +430,7 @@ pub unsafe fn sift_r3_lazy_granule_load(
 ///
 /// # Safety
 /// `lg` was opened: `rec` holds `gd.data_len` bytes, and nothing else borrows them.
-pub(super) unsafe fn lazy_rec<'a>(lg: &CLazyGranule) -> &'a mut [u8] {
+pub(super) fn lazy_rec<'a>(lg: &CLazyGranule) -> &'a mut [u8] {
     unsafe { opt_slice_mut(lg.rec.cast(), lg.gd.data_len as usize) }
 }
 /// The chunks to read for the wanted columns: `_tid`, each column, and the lengths of its group for elements.

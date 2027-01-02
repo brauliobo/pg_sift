@@ -30,7 +30,7 @@ pub fn sift_part_inline_sections(secs: &mut [CSecInput], extent_reserve_bytes: u
         s.inline_in_header = true;
     }
 }
-pub unsafe fn sift_part_secdir_init(d: &mut CSecDirEntry, s: &CSecInput) {
+pub fn sift_part_secdir_init(d: &mut CSecDirEntry, s: &CSecInput) {
     unsafe {
         d.tag = s.tag;
         d.flags = s.flags | if s.inline_in_header { SIFT_SEC_FLAG_INLINE } else { 0 };
@@ -43,7 +43,7 @@ pub unsafe fn sift_part_secdir_init(d: &mut CSecDirEntry, s: &CSecInput) {
     }
 }
 
-pub unsafe fn sift_part_build_desc(
+pub fn sift_part_build_desc(
     r: &CPartIn,
     header_blk: u32,
     nbytes: u64,
@@ -99,7 +99,7 @@ pub unsafe fn sift_part_build_desc(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_r3_part_write_header_page(
+pub fn sift_r3_part_write_header_page(
     rel: &sift_abi::HostRel,
     hdr_blk: u32,
     hdr_ver: u16,
@@ -113,7 +113,7 @@ pub unsafe fn sift_r3_part_write_header_page(
     inline_bytes: u32,
     inline_stream: bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
+    {
         part_write_header_page_impl(
             rel,
             hdr_blk,
@@ -144,14 +144,14 @@ pub fn sift_part_write_cost(rel: &sift_abi::HostRel, pages: u64, ninline: u32) -
         })
     }
 }
-pub unsafe fn sift_r3_part_admission_accept(
+pub fn sift_r3_part_admission_accept(
     rel: &sift_abi::HostRel,
     adm: &CPartAdmission,
     bytes: u64,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe { sift_r3_pf_admission_accept_try(rel, adm, bytes) }
 }
-pub unsafe fn sift_r3_part_write(rel: &sift_abi::HostRel, input: &CPartIn) -> Result<CPartDesc, sift_host::SiftError> {
+pub fn sift_r3_part_write(rel: &sift_abi::HostRel, input: &CPartIn) -> Result<CPartDesc, sift_host::SiftError> {
     let rel_ptr = rel.as_ptr();
     unsafe {
         let mut pin = *input;

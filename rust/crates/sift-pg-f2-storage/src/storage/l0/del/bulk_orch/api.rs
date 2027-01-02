@@ -50,7 +50,9 @@ pub(super) struct CxScopeGuard {
 impl CxScopeGuard {
     pub(super) fn enter(name: &CStr) -> Result<Self, SiftError> {
         let g = { Self::create_inactive(name)? };
-        { g.switch() };
+        {
+            g.switch()
+        };
         Ok(g)
     }
     pub(super) fn create_inactive(name: &CStr) -> Result<Self, SiftError> {

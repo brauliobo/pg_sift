@@ -18,7 +18,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{PgBox, PgMcxtGuard, PgMemCtx};
 pub use sift_pg_col::host::types::CPartRowsWriter;
-unsafe fn source_granules_match(ordered: bool, srcs: &[CGranuleSource], starts: &[c_int]) -> bool {
+fn source_granules_match(ordered: bool, srcs: &[CGranuleSource], starts: &[c_int]) -> bool {
     unsafe {
         sift_r3_gpw_phase_visit(1);
         if !ordered {
@@ -191,7 +191,7 @@ pub(crate) fn part_rows_writer_open_impl(
         Ok(PartRowsWriter { state: writer, _context: owner })
     }
 }
-pub(crate) unsafe fn part_rows_writer_append_impl(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
+pub(crate) fn part_rows_writer_append_impl(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
     unsafe {
         let n = rows.nrows;
         if n < 1 {

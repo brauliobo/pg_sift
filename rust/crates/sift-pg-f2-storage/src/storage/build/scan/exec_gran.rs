@@ -58,7 +58,7 @@ pub struct PrefetchWindow<'a> {
 }
 
 impl CPartPreds {
-    pub unsafe fn remaps(&self, g: u32) -> bool {
+    pub fn remaps(&self, g: u32) -> bool {
         unsafe {
             crate::storage::col_delta::srv_scan::sift_cdi_map_remaps(
                 self.cd_map.cast::<crate::manifest::col_delta_overlay::CSiftColDeltaPartMap>().as_ref(),
@@ -67,7 +67,7 @@ impl CPartPreds {
         }
     }
 
-    pub unsafe fn pending_granule(&self, g: u32, px: Option<&HostPendingIndex>, tix: Option<&CTidIndexEntry>) -> bool {
+    pub fn pending_granule(&self, g: u32, px: Option<&HostPendingIndex>, tix: Option<&CTidIndexEntry>) -> bool {
         let Some(px) = px else { return false };
         let Some(entry) = tix else { return true };
         unsafe {
@@ -104,7 +104,7 @@ pub(crate) fn scan_sparse_rows_impl(
     let out_len = usize::from(cap).min(rows.len());
     let out_sl = &mut rows[..out_len];
     let sv = crate::f2::storage::abi::ColSchemaRef::from_ref(schema);
-    let preds = unsafe { info.predicates() };
+    let preds = { info.predicates() };
     for (k, p) in preds.iter().enumerate() {
         let Some(d) = sv.col(p.col as usize) else {
             continue;
@@ -289,7 +289,7 @@ unsafe fn granule_ruled_out(
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn scan_granules(
+fn scan_granules(
     rel: &HostRel,
     s: &HostF2Scan,
     schema: &CSiftColSchema,
@@ -498,7 +498,7 @@ unsafe fn scan_granules(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn scan_span_impl(
+pub(crate) fn scan_span_impl(
     rel: &HostRel,
     s: &HostF2Scan,
     schema: &CSiftColSchema,
@@ -551,7 +551,7 @@ pub unsafe extern "C" fn scan_span(
         });
     }
 }
-unsafe fn price_filter(
+fn price_filter(
     rel: &HostRel,
     s: &HostF2Scan,
     pin: &mut CSiftF2PartPin,
@@ -606,7 +606,7 @@ unsafe fn price_filter(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn part_open_slot_impl(
+pub(crate) fn part_open_slot_impl(
     rel: &HostRel,
     s: &HostF2Scan,
     slot: Option<&mut CSiftCdiMapSlot>,

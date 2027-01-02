@@ -146,7 +146,7 @@ fn part_promos(
         Ok((promos, npromo))
     }
 }
-pub unsafe fn sift_r3_part_write_rows(
+pub fn sift_r3_part_write_rows(
     rel: &sift_abi::HostRel,
     part_id: u32,
     part_gen: u64,
@@ -232,7 +232,7 @@ pub unsafe fn sift_r3_part_write_rows(
         part_rows_writer_finish_impl(w)
     }
 }
-pub unsafe fn sift_part_compressible_bytes(input: &CRows, data_bytes: u64) -> u64 {
+pub fn sift_part_compressible_bytes(input: &CRows, data_bytes: u64) -> u64 {
     let nc = input.ncols as usize;
     let nr = input.nrows as u64;
     let mut raw = 0u64;
@@ -258,7 +258,7 @@ pub fn sift_granule_xid_bounds(xmin: &[u32], gi: &mut CGranuleIn) {
         gi.max_xid = sift_r3_gpw_xid_to_fxid(if frozen { FROZEN_XID } else { hi });
     }
 }
-pub unsafe fn sift_exc_classify_col(col: &CColIn, nv: c_int, n_entries: &mut u32) -> u16 {
+pub fn sift_exc_classify_col(col: &CColIn, nv: c_int, n_entries: &mut u32) -> u16 {
     unsafe {
         let (mut cf, mut n) = (0u16, 0u32);
         for (r, &t) in (opt_slice(col.tag, nv.max(0) as usize)).iter().enumerate() {

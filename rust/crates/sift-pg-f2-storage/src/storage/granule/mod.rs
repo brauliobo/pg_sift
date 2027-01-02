@@ -37,13 +37,13 @@ impl<T: Copy> ScopeSlice<T> {
 impl<T> ScopeSlice<T> {
     /// # Safety
     /// `at` is a chunk of `scope_alloc` that holds `len` initialized values and that nothing else owns.
-    pub(crate) unsafe fn adopt(at: Option<&mut [T]>) -> Result<Self, sift_host::SiftError> {
+    pub(crate) fn adopt(at: Option<&mut [T]>) -> Result<Self, sift_host::SiftError> {
         let data = at.ok_or_else(|| sift_host::SiftError::invariant("missing allocation"))?;
         let len = data.len();
         let at = ::core::ptr::NonNull::from(data).cast();
         Ok(Self { at, len })
     }
-    pub unsafe fn leak<'a>(self) -> &'a mut [T] {
+    pub fn leak<'a>(self) -> &'a mut [T] {
         let data = ::core::mem::ManuallyDrop::new(self);
         unsafe { &mut *::core::ptr::slice_from_raw_parts_mut(data.at.as_ptr(), data.len) }
     }

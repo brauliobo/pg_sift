@@ -1,7 +1,7 @@
 use super::*;
 use crate::storage::granule::StringSlots;
 use sift_pg_base::host_result;
-pub(crate) unsafe fn sift_rs_chunk_put_promo(
+pub(crate) fn sift_rs_chunk_put_promo(
     s: &mut CStringInfoData,
     cr: &CColIn,
     n: c_int,
@@ -114,7 +114,7 @@ pub(crate) unsafe fn sift_rs_chunk_put_promo(
         res
     }
 }
-pub unsafe fn decode_promoted_strings(
+pub fn decode_promoted_strings(
     cr: &CChunk,
     k0: c_int,
     k1: c_int,

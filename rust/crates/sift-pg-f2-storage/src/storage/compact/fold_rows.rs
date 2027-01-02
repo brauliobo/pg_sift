@@ -68,7 +68,7 @@ impl FoldRows for GranuleRows<'_> {
         let rows = match self.rows.take() {
             Some(rows) => rows,
             // SAFETY: the buffer was made for this spec.
-            None => { take_rows(&self.buffer, self.spec)? },
+            None => take_rows(&self.buffer, self.spec)?,
         };
         Ok(self.rows.insert(rows))
     }

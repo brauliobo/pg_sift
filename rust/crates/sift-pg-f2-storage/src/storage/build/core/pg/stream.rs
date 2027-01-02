@@ -55,7 +55,7 @@ pub fn sift_r3_bs_fuse_part_try(
 pub fn sift_r3_bs_fuse_flush_try(fuse: &sift_abi::handles::SiftF2ScopeFuse) -> Result<(), SiftError> {
     Ok(guard(|| unsafe { (crate::host::bindings().scope.sift_f2_scope_fuse_flush)(fuse.as_ptr().cast()) })?)
 }
-pub unsafe fn sift_r3_bs_fuse_decide_try(
+pub fn sift_r3_bs_fuse_decide_try(
     fuse: &sift_abi::handles::SiftF2ScopeFuse,
     sc: Option<&crate::storage::codec::p1::CBuildSharedCodecs>,
     npart: c_int,
@@ -68,7 +68,7 @@ pub unsafe fn sift_r3_bs_fuse_decide_try(
         )
     })?)
 }
-pub unsafe fn sift_r3_bs_fuse_attach_try(
+pub fn sift_r3_bs_fuse_attach_try(
     heap: &HostRel,
     index: &HostRel,
     area: crate::storage::build::core::staging::SharedArea,
@@ -77,7 +77,7 @@ pub unsafe fn sift_r3_bs_fuse_attach_try(
     who: c_int,
 ) -> Result<*mut sift_abi::handles::SiftF2ScopeFuse, SiftError> {
     let (heap, index) = (heap.as_ptr(), index.as_ptr());
-    let at = unsafe { area.address(chunk)? };
+    let at = { area.address(chunk)? };
     Ok(guard(|| unsafe {
         (crate::host::bindings().scope.sift_f2_scope_fuse_attach)(heap, index, at, &raw mut (*files.get()).fs, who)
     })?

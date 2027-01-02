@@ -1,7 +1,7 @@
 use super::*;
 use crate::f2::manifest::rt::io_meta::{f2_pages, report_damage};
 use sift_page::{PageAt, PageSource, PinnedPage};
-pub unsafe fn sift_r3_part_in_memory<'a>(
+pub fn sift_r3_part_in_memory<'a>(
     rel: Option<&'a sift_abi::HostRel>,
     pin: &CPartIn,
 ) -> Result<(CPartDesc, PgBox<'a, CSiftPart>), sift_host::SiftError> {
@@ -55,7 +55,7 @@ pub unsafe extern "C" fn sift_part_open(
         })
     }
 }
-pub unsafe fn sift_r3_part_open(
+pub fn sift_r3_part_open(
     rel: &HostRel,
     header_blk: u32,
     part_gen: u64,
@@ -63,7 +63,7 @@ pub unsafe fn sift_r3_part_open(
 ) -> Result<PgBox<'_, CSiftPart>, SiftError> {
     open_part(rel, PartAt::new(header_blk, part_gen, SIFT_PART_ID_ANY))
 }
-pub unsafe fn sift_r3_part_open_desc<'a>(
+pub fn sift_r3_part_open_desc<'a>(
     rel: &'a HostRel,
     desc: &CPartDesc,
     _part_id: u32,
@@ -84,7 +84,7 @@ pub unsafe fn sift_r3_part_open_desc<'a>(
     let slot = packed.then_some((flags >> SIFT_PART_PACK_SLOT_SHIFT) as u8 & 0xF);
     open_part(rel, PartAt { slot, ..PartAt::new(desc.header_blk, pgen, SIFT_PART_ID_ANY) })
 }
-pub unsafe fn sift_r3_part_move_tail_guarded(
+pub fn sift_r3_part_move_tail_guarded(
     rel: &sift_abi::HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
     cut: u32,

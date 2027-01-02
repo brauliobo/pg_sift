@@ -92,7 +92,7 @@ fn invalidate_rel_impl(relid: u32) {
 pub unsafe extern "C" fn sift_r3_pin_cache_evict_all(_ctx: *mut c_void) {
     invalidate_rel_impl(0);
 }
-pub unsafe extern "C" fn sift_r3_pin_cache_invalidate(hashvalue: u32) {
+pub extern "C" fn sift_r3_pin_cache_invalidate(hashvalue: u32) {
     unsafe {
         if hashvalue == 0 {
             invalidate_rel_impl(0);

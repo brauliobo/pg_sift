@@ -27,7 +27,7 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_col::host::types::PartReader;
 /// A copy of `records` for the caller, in the current memory context.
 fn scope_records<'a, T: Plain>(records: &[T]) -> Result<PgSlice<'a, T>, SiftError> {
-    let out = unsafe { scope_alloc(size_of_val(records), false)?.leak().as_mut_ptr() }.cast::<T>();
+    let out = { scope_alloc(size_of_val(records), false)?.leak().as_mut_ptr() }.cast::<T>();
     // SAFETY: the memory was just allocated for these records and nothing else names it.
     unsafe {
         write_slice(out, records);
@@ -152,7 +152,7 @@ pub fn sift_r3_lazy_granule_open_desc(
     lazy_granule_init(part, g, gd, lg)?;
     lg.rec = alloc_bytes(None, lg.gd.data_len as usize)?.into_raw().cast();
     // SAFETY: the record was just allocated for `lg`.
-    let rec = unsafe { lazy_rec(lg) };
+    let rec = { lazy_rec(lg) };
     part.read_bytes(reader.rel, lg.base, &mut rec[..lg.prefix_len as usize])?;
     if !granule_head_ok(part, rec, &lg.gd) {
         return Err(corrupt_err(format!("Granule {g} of the part does not start with its header.")));
@@ -226,7 +226,7 @@ pub struct SiftR3LazyGranuleLoadFramedArgs {
     pub sparse_decodes: *mut u64,
     pub out: *mut u64,
 }
-pub unsafe fn sift_r3_lazy_granule_load_framed(
+pub fn sift_r3_lazy_granule_load_framed(
     SiftR3LazyGranuleLoadFramedArgs {
         rel,
         lg,

@@ -53,7 +53,9 @@ impl<'a> BatchGranule<'a> {
     fn tids(&self, header: &BatchHeader) -> Result<Vec<u64>, SiftError> {
         let mut tids = vec![0; header.nrows.into()];
         // SAFETY: `open` checked that the granule has as many rows as `tids`.
-        unsafe { sift_rs_granule_tids_head(&self.view, &mut tids)? };
+        {
+            sift_rs_granule_tids_head(&self.view, &mut tids)?
+        };
         Ok(tids)
     }
 }

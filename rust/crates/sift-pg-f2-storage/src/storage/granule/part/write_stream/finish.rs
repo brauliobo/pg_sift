@@ -115,7 +115,7 @@ pub(crate) fn part_rows_writer_finish_impl(mut writer: PartRowsWriter<'_>) -> Re
             if let Some(input) = batch.filter(|r| r.nsource_gens > 0) {
                 let sources = unsafe { opt_slice(input.sources, input.nsource_gens as usize) };
                 let starts = unsafe { opt_slice(w.gstart, w.ng as usize + 1) };
-                let tag = if unsafe { source_granules_match(input.source_order, sources, starts) } {
+                let tag = if source_granules_match(input.source_order, sources, starts) {
                     SEC_GRANULE_SOURCE_GENS
                 } else {
                     SEC_COMPACT_SOURCE_GENS
@@ -192,11 +192,8 @@ pub(crate) fn part_rows_writer_finish_impl(mut writer: PartRowsWriter<'_>) -> Re
             }
 
             let data_bytes = w.gdata.len + w.dictsec.len;
-            let comp_b = if let Some(input) = batch {
-                unsafe { sift_part_compressible_bytes(input, data_bytes) }
-            } else {
-                w.gdata.len
-            };
+            let comp_b =
+                if let Some(input) = batch { sift_part_compressible_bytes(input, data_bytes) } else { w.gdata.len };
             let mut aux = sift_aux_begin(
                 data_bytes,
                 comp_b,

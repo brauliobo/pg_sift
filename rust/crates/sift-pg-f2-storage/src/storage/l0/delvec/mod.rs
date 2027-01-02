@@ -194,10 +194,7 @@ pub fn sift_r3_dv_xid_cache_init(xc: &mut CXidCacheBuf, snap: Option<&sift_abi::
         )
     };
 }
-pub fn sift_r3_dv_horizon_init_try(
-    hc: &mut CXidHorizonCacheBuf,
-    horizon: u64,
-) -> Result<(), sift_host::SiftError> {
+pub fn sift_r3_dv_horizon_init_try(hc: &mut CXidHorizonCacheBuf, horizon: u64) -> Result<(), sift_host::SiftError> {
     unsafe {
         (crate::host::bindings().crt.sift_xid_horizon_init)(
             core::ptr::from_mut(hc).cast(),

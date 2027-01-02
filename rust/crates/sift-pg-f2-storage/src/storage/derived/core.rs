@@ -139,7 +139,7 @@ pub unsafe extern "C" fn sift_proj_serve_part(in_ptr: *const SiftProjServeIn) ->
         SiftProjPartServe { serve: serve_to_u8(res.serve), why: why_to_u8(res.why), proj_gen: res.proj_gen }
     }
 }
-pub unsafe fn sift_proj_spec_uses(sr: &SiftProjSpec, cr: &SiftProjColumns) -> Vec<bool> {
+pub fn sift_proj_spec_uses(sr: &SiftProjSpec, cr: &SiftProjColumns) -> Vec<bool> {
     let ncols = cr.n.max(0) as usize;
     let r_cols: Vec<ProjColumn> = if cr.col.is_null() {
         vec![ProjColumn::default(); ncols]

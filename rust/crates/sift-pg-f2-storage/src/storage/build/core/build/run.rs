@@ -71,7 +71,9 @@ impl Build<'_> {
         let (level, tier) = (SIFT_MAX_PART_LEVEL, SIFT_TIER_COLD_L2);
         let mut desc = CPartDesc::new_zeroed();
         // SAFETY: the index is open.
-        unsafe { sift_r3_bld_part_write_rows_try(self.index, part_id, part_gen, level, tier, &*lent, &mut desc)? };
+        {
+            sift_r3_bld_part_write_rows_try(self.index, part_id, part_gen, level, tier, &*lent, &mut desc)?
+        };
         self.note_part(&desc);
         self.written.push(desc);
         if self.written.len() == SIFT_PARTLIST_CAP { self.commit_written(false) } else { Ok(()) }

@@ -30,5 +30,5 @@ fn key_and_include_survive_missing_column_metadata() {
     spec.key[0] = SiftProjKey { leaf: 1, ..Default::default() };
     spec.include[0] = 3;
     let cols = SiftProjColumns { n: 4, col: core::ptr::null() };
-    assert_eq!(unsafe { sift_proj_spec_uses(&spec, &cols) }, [false, true, false, true]);
+    assert_eq!(sift_proj_spec_uses(&spec, &cols), [false, true, false, true]);
 }

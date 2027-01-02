@@ -199,7 +199,7 @@ fn cursor_exc(cur: &mut CGranVecCursor) -> Result<Option<&CVariantExcStream>, Si
 fn cursor_num(cur: &mut CGranVecCursor) -> Result<&mut [u64], SiftError> {
     let words = SIFT_VEC_LEN + COLUMN_PADDING_BYTES / 8 + 8;
     if cur.num.is_null() {
-        cur.num = unsafe { scope_alloc_t::<u64>(words, true)?.leak().as_mut_ptr() }.cast();
+        cur.num = { scope_alloc_t::<u64>(words, true)?.leak().as_mut_ptr() }.cast();
     }
     let ptr: *mut u64 = cur.num.cast();
     Ok(unsafe { opt_slice_mut(ptr, words) })

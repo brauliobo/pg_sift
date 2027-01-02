@@ -41,7 +41,7 @@ fn digest_patch(slot: &mut GranuleColDigest, patch: &CColDeltaPatch, value: Opti
         mix_bytes(lo, hi, &patch.val_bits.to_ne_bytes());
     }
 }
-pub unsafe fn sift_granule_state_digest_col_patch(cols: &mut Vec<GranuleColDigest>, patch: &CColDeltaPatch) {
+pub fn sift_granule_state_digest_col_patch(cols: &mut Vec<GranuleColDigest>, patch: &CColDeltaPatch) {
     unsafe {
         let slot = if let Some(slot) = cols.iter_mut().find(|c| c.attnum == patch.attnum) {
             slot
@@ -75,7 +75,7 @@ pub struct GranuleStates<'a> {
 impl<'a> GranuleStates<'a> {
     /// # Safety
     /// `section` is null or a section that [`read_granule_states`] or [`write_granule_states`] made, and lives for `'a`.
-    pub unsafe fn from_section(section: Option<PgRef<'a, GranuleStateHeader>>) -> Option<Self> {
+    pub fn from_section(section: Option<PgRef<'a, GranuleStateHeader>>) -> Option<Self> {
         // SAFETY: a section is a header with the counts of the entries and of the digests that follow it.
         unsafe {
             let section = section?.as_ptr();
@@ -150,7 +150,7 @@ pub fn write_granule_states(
 ///
 /// # Safety
 /// The relation is open, and `part` is null or an open part of it.
-pub unsafe fn read_granule_states<'a>(
+pub fn read_granule_states<'a>(
     rel: &'a HostRel,
     part: Option<&'a CSiftPart>,
 ) -> Result<Option<PgSlice<'a, u8>>, SiftError> {

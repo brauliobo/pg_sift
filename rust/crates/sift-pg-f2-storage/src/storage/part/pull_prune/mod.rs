@@ -38,7 +38,7 @@ use crate::f2::storage::build::pruning_hooks::{
 };
 use crate::f2::storage::root::rel::rel::sift_f2_rel;
 use crate::f2::storage::root::stor::schema_of;
-pub unsafe fn sift_rs_f2_pull_prune_begin(
+pub fn sift_rs_f2_pull_prune_begin(
     prr: &mut CSiftF2PullPrune,
     index: &HostRel,
     sr: &CSiftF2PullSpec,
@@ -105,7 +105,7 @@ pub fn sift_rs_f2_time_window_clean(
         Ok(sift_f2_time_window_clean_flags(dirty, w))
     }
 }
-pub unsafe fn sift_rs_f2_pull_prune_entry(
+pub fn sift_rs_f2_pull_prune_entry(
     prr: &CSiftF2PullPrune,
     e: &CSiftPartitionEntry,
 ) -> Result<bool, sift_host::SiftError> {
@@ -134,7 +134,7 @@ pub unsafe fn sift_rs_f2_pull_prune_entry(
             && !sift_f2_l0_bounds_wanted(ptr::from_ref(&tv).cast(), keys, &prr.win, sig))
     }
 }
-pub unsafe fn sift_rs_f2_pull_prune_part(
+pub fn sift_rs_f2_pull_prune_part(
     prr: &CSiftF2PullPrune,
     e: &CSiftPartitionEntry,
     d: &CPartDesc,

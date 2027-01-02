@@ -1,7 +1,7 @@
 use super::*;
 use crate::f2::storage::abi::granule_gp::{CCfiltPred, FILTER_RANGE};
 use sift_simd::bits::mask_and;
-unsafe fn prune_rows_zone(
+fn prune_rows_zone(
     pr: &CSiftF2PullPrune,
     z: &CSiftColPrune,
     lg: &mut CSiftLazyGranule,
@@ -113,7 +113,7 @@ unsafe fn prune_rows_zone(
         Ok(mask_and(&mut rows[..nw], &zmask, nrows as usize) > 0)
     }
 }
-pub unsafe fn sift_rs_f2_pull_prune_rows(
+pub fn sift_rs_f2_pull_prune_rows(
     prr: &CSiftF2PullPrune,
     lgr: &mut CSiftLazyGranule,
     v: &CGranuleView,
@@ -157,11 +157,7 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
         let mut ord: Vec<(usize, u32)> = Vec::with_capacity(fused_preds.len());
         for (idx, cp) in fused_preds.iter().enumerate() {
             let ch = (&*cp.pred).col + 1;
-            let len = if lgr.is_chunk_loaded(ch as usize) {
-                0
-            } else {
-                gv.chunk_ref(ch as usize).map_or(0, |r| r.len)
-            };
+            let len = if lgr.is_chunk_loaded(ch as usize) { 0 } else { gv.chunk_ref(ch as usize).map_or(0, |r| r.len) };
             ord.push((idx, len));
         }
         sift_host::sort::sort_by_key(&mut ord[..], |&(_, len)| len);
@@ -194,18 +190,11 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2_pull_prune_pred_all(
-    prr: &CSiftF2PullPrune,
-    g: u32,
-    k: c_int,
-) -> Result<bool, sift_host::SiftError> {
+pub fn sift_rs_f2_pull_prune_pred_all(prr: &CSiftF2PullPrune, g: u32, k: c_int) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let (Some(zone), Some(pr_ref), Some(index), Some(gd)) = (
-            prr.zone_for_granule(k as usize, g),
-            prr.preds().get(k as usize),
-            prr.index(),
-            prr.granule_desc(g),
-        ) else {
+        let (Some(zone), Some(pr_ref), Some(index), Some(gd)) =
+            (prr.zone_for_granule(k as usize, g), prr.preds().get(k as usize), prr.index(), prr.granule_desc(g))
+        else {
             return Ok(false);
         };
         let cols = schema_of(index)?.cols_ptr();
@@ -225,8 +214,8 @@ pub unsafe fn sift_rs_f2_pull_prune_pred_all(
         Ok(verdict == Z_ALL)
     }
 }
-pub unsafe fn sift_rs_f2_pull_prune_all(prr: &CSiftF2PullPrune, g: u32) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+pub fn sift_rs_f2_pull_prune_all(prr: &CSiftF2PullPrune, g: u32) -> Result<bool, sift_host::SiftError> {
+    {
         if prr.nzone_tests > 0 {
             return Ok(false);
         }

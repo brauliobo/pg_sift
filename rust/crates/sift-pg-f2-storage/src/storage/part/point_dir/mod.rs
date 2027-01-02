@@ -76,7 +76,7 @@ struct PointRowsView<'a> {
     cols: Vec<PointColView<'a>>,
 }
 impl<'a> PointRowsView<'a> {
-    unsafe fn from_rows(rr: &CSiftRows) -> Self {
+    fn from_rows(rr: &CSiftRows) -> Self {
         unsafe {
             let (nrows, ncols) = (rr.nrows as usize, rr.ncols as usize);
             let sort0 = (rr.nsort != 0 && !rr.sort_cols.is_null()).then(|| usize::from(*rr.sort_cols));
@@ -224,7 +224,7 @@ pub fn sift_point_dir_fits(spent: u64, cost: u64, part_bytes: u64, out_len: c_in
         && spent.saturating_add(cost) <= budget
         && (out_len as u64).saturating_add(spent).saturating_add(cost) <= max_sec
 }
-pub unsafe fn sift_rs_point_dir_build(
+pub fn sift_rs_point_dir_build(
     rr: &CSiftRows,
     gs: &[c_int],
     part_bytes: u64,

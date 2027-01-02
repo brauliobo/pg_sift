@@ -111,7 +111,7 @@ pub fn sift_f2_key_spec(kinds: &[i32], hints: &[u8], flags: Option<&[u8]>, spec:
     *spec = s;
     s.ncols > 0
 }
-pub unsafe fn sift_f2_part_key_spec(ps: &sift_pg_base::abi::CSiftPartSpec, spec: &mut CKeySpec) -> bool {
+pub fn sift_f2_part_key_spec(ps: &sift_pg_base::abi::CSiftPartSpec, spec: &mut CKeySpec) -> bool {
     unsafe {
         let nsort = ps.nsort.max(0) as usize;
         let ncols = ps.ncols as usize;
@@ -138,7 +138,7 @@ pub unsafe extern "C" fn sift_f2_store_rel(s: *const u8) -> CSiftF2Rel {
         CSiftF2Rel::from_store(sr)
     }
 }
-pub unsafe fn sift_f2_marks_cell_val(cr: &CColIn, row: c_int) -> CKeyVal {
+pub fn sift_f2_marks_cell_val(cr: &CColIn, row: c_int) -> CKeyVal {
     unsafe {
         let (mut v, r) = (CKeyVal::default(), row as usize);
         if !cr.isnull.is_null() && *cr.isnull.add(r) {
@@ -183,7 +183,7 @@ fn has_unorderable(c: &CColIn, nrows: usize) -> bool {
         false
     }
 }
-unsafe fn granule_sorted(cols: &[CColIn], sort_cols: &[u16], spec: &CKeySpec, nrows: usize) -> bool {
+fn granule_sorted(cols: &[CColIn], sort_cols: &[u16], spec: &CKeySpec, nrows: usize) -> bool {
     unsafe {
         if spec.ncols == 1
             && spec.cols[0].kind == SIFT_KK_INT8
@@ -293,7 +293,7 @@ pub unsafe extern "C" fn sift_f2_key_marks_cap_subgran(s: *mut F2KeyMarksStream,
         crate::storage::meta::key_marks::sift_key_marks_cap_subgran(sr.builder.as_mut(), max_sub_bytes);
     }
 }
-pub unsafe fn sift_f2_marks_add_granule_sub(
+pub fn sift_f2_marks_add_granule_sub(
     b: Option<&mut SiftKeyMarksBuilder>,
     spec: &CKeySpec,
     key_cols: &[u16],
@@ -437,7 +437,7 @@ pub unsafe extern "C" fn sift_f2_key_marks_finish(s: *mut F2KeyMarksStream, ng: 
         blob.leak().as_mut_ptr().cast()
     }
 }
-pub unsafe fn sift_part_key_marks<'a>(
+pub fn sift_part_key_marks<'a>(
     rel: &HostRel,
     part: &'a sift_pg_col::host::types::CSiftPart,
     f: &CSiftF2Rel,
@@ -450,13 +450,13 @@ pub unsafe fn sift_part_key_marks<'a>(
     }
 }
 /// The key marks of a part, which live as long as the part.
-pub unsafe fn sift_rs_part_key_marks<'p>(
+pub fn sift_rs_part_key_marks<'p>(
     rel: &HostRel,
     part: &'p sift_pg_col::host::types::CSiftPart,
     f: &CSiftF2Rel,
 ) -> Result<Option<&'p HeldKeyMarks>, sift_host::SiftError> {
     let mut spec = CKeySpec::default();
-    unsafe {
+    {
         if !sift_f2_part_key_spec(&f.spec, &mut spec) {
             return Ok(None);
         }

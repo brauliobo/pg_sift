@@ -372,7 +372,7 @@ pub struct SiftR3F2ValidateConcurrentArgs {
     pub out_blocks: *mut u64,
     pub err: *mut SiftErrBuf,
 }
-pub unsafe fn sift_r3_f2_validate_concurrent(
+pub fn sift_r3_f2_validate_concurrent(
     SiftR3F2ValidateConcurrentArgs {
         heap,
         index,

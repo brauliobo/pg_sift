@@ -95,7 +95,7 @@ fn sink_leaves_patched(
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn scan_pinned(
+fn scan_pinned(
     rel: &HostRel,
     s: &HostF2Scan,
     f: &CSiftF2Rel,
@@ -198,7 +198,9 @@ fn scan_part(
     let zone_cd =
         has_cd && (!info.flag(FLG_HAS_ZONE_SINK) || sink_leaves_patched(rel, s, schema, e, tv, part_ref, ver, snap)?);
     if !super::op_dispatch_ops::scan_zones_answer(rel, s, &mut pin, e, zone_cd, d, px)? {
-        unsafe { scan_pinned(rel, s, f, schema, e, tv, ver, &mut pin, px, snap)? };
+        {
+            scan_pinned(rel, s, f, schema, e, tv, ver, &mut pin, px, snap)?
+        };
     }
     Ok(())
 }

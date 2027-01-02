@@ -24,7 +24,7 @@ fn find_sec(secs: &[CSecInput], tag: u16) -> Option<CSecInput> {
     None
 }
 /// A part in the current memory context that has only the section of dictionaries `ds`, which it does not own.
-unsafe fn dicts_part<'a>(pin: &CPartIn, ds: &CSecInput) -> Result<sift_pg_base::pg::PgBox<'a, CSiftPart>, SiftError> {
+fn dicts_part<'a>(pin: &CPartIn, ds: &CSecInput) -> Result<sift_pg_base::pg::PgBox<'a, CSiftPart>, SiftError> {
     let dir = CSecDirEntry { tag: SEC_DICTS, flags: SIFT_SEC_FLAG_INLINE, crc32c: 0, off: 0, len: ds.len };
     let fields = CSiftPartParts {
         hdr: CPartHeaderData { part_gen: pin.part_gen, ncols: pin.ncols, nsec: 1, ..CPartHeaderData::default() },

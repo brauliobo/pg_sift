@@ -60,7 +60,9 @@ fn staged_hits(index: &HostRel, key: &CUniqKey) -> Result<Vec<CUniqHit>, SiftErr
 /// Writes the new rows of this transaction to the index.
 pub(super) fn spill(index: &HostRel) -> Result<(), SiftError> {
     // SAFETY: the index is open.
-    { sift_r3_stage_flush(index)? };
+    {
+        sift_r3_stage_flush(index)?
+    };
     sift_uniq_shm_release(&index.locator());
     Ok(())
 }
@@ -162,10 +164,7 @@ pub struct UniqLookup<'a> {
 ///
 /// # Safety
 /// The scan is open and has its keys.
-pub fn unique_lookup<'a>(
-    scan: &HostIndexScan,
-    memory: McxtRef<'a>,
-) -> Result<Option<UniqLookup<'a>>, SiftError> {
+pub fn unique_lookup<'a>(scan: &HostIndexScan, memory: McxtRef<'a>) -> Result<Option<UniqLookup<'a>>, SiftError> {
     // SAFETY: the scan is open, and so are its relations.
     let (scan, index, table) = unsafe {
         let scan = &*scan.as_ptr().cast::<IndexScanDescData>();

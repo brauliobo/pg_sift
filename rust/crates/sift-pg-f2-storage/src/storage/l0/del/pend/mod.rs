@@ -147,7 +147,7 @@ impl PendingIndex {
     }
     pub fn leak<'a>(self) -> &'a mut CPendDelIndex {
         let _ = self.table.into_raw();
-        unsafe { &mut self.header.leak()[0] }
+        &mut self.header.leak()[0]
     }
 }
 pub fn sift_r3_pdel_idx_build(tids: &[u64]) -> Result<PendingIndex, SiftError> {
@@ -218,7 +218,9 @@ fn decode_pending(page: &[u8], nr: usize, blk: u32, part_id: u64) -> Result<Vec<
     Ok(decoded)
 }
 pub fn read_chain(rel: &HostRel, part_id: u64, head: u32, scope: c_int) -> Result<PendingChain, SiftError> {
-    { sift_r3_pend_count_read() };
+    {
+        sift_r3_pend_count_read()
+    };
     let mut chain = PendingChain::empty(head);
     let snap = &mut chain.snap;
     let mut blks: Vec<u32> = Vec::with_capacity(8);

@@ -106,8 +106,8 @@ pub(crate) fn dvd_gran_union_impl(g: &mut CDvGran, t: &CDvGran) -> Result<(), Si
 }
 fn gran_new(b: &DeltaBucket) -> Result<CDvGran, SiftError> {
     let n = b.rows.len();
-    let rows = unsafe { scope_alloc(n.max(1) * 2, false)?.leak().as_mut_ptr() }.cast::<u16>();
-    let xmax = unsafe { scope_alloc(n.max(1) * core::mem::size_of::<CDvXmaxEntry>(), false)?.leak().as_mut_ptr() }
+    let rows = { scope_alloc(n.max(1) * 2, false)?.leak().as_mut_ptr() }.cast::<u16>();
+    let xmax = { scope_alloc(n.max(1) * core::mem::size_of::<CDvXmaxEntry>(), false)?.leak().as_mut_ptr() }
         .cast::<CDvXmaxEntry>();
     let (r_s, x_s) = unsafe { (raw_slice_mut(rows, n), raw_slice_mut(xmax, n)) };
     for (i, dr) in b.rows.iter().enumerate() {

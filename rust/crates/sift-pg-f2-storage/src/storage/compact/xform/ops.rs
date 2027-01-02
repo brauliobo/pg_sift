@@ -319,7 +319,9 @@ impl PgResolveHost<'_> {
             return Ok(None);
         };
         let res = event_view_to_owned(&ev);
-        { crate::f2::storage::compact::xform::batch::sift_transform_event_free(&mut ev) };
+        {
+            crate::f2::storage::compact::xform::batch::sift_transform_event_free(&mut ev)
+        };
         res.map(Some)
     }
 }
@@ -437,10 +439,7 @@ pub fn sift_rs_xform_resolve_preagg(
 ///
 /// # Safety
 /// `rel` is open, and `part` is an open part of it.
-pub(crate) fn sift_rs_xform_source_gens(
-    rel: &HostRel,
-    part: PartViewRef<'_>,
-) -> Result<Option<Vec<u64>>, SiftError> {
+pub(crate) fn sift_rs_xform_source_gens(rel: &HostRel, part: PartViewRef<'_>) -> Result<Option<Vec<u64>>, SiftError> {
     unsafe { sift_f2_pg_xform_visit(2) };
     collect_source_gens_bfs(&mut PgResolveHost { rel, part: Some(part), prev: None }, part.part_gen())
 }

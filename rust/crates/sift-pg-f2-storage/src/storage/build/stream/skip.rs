@@ -63,7 +63,7 @@ pub(super) fn skip_stream_of(
             }
             p.cast()
         } else {
-            unsafe { scope_alloc(bytes, false)?.leak().as_mut_ptr() }.cast()
+            { scope_alloc(bytes, false)?.leak().as_mut_ptr() }.cast()
         };
         w.skip_streams = arr;
         w.skip_cap = ncap;

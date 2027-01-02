@@ -53,11 +53,7 @@ unsafe extern "C" fn hyb_cdict_free(arg: *mut core::ffi::c_void) {
 }
 
 /// Takes over the trained compression tables of the dominant part for the columns without a union dictionary.
-pub(crate) fn hyb_adopt_codecs(
-    rel: &HostRel,
-    part: PartViewRef<'_>,
-    dicts: &mut HybridDicts,
-) -> Result<(), SiftError> {
+pub(crate) fn hyb_adopt_codecs(rel: &HostRel, part: PartViewRef<'_>, dicts: &mut HybridDicts) -> Result<(), SiftError> {
     unsafe {
         let dom_part = part.open().raw().as_ptr();
         let Some(ds) = crate::storage::granule::part::read_exports::part_codec_dicts(rel, part)? else {

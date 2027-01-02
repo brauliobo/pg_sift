@@ -222,7 +222,7 @@ fn write_new_pages_inner(
     recs: &[CPendDelRec],
     guard: &mut UncommittedGuard,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         let mut pool = vec![CPendDelRec::default(); MAX_GENERIC_XLOG_PAGES * SIFT_PEND_DEL_CAP];
         let mut done = 0;
         while recs.len() > done {
@@ -323,7 +323,7 @@ fn extend_chain_inner(
     recs: &[CPendDelRec],
     waiting: u16,
 ) -> Result<usize, SiftError> {
-    unsafe {
+    {
         let old = buf.block();
         let rev = pd_hdr(buf.page()).flags & SIFT_PEND_DEL_REV != 0;
         drop(buf);

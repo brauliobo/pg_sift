@@ -249,7 +249,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
         });
     }
 }
-pub(crate) unsafe fn sift_rs_scan_group_load_leaves(
+pub(crate) fn sift_rs_scan_group_load_leaves(
     g: &F2GroupLoadCtx,
     views_sl: &mut [CColView],
     ls: &[i32],
@@ -280,7 +280,7 @@ pub(crate) unsafe fn sift_rs_scan_group_load_leaves(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn load_decode_payload(
+pub(crate) fn load_decode_payload(
     rel: &HostRel,
     s: &HostF2Scan,
     schema: &CSiftColSchema,
@@ -306,7 +306,7 @@ pub(crate) unsafe fn load_decode_payload(
             super::op_dispatch_ops::scan_lazy_granule_load(rel, lg, &[SIFT_COL_TID_IDX])?;
         }
     } else {
-        unsafe {
+        {
             load_payload_chunks_impl(rel, s, lg, payload_tids)?;
             super::op_dispatch_ops::scan_decode_views(&info, schema, v, None, n, rows_opt, views)?;
         }

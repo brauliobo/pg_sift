@@ -394,7 +394,7 @@ impl<'a> CompactJob<'a> {
             return Ok(());
         }
         let (rel, part_id, desc) = (self.rel, self.part_id as u32, self.inputs.desc(input));
-        let (part, cx) = unsafe { sift_compact_open_input(rel, desc, part_id)? };
+        let (part, cx) = { sift_compact_open_input(rel, desc, part_id)? };
         let record = &mut self.inputs.0[input];
         (record.part, record.cx) = (part.open().raw().as_ptr(), cx.into_raw());
         Ok(())

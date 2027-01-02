@@ -26,7 +26,7 @@ pub struct PackItem {
 }
 impl PackItem {
     pub fn read(rel: &HostRel, desc: &CPartDesc, part_id: u32) -> Result<Self, SiftError> {
-        let part = unsafe { sift_f2d_part_open_desc_try(rel, desc, part_id) }?;
+        let part = { sift_f2d_part_open_desc_try(rel, desc, part_id) }?;
         // SAFETY: opened just now, and an inline part holds `inline_len` bytes of its stream.
         let (hdr, inline) = unsafe {
             let p = &*part;

@@ -63,14 +63,14 @@ pub unsafe fn sift_f2d_xid_horizon_status(hc: *mut c_void, xid: u32) -> c_int {
 }
 #[inline]
 pub fn sift_f2d_pdel_idx_build(tids: &[u64]) -> *mut c_void {
-    unsafe { core::ptr::from_mut(crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_build(tids).leak()).cast() }
+    core::ptr::from_mut(crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_build(tids).leak()).cast()
 }
 pub use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule as sift_f2d_dv_granule;
 /* ---- xform / marks / l0 / root / point_dir / prune / build_tier_anchor direct-Rust hooks ---- */
 pub(crate) use crate::f2::storage::meta::key_enc::sift_key_tuple_cmp;
 pub(crate) use crate::pg::externs::sift_r3_host_now_us;
 #[inline]
-pub unsafe fn sift_f2d_key_marks_add(
+pub fn sift_f2d_key_marks_add(
     b: Option<&mut SiftKeyMarksBuilder>,
     first: &[crate::f2::storage::part::marks::CKeyVal],
     last: &[crate::f2::storage::part::marks::CKeyVal],
@@ -114,49 +114,6 @@ pub fn sift_f2d_ndv_add_bytes(ndv: Option<&mut crate::storage::meta::stats::Sift
     crate::storage::meta::stats::sift_ndv_add_bytes(ndv, bytes);
 }
 pub(crate) use crate::f2::storage::granule::part::sift_part_add_section;
-#[inline]
-pub unsafe fn sift_f2d_row_key(
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    cells: *const c_void,
-    tid: u64,
-    key_out: *mut u8,
-) {
-    unsafe {
-        let spec = &*spec.cast::<crate::abi::sift_types::CSiftPartSpec>();
-        sift_pg_base::guard::write_slice(
-            key_out.cast(),
-            &crate::storage::l0::rowbuf::api::sift_row_key(
-                spec,
-                sift_pg_base::guard::opt_slice(cells.cast(), spec.ncols as usize),
-                tid,
-            ),
-        );
-    }
-}
-#[inline]
-pub unsafe fn sift_f2d_rowbuf_add_try(
-    rb: *mut crate::f2::storage::l0::rowbuf::CRowBuf,
-    tid: u64,
-    xmin: u32,
-    cmin: u32,
-    key: *const u8,
-    cells: *const c_void,
-    elem: *const *const c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let nc = (*rb).columns();
-        crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add(
-            &mut *rb,
-            tid,
-            xmin,
-            cmin,
-            0,
-            key.cast::<[u8; sift_abi::format::SIFT_BOUND_BYTES]>().as_ref(),
-            sift_pg_base::guard::opt_slice(cells.cast(), nc),
-            sift_pg_base::guard::opt_slice(elem.cast(), nc),
-        )
-    }
-}
 #[inline]
 pub unsafe fn sift_f2d_l0_gc_init(gc: *mut c_void) {
     unsafe { (crate::host::bindings().shm.sift_comb_pool_init)(gc.cast()) };

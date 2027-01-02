@@ -44,7 +44,7 @@ impl WriteHost for PgCompact<'_> {
             asked.keep_level,
         );
         // SAFETY: the fold is open.
-        let folds = |d: &CSiftPartDesc| { sift_f2c_fold_folds_part(*fold, d.part_gen) };
+        let folds = |d: &CSiftPartDesc| sift_f2c_fold_folds_part(*fold, d.part_gen);
         let folding = !fold.is_none() && inputs.descs().any(folds);
         res.nparts_in = inputs.len() as c_int;
         *plan = InputPlan {
@@ -74,7 +74,7 @@ impl WriteHost for PgCompact<'_> {
         let descs: Vec<_> = inputs.descs().collect();
         let mut blocks = Vec::new();
         let mut joined: CSiftPartDesc = FromZeros::new_zeroed();
-        let done = pg_try(|| unsafe {
+        let done = pg_try(|| {
             crate::storage::compact::runner::pg_try::run_pg_call_out(rel, false, || {
                 crate::storage::build::delta_hooks::sift_f2d_compact_join_scratch_try(
                     rel,
@@ -190,8 +190,7 @@ impl WriteHost for PgCompact<'_> {
             pg_try(|| unsafe { sift_f2c_fold_leaves(fold, spec.ncols as usize) })?
         };
         let budget = mem.budget;
-        let dicts =
-            { DictMerge::plan(rel, *part_id as u32, inputs, spec, folded, budget / SIFT_COMPACT_DICT_SHARE)? };
+        let dicts = { DictMerge::plan(rel, *part_id as u32, inputs, spec, folded, budget / SIFT_COMPACT_DICT_SHARE)? };
         let mut merged_spec = dicts.spec(spec);
         if (0..inputs.len()).any(|i| inputs.remap(i).is_some_and(|r| r.incomplete)) {
             // SAFETY: the relation is open.

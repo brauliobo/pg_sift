@@ -77,10 +77,7 @@ pub(crate) fn part_blocks_inner(
         Ok(Some(all_ext))
     }
 }
-pub(crate) fn sift_rs_xform_verify_full(
-    rel: &HostRel,
-    root_part: PartViewRef<'_>,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_rs_xform_verify_full(rel: &HostRel, root_part: PartViewRef<'_>) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::storage::compact::runner::xform_lineage_api::sift_xform_pg_visit(19);
         let Some(section) = root_part.section(SEC_TRANSFORM_EVENT) else {

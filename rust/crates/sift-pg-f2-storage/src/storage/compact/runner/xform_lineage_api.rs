@@ -101,11 +101,7 @@ pub fn sift_transform_folded_bloom_cut(rel: &HostRel, fold: CompactFold, delta_c
         bloom
     }
 }
-pub(crate) fn sift_compact_granule_state_build<'a>(
-    rel: &HostRel,
-    sources: Sources<'_>,
-    fold: CompactFold,
-) -> &'a [u8] {
+pub(crate) fn sift_compact_granule_state_build<'a>(rel: &HostRel, sources: Sources<'_>, fold: CompactFold) -> &'a [u8] {
     unsafe {
         if matches!(sources, Sources::Hybrid(..)) {
             sift_xform_pg_visit(4);

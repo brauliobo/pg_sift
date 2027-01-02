@@ -55,11 +55,7 @@ fn fx_hash_slice(bytes: &[u8]) -> usize {
 }
 
 #[inline]
-fn encode_dcode_loop<'a>(
-    col: &CColIn,
-    codes: &mut [u32],
-    mut lookup: impl FnMut(&'a [u8]) -> Option<u32>,
-) -> bool {
+fn encode_dcode_loop<'a>(col: &CColIn, codes: &mut [u32], mut lookup: impl FnMut(&'a [u8]) -> Option<u32>) -> bool {
     let n = codes.len();
     let (ptrs, lens, nulls) = unsafe {
         (opt_slice(col.s, n), opt_slice(col.slen, n), sift_pg_base::guard::some_slice(col.isnull.cast::<u8>(), n))
@@ -355,15 +351,7 @@ pub fn sift_hybrid_splice_preagg<'a>(
                         } else if let (Some(rh), Some(pa_bytes)) = (og.rew_pa_hdr(), og.rew_pa_bytes()) {
                             let rcd = og.rew_pa_sec.byte_add(rh.cubes_off as usize).cast::<SiftPreaggCubeDesc>();
                             cubes[k].flags |= (*rcd.add(k)).flags;
-                            splice_one_gran_cells(
-                                pa_bytes,
-                                opt_slice(rcd, nc),
-                                k,
-                                0,
-                                &mut cells[k],
-                                &mut dist,
-                                None,
-                            )?;
+                            splice_one_gran_cells(pa_bytes, opt_slice(rcd, nc), k, 0, &mut cells[k], &mut dist, None)?;
                         }
                         let bytes = (cells[k].len - at) + (dist.len - dat);
                         if bytes == 0 {

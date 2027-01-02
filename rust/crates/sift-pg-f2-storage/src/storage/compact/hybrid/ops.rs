@@ -152,10 +152,7 @@ pub(crate) fn sift_rs_hyb_encode_zones_and_strides(
         Ok(())
     }
 }
-pub(crate) fn sift_rs_hyb_pack_str_dict_flat(
-    d: &CDictEnc,
-    dict: &mut CPartDict,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_rs_hyb_pack_str_dict_flat(d: &CDictEnc, dict: &mut CPartDict) -> Result<(), sift_host::SiftError> {
     unsafe {
         let n = d.n as usize;
         let (ptrs, lens) = (opt_slice(d.p, n), opt_slice(d.len, n));

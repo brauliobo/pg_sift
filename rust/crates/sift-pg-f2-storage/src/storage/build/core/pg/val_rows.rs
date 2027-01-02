@@ -130,7 +130,7 @@ pub enum Candidate<'a> {
 
 impl Candidate<'_> {
     /// Takes the row, and says whether the scan goes on.
-    unsafe fn take(&mut self, row: &ScannedRow) -> Result<bool, SiftError> {
+    fn take(&mut self, row: &ScannedRow) -> Result<bool, SiftError> {
         unsafe {
             match self {
                 Self::Insert(inserter) => {
@@ -211,7 +211,7 @@ pub fn sift_r3_val_cands_begin_try(payload_kb: c_int) -> Result<(pg::TupleDesc, 
     })?)
 }
 
-pub unsafe fn sift_r3_val_cands_collect_try(ldr: &CParLeader, c: &mut CCandidateRows) -> Result<(), SiftError> {
+pub fn sift_r3_val_cands_collect_try(ldr: &CParLeader, c: &mut CCandidateRows) -> Result<(), SiftError> {
     unsafe {
         let workers = sift_r3_par_pcxt_nworkers(&*ldr.pcxt);
         for worker in 0..workers {
@@ -276,7 +276,7 @@ pub unsafe fn sift_r3_val_ins_begin_try(
 }
 
 /// Inserts into the index the row of `tuple`, at the address `root` of its HOT chain.
-unsafe fn insert(to: &mut Inserter, tuple: pg::HeapTuple, root: u64) -> Result<(), SiftError> {
+fn insert(to: &mut Inserter, tuple: pg::HeapTuple, root: u64) -> Result<(), SiftError> {
     Ok(guard(|| unsafe {
         let mut values: [pg::Datum; pg::INDEX_MAX_KEYS as usize] = [0; pg::INDEX_MAX_KEYS as usize];
         let mut isnull = [false; pg::INDEX_MAX_KEYS as usize];

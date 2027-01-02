@@ -43,7 +43,7 @@ struct SkipColumn<'a> {
     slen: &'a [u32],
 }
 impl<'a> SkipColumn<'a> {
-    unsafe fn from_col(c: &CColIn, nrows: usize) -> Self {
+    fn from_col(c: &CColIn, nrows: usize) -> Self {
         unsafe {
             let str_vec = |p: *const *const c_char, l: *const u32, n: usize| -> Vec<&'a [u8]> {
                 sift_pg_base::guard::opt_slice(p, n)
@@ -382,7 +382,7 @@ pub unsafe extern "C" fn sift_skip_decl_take(pp: *mut *const c_char) -> u8 {
     }
 }
 
-pub unsafe fn sift_rs_skip_build(
+pub fn sift_rs_skip_build(
     r: &CSiftRows,
     gs: &[c_int],
     dicts: &[Option<&CDictEnc>],

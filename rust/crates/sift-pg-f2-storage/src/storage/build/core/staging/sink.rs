@@ -58,8 +58,7 @@ impl<'a, 'r> PartSink<'a, 'r> {
             Some(writer) => writer,
             None => {
                 self.epoch = epoch;
-                let mut writer =
-                    unsafe { sift_r3_part_stream_begin(self.build, self.range, self.codecs, self.estimate)? };
+                let mut writer = { sift_r3_part_stream_begin(self.build, self.range, self.codecs, self.estimate)? };
                 if let Some(cut) = &self.epochs {
                     writer.split_epochs = true;
                     writer.extra_part_flags = cut.part_flag(epoch);

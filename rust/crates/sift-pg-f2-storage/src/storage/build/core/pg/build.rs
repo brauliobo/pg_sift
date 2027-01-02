@@ -29,7 +29,7 @@ use sift_pg_base::pg::guard;
 use sift_pg_sys::pg;
 /* ---- `build_ffi/build/mod.rs` hooks ---- */
 
-pub unsafe fn sift_r3_bld_manifest_commit_try(index: &HostRel, edit: &CManifestEdit) -> Result<(), SiftError> {
+pub fn sift_r3_bld_manifest_commit_try(index: &HostRel, edit: &CManifestEdit) -> Result<(), SiftError> {
     unsafe { manifest_commit_inner(index, &*ptr::from_ref(edit).cast()).map(|_| ()) }
 }
 pub fn sift_r3_bld_manifest_new_gen_try(index: &HostRel, n: c_int) -> Result<u64, SiftError> {
@@ -41,7 +41,7 @@ pub fn sift_r3_bld_manifest_split_empty_try(
 ) -> Result<u64, SiftError> {
     split_empty_inner(index, bounds)
 }
-pub unsafe fn sift_r3_bld_part_write_rows_try(
+pub fn sift_r3_bld_part_write_rows_try(
     index: &HostRel,
     pid: u32,
     pgen: u64,

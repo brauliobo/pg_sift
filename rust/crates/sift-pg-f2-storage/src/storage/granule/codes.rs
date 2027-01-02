@@ -84,7 +84,7 @@ pub(crate) fn sift_rs_cc_blob_u32(
         res
     }
 }
-unsafe fn open_dict_codes_chunk<'a>(
+fn open_dict_codes_chunk<'a>(
     v: &CGranuleView,
     col: c_int,
     c: &'a mut CChunk,
@@ -100,7 +100,7 @@ unsafe fn open_dict_codes_chunk<'a>(
         Ok(Some((c, blob)))
     }
 }
-pub unsafe fn sift_rs_granule_str_codes_cap(
+pub fn sift_rs_granule_str_codes_cap(
     v: &CGranuleView,
     col: c_int,
     codes: &mut [u32],
@@ -160,7 +160,7 @@ pub struct SiftRsGranuleStrCodesRunsArgs {
     pub coded_out: *mut bool,
     pub err: *mut SiftErrBuf,
 }
-pub unsafe fn sift_rs_granule_str_codes_runs(
+pub fn sift_rs_granule_str_codes_runs(
     SiftRsGranuleStrCodesRunsArgs {
         v,
         col,
@@ -261,7 +261,7 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
     }
 }
 /// The string that the row of the column holds; `None` when it is null.
-pub unsafe fn sift_rs_granule_point_str(
+pub fn sift_rs_granule_point_str(
     v: &CGranuleView,
     col: c_int,
     row: u16,
@@ -290,7 +290,7 @@ pub unsafe fn sift_rs_granule_point_str(
         Ok(valid.then_some(cell))
     }
 }
-pub unsafe fn sift_rs_granule_point_strs(
+pub fn sift_rs_granule_point_strs(
     v: &CGranuleView,
     col: c_int,
     rows: &[u16],
@@ -380,7 +380,7 @@ pub struct SiftRsGranulePointStrCodesArgs {
     pub dict: *mut CGranuleDict,
     pub coded_out: *mut bool,
 }
-pub unsafe fn sift_rs_granule_point_str_codes(
+pub fn sift_rs_granule_point_str_codes(
     SiftRsGranulePointStrCodesArgs {
         v,
         col,
@@ -449,7 +449,7 @@ pub unsafe fn sift_rs_granule_point_str_codes(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_granule_frame_ref(
+pub fn sift_rs_granule_frame_ref(
     v: &CGranuleView,
     col: c_int,
     row: u16,
@@ -467,12 +467,12 @@ pub unsafe fn sift_rs_granule_frame_ref(
         Ok(entry)
     }
 }
-pub unsafe fn sift_rs_granule_frame_str(
+pub fn sift_rs_granule_frame_str(
     v: &CGranuleView,
     col: c_int,
     frame: u32,
 ) -> Result<crate::storage::granule::DecodedStrings, sift_host::SiftError> {
-    unsafe {
+    {
         let mut c = CChunk::default();
         sift_f2d_gran_chunk_open_try(v, col + 1, &mut c)?;
         let cr = &mut c;
@@ -481,13 +481,13 @@ pub unsafe fn sift_rs_granule_frame_str(
         result
     }
 }
-pub unsafe fn sift_rs_granule_frame_f8(
+pub fn sift_rs_granule_frame_f8(
     v: &CGranuleView,
     col: c_int,
     frame: u32,
     out: &mut [f64],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
+    {
         let mut c = CChunk::default();
         sift_f2d_gran_chunk_open_try(v, col + 1, &mut c)?;
         let cr = &mut c;
@@ -499,7 +499,7 @@ pub unsafe fn sift_rs_granule_frame_f8(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_granule_point_tag(
+pub fn sift_rs_granule_point_tag(
     v: &CGranuleView,
     col: c_int,
     row: u16,

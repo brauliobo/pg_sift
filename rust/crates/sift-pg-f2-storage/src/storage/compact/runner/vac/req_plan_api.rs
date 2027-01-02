@@ -135,13 +135,7 @@ fn maint_request_opts(rel: &HostRel, req: CMaintReq) -> bool {
         true
     }
 }
-fn init_maint_req(
-    rel: &HostRel,
-    kind: c_int,
-    tier: c_int,
-    part_id: u64,
-    key_lo: Option<&[u8; 40]>,
-) -> CMaintReq {
+fn init_maint_req(rel: &HostRel, kind: c_int, tier: c_int, part_id: u64, key_lo: Option<&[u8; 40]>) -> CMaintReq {
     unsafe {
         let mut req = CMaintReq::default();
         req.db = sift_pg_base::pg::externs::MyDatabaseId;

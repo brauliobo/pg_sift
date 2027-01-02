@@ -162,12 +162,7 @@ fn flush_stage_rows_impl(rel: &HostRel, st: &mut CTxnStage, at_end: bool) -> Res
     }
 }
 
-fn flush_rows_and_deletes_impl(
-    rel: &HostRel,
-    st: &mut CTxnStage,
-    at_end: bool,
-    drain: bool,
-) -> Result<(), SiftError> {
+fn flush_rows_and_deletes_impl(rel: &HostRel, st: &mut CTxnStage, at_end: bool, drain: bool) -> Result<(), SiftError> {
     {
         let pages = sift_r3_stage_del_pages(st)?;
         if drain {

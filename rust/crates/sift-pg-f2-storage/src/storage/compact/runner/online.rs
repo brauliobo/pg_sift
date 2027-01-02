@@ -61,7 +61,9 @@ impl DerivedView {
 impl Drop for DerivedView {
     fn drop(&mut self) {
         // SAFETY: the view is empty or came from `sift_derived_list_prepare`.
-        { sift_derived_list_view_end(&mut self.0) };
+        {
+            sift_derived_list_view_end(&mut self.0)
+        };
     }
 }
 
@@ -233,7 +235,7 @@ impl<'a> PgCompact<'a> {
     fn lock_page(&mut self, block: u32, nowait: bool) -> Result<bool, SiftError> {
         let rel = self.job.rel;
         // SAFETY: the relation is open.
-        pg_try(|| { sift_f2c_page_lock(rel, block, nowait) })
+        pg_try(|| sift_f2c_page_lock(rel, block, nowait))
     }
 }
 
@@ -424,7 +426,7 @@ impl OnlineHost for PgCompact<'_> {
         };
         let replaced = (now.dv_gen, now.dv_blk) != (was.dv_gen, was.dv_blk);
         // SAFETY: the block begins the deletion vector of the part.
-        let grown = |blk| pg_try(|| { sift_dv_stream_len(rel, blk) }).map(|len| len != dead.stream_len);
+        let grown = |blk| pg_try(|| sift_dv_stream_len(rel, blk)).map(|len| len != dead.stream_len);
         if replaced || (now.dv_blk != INVALID_BLOCK_NUMBER && grown(now.dv_blk)?) {
             let deletes = &mut run.meanwhile;
             // SAFETY: the vectors have an entry for each granule of the part.

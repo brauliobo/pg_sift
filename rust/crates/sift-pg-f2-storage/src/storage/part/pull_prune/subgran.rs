@@ -40,7 +40,8 @@ fn time_window_leaf(col: c_int, preds: &[CColPred]) -> (bool, bool, i64, i64) {
     let mut ruse = false;
     let (mut lo, mut hi) = (0i64, 0i64);
     // SAFETY: `preds` is a valid slice of `CColPred`.
-    let sat = unsafe { sift_f2_time_window_leaf(col, preds.as_ptr(), preds.len() as c_int, &mut ruse, &mut lo, &mut hi) };
+    let sat =
+        unsafe { sift_f2_time_window_leaf(col, preds.as_ptr(), preds.len() as c_int, &mut ruse, &mut lo, &mut hi) };
     (sat, ruse, lo, hi)
 }
 
@@ -134,7 +135,7 @@ pub(super) fn daymask_zone_tests_skip(pr: &CSiftF2PullPrune, dm: &CSiftDaymask, 
 /// marks (key bounds + `sub_time_col` min/max) before loading chunks or running
 /// `cfilt`. Safely skips `col_delta`-patched or exception granules.
 /// Returns `Ok(false)` when every frame was pruned and `rows` is now all-zero.
-pub(super) unsafe fn subgran_prune_rows(
+pub(super) fn subgran_prune_rows(
     pr: &CSiftF2PullPrune,
     g: u32,
     rows: &mut [u64],
@@ -256,7 +257,7 @@ pub(super) unsafe fn subgran_prune_rows(
 
 /// Loads chunk `ch` for `cfilt`, using partial 256-row frame I/O when `ch` is a
 /// framed integer chunk and fewer than half of its frames are live in `rows`.
-pub(super) unsafe fn load_chunk_for_cfilt(
+pub(super) fn load_chunk_for_cfilt(
     index: &HostRel,
     lg: &mut CSiftLazyGranule,
     ch: c_int,
@@ -344,7 +345,7 @@ pub(super) fn push_fused_cfilt(out: &mut Vec<CCfiltPred>, cp: CCfiltPred) -> boo
 /// a non-null integer chunk via `CcChunk::filter_live_two`.
 /// Returns `Ok(None)` when the chunk cannot use the fast path (caller falls back).
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn eval_two_range_cfilt(
+pub(super) fn eval_two_range_cfilt(
     vr: &CGranuleView,
     col: c_int,
     store: i32,

@@ -69,7 +69,7 @@ pub(crate) fn gran_remaps(gm: Option<&CSiftColDeltaGranMap>) -> bool {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn scan_run_granule_impl(
+pub(crate) fn scan_run_granule_impl(
     rel: &HostRel,
     s: &HostF2Scan,
     schema: &CSiftColSchema,

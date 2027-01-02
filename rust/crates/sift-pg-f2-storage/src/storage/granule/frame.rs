@@ -37,7 +37,7 @@ pub(crate) struct Frames<'a> {
     nnonnull: i32,
 }
 impl<'a> Frames<'a> {
-    pub(crate) unsafe fn open(chunk: &'a CChunk) -> Self {
+    pub(crate) fn open(chunk: &'a CChunk) -> Self {
         let body = unsafe { opt_slice(chunk.body.cast(), chunk.body_len as usize) };
         Self { body, nnonnull: chunk.nnonnull }
     }
@@ -83,7 +83,7 @@ impl<'a> Frames<'a> {
         Ok((&bytes[8..8 + blen], count))
     }
 }
-pub(crate) unsafe fn sift_rs_frames_put(
+pub(crate) fn sift_rs_frames_put(
     s: &mut CStringInfoData,
     nn: c_int,
     put_fn: impl Fn(&mut CStringInfoData, c_int, c_int) -> Result<(), SiftError>,
@@ -197,7 +197,7 @@ pub(crate) fn sift_rs_frames_strs_sel(
     idx: &[u32],
     mut out: StringSlots<'_>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
+    {
         let mut i = 0usize;
         for grp in idx.chunk_by(|a, b| a / GRANULE_FRAME_ROWS == b / GRANULE_FRAME_ROWS) {
             let frame = grp[0] / GRANULE_FRAME_ROWS;
@@ -234,7 +234,7 @@ pub(crate) fn sift_rs_frames_block_strs(
     })?;
     Ok((offsets, all))
 }
-pub(crate) unsafe fn sift_rs_frame_f8_put(s: &mut CStringInfoData, vals: &[f64], alg: c_int) -> Result<(), SiftError> {
+pub(crate) fn sift_rs_frame_f8_put(s: &mut CStringInfoData, vals: &[f64], alg: c_int) -> Result<(), SiftError> {
     let raw_bytes = vals.len() * 8;
     let mut planes = vec![0u8; raw_bytes];
     sift_simd::codec::bss_encode_f8(vals, &mut planes);

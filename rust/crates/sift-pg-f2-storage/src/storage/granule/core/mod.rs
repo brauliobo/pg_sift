@@ -69,7 +69,7 @@ fn exc_seek<'a>(
     *cursor += 1;
     Some(&entries[pos..=pos + 1])
 }
-pub unsafe fn sift_exc_reader_tag(er: &mut CExcReader, row: u32) -> u8 {
+pub fn sift_exc_reader_tag(er: &mut CExcReader, row: u32) -> u8 {
     unsafe {
         let mask = opt_slice(er.mask, SIFT_GRANULE_ROWS.div_ceil(64));
         let entries = opt_slice(er.entries, er.n_entries as usize + 1);
@@ -152,13 +152,10 @@ pub unsafe extern "C" fn sift_colin_slice(c: *const CColIn, from: c_int) -> CCol
     }
 }
 /// The view borrows `rec`.
-pub unsafe fn sift_rs_granule_open(
-    rec: &[u8],
-    desc: Option<&CGranuleDesc>,
-) -> Result<CGranuleView, sift_host::SiftError> {
-    unsafe { open_granule_header(rec, rec.len() as u32, desc) }
+pub fn sift_rs_granule_open(rec: &[u8], desc: Option<&CGranuleDesc>) -> Result<CGranuleView, sift_host::SiftError> {
+    open_granule_header(rec, rec.len() as u32, desc)
 }
-unsafe fn open_granule_header(
+fn open_granule_header(
     rec: &[u8],
     len: u32,
     desc: Option<&CGranuleDesc>,
@@ -212,21 +209,21 @@ pub unsafe fn sift_rs_granule_open_part(
     rec: &[u8],
     desc: Option<&CGranuleDesc>,
 ) -> Result<CGranuleView, sift_host::SiftError> {
-    unsafe { open_part_prefix(reader, rec, rec.len() as u32, desc) }
+    open_part_prefix(reader, rec, rec.len() as u32, desc)
 }
-pub(crate) unsafe fn open_part_prefix(
+pub(crate) fn open_part_prefix(
     reader: sift_pg_col::host::types::PartReader<'_>,
     rec: &[u8],
     len: u32,
     desc: Option<&CGranuleDesc>,
 ) -> Result<CGranuleView, sift_host::SiftError> {
-    let mut view = unsafe { open_granule_header(rec, len, desc) }?;
+    let mut view = { open_granule_header(rec, len, desc) }?;
     view.dict_rel = core::ptr::from_ref(reader.rel).cast_mut().cast();
     view.dict_part = reader.part.raw().as_ptr().cast_const().cast();
     view.load_dict = sift_f2d_gran_part_dict_load_fn();
     Ok(view)
 }
-pub unsafe fn sift_rs_granule_tids_head(v: &CGranuleView, out: &mut [u64]) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_granule_tids_head(v: &CGranuleView, out: &mut [u64]) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut c = CChunk::default();
         sift_f2d_gran_chunk_open_try(v, SIFT_COL_TID_IDX, &mut c)?;
@@ -244,7 +241,7 @@ pub unsafe fn sift_rs_granule_tids_head(v: &CGranuleView, out: &mut [u64]) -> Re
     }
 }
 /// `outputs` gets the rows of the chunk: those of the granule, or the elements of an array column.
-unsafe fn decode_column<'a, T: FromZeros + Copy + Default + 'a>(
+fn decode_column<'a, T: FromZeros + Copy + Default + 'a>(
     v: &CGranuleView,
     col: c_int,
     outputs: impl FnOnce(usize) -> (&'a mut [T], &'a mut [bool]),
@@ -273,7 +270,7 @@ pub unsafe fn sift_rs_granule_ints(
     out: &mut [i64],
     isnull: &mut [bool],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
+    {
         decode_column(
             &*v,
             col,
@@ -288,7 +285,7 @@ pub unsafe fn sift_rs_granule_f8(
     out: &mut [f64],
     isnull: &mut [bool],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
+    {
         decode_column(
             &*v,
             col,
@@ -297,7 +294,7 @@ pub unsafe fn sift_rs_granule_f8(
         )
     }
 }
-unsafe fn point_decode_scalar<T: FromZeros + Copy + Default>(
+fn point_decode_scalar<T: FromZeros + Copy + Default>(
     v: &CGranuleView,
     col: c_int,
     rows: &[u16],
@@ -324,9 +321,9 @@ pub unsafe fn sift_rs_granule_point_ints(
     isnull: &mut [bool],
 ) -> Result<(), sift_host::SiftError> {
     let n = rows.len();
-    unsafe { point_decode_scalar(v, col, rows, &mut out[..n], &mut isnull[..n], chunk_ints_sel_impl) }
+    point_decode_scalar(v, col, rows, &mut out[..n], &mut isnull[..n], chunk_ints_sel_impl)
 }
-pub unsafe fn sift_rs_granule_point_f8(
+pub fn sift_rs_granule_point_f8(
     v: &CGranuleView,
     col: c_int,
     rows: &[u16],
@@ -334,7 +331,7 @@ pub unsafe fn sift_rs_granule_point_f8(
     isnull: &mut [bool],
 ) -> Result<(), sift_host::SiftError> {
     let n = rows.len();
-    unsafe { point_decode_scalar(v, col, rows, &mut out[..n], &mut isnull[..n], chunk_f8_sel_impl) }
+    point_decode_scalar(v, col, rows, &mut out[..n], &mut isnull[..n], chunk_f8_sel_impl)
 }
 pub mod chunk_read;
 pub use chunk_read as ext;
