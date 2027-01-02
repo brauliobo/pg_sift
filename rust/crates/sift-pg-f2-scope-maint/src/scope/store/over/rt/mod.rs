@@ -126,7 +126,11 @@ pub(crate) fn slot_px(p_ptr: &CScopeParts, s: &CScopeSlot) -> *const c_void {
         s.px.set(
             unsafe {
                 crate::pg_result_val(p_ptr.base_relation(), || {
-                    sift_rs_f2b_slot_pending(p_ptr, s, (*px_part.add(k)).cast())
+                    sift_rs_f2b_slot_pending(
+                        p_ptr,
+                        s,
+                        (*px_part.add(k)).cast::<crate::shared::CSiftPendDelIndex>().as_ref(),
+                    )
                 })
             }
             .cast(),

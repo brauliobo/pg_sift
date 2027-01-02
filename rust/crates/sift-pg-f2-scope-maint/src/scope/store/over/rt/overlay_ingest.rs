@@ -320,7 +320,12 @@ fn overlay_open_inner(
                 !px_p.is_null() && ((*p.tails.add(ku)).has_col_delta || sift_pg_w5a_pdel_may_hit_part(px_p, &s.d));
             let px_hits = pending_hits || !s.bridge_dead.is_null();
             s.px.set(
-                sift_rs_f2b_slot_pending(&*p_ptr, s, if pending_hits { px_p.cast() } else { ptr::null() })?.cast(),
+                sift_rs_f2b_slot_pending(
+                    &*p_ptr,
+                    s,
+                    if pending_hits { px_p.cast::<crate::shared::CSiftPendDelIndex>().as_ref() } else { None },
+                )?
+                .cast(),
             );
             if i >= p.n.get() as usize {
                 s.unseen.set(px_hits || !settled);

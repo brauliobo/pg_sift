@@ -270,13 +270,12 @@ fn pil(p: &mut PPages) {
         p.last[l] = u64::MAX;
     }
 }
-unsafe fn pview(p: *mut PPages) -> SiftScopePairMapC {
-    unsafe {
+fn pview(pr: &mut PPages) -> SiftScopePairMapC {
+    {
         Phase::View.visit();
-        let pr = &mut *p;
         let r = pr.sref;
         pr.probe = SiftScopePairProbeC {
-            arg: p.cast(),
+            arg: core::ptr::from_mut(pr).cast(),
             #[cfg(feature = "testing")]
             lookups: Default::default(),
             #[cfg(feature = "testing")]
@@ -353,7 +352,7 @@ pub(crate) unsafe fn sift_f2s_pair_attach(r: &CPairRef, page: *const u8) -> Resu
             p.sords = p.soff.add(r.nmembers as usize + 1).cast::<u32>();
         } else {
             sift_pg_fileset_open_files(
-                p.sref.files.as_mut_ptr().cast(),
+                &mut *p.sref.files.as_mut_ptr().cast(),
                 &mut p.mem.file,
                 &mut p.keys.file,
                 &mut p.ords.file,
@@ -363,7 +362,7 @@ pub(crate) unsafe fn sift_f2s_pair_attach(r: &CPairRef, page: *const u8) -> Resu
             p.ords.start_reading();
             pil(p);
         }
-        Ok(pview(p))
+        Ok(pview(&mut *p))
     }
 }
 pub(crate) unsafe fn sift_f2s_pair_share(pm: &SiftScopePairMapC, page: *mut u8) -> CPairRef {
@@ -433,7 +432,7 @@ pub(crate) fn pair_pages(
         Phase::NewPages.visit();
         sift_pg_fileset_init_files(
             sift_pg_base::pg::context(cx.cast()),
-            p.sref.files.as_mut_ptr().cast(),
+            &mut *p.sref.files.as_mut_ptr().cast(),
             &mut p.mem.file,
             &mut p.keys.file,
             &mut p.ords.file,
@@ -508,7 +507,7 @@ pub(crate) fn pair_pages(
         }
         p.mem.start_reading();
         p.ords.start_reading();
-        *pm = pview(p);
+        *pm = pview(&mut *p);
         Ok(pm)
     }
 }

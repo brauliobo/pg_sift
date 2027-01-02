@@ -469,7 +469,7 @@ pub(crate) fn sift_rs_f2b_slab_entry_alloc(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_f2b_slab_entry_free(val: &CSiftSlabCacheEntry, nrings: u32, ndims: u16, nbase: u16) {
+pub(crate) fn sift_rs_f2b_slab_entry_free(val: &CSiftSlabCacheEntry, nrings: u32, ndims: u16, nbase: u16) {
     unsafe {
         let v = val;
         let maybe_free = |p: *mut c_void| {

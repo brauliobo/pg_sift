@@ -39,7 +39,7 @@ use super::pg_leaf::{debug1_str, sift_host_current_mcxt};
 use crate::f2::cube::spill::{DIRECTORY_PAGE, Spill};
 /// # Safety
 /// `files` points to a file set that this process uses until the end of the parallel operation, and `name` to a C string.
-unsafe fn in_file_set<'a>(
+fn in_file_set<'a>(
     files: &mut PgSharedFileSet,
     name: &'a core::ffi::CStr,
 ) -> Result<(FileSetRef<'static>, &'a CStr), SiftError> {

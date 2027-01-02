@@ -403,7 +403,11 @@ impl CScopeCursor {
             }
             i += 1;
         }
-        unsafe { sift_pg_scan_sibling_preagg_close(sp.cast()) };
+        unsafe {
+            sift_pg_scan_sibling_preagg_close(
+                sp.cast::<crate::scope::store::sibling_preagg_rt::CSiblingPreagg>().as_mut(),
+            )
+        };
         if status.is_err() {
             return status;
         }

@@ -158,14 +158,15 @@ pub(crate) unsafe fn sift_pg_horizon_vac_end(rel: *mut HostRel) {
     unsafe { crate::host::sift_horizon_vacuum_read_end(rel) };
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_uncommitted_abort_quiet(guard: *mut sift_abi::HostBuildGuard) {
-    unsafe { (*guard.cast::<UncommittedGuard>()).abort() };
+pub(crate) fn sift_pg_uncommitted_abort_quiet(guard: &mut sift_abi::HostBuildGuard) {
+    unsafe { (*core::ptr::from_mut(guard).cast::<UncommittedGuard>()).abort() };
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_scan_sibling_preagg_close(
-    sp: *mut crate::scope::store::sibling_preagg_rt::CSiblingPreagg,
+pub(crate) fn sift_pg_scan_sibling_preagg_close(
+    sp: Option<&mut crate::scope::store::sibling_preagg_rt::CSiblingPreagg>,
 ) {
-    unsafe { crate::scope::store::sibling_preagg_rt::sift_f2s_sibling_preagg_close(sp.cast()) };
+    let p = sp.map_or(core::ptr::null_mut(), |s| core::ptr::from_mut(s).cast());
+    unsafe { crate::scope::store::sibling_preagg_rt::sift_f2s_sibling_preagg_close(p) };
 }
 pub(crate) use sift_derived_part_hi_block as sift_pg_derived_part_hi_block;
 pub(crate) use sift_derived_part_touches_tail as sift_pg_derived_part_touches_tail;

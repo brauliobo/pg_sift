@@ -119,17 +119,17 @@ fn handoff_plan_fill(plan: &mut HandoffLayout, out: &CLineageHandoffOut) {
         plan.v3_part_dir.maxlen = (out.v3_part_dir_len as i32) + 1;
     }
 }
-unsafe fn handoff_pool_open(
+fn handoff_pool_open(
     pool: &mut SiftScopePoolC,
     has_pool: &mut bool,
     limit: u64,
-    pb: *mut SiftScopePoolBudgetC,
+    pb: Option<&mut SiftScopePoolBudgetC>,
 ) -> Result<(), SiftError> {
     unsafe {
         let mcxt = sift_host_current_mcxt();
         crate::cube::pool::sift_scpool_init(pool, sift_pg_base::pg::context(mcxt), limit)?;
-        if !pb.is_null() {
-            sift_scpool_attach_budget(pool, pb.cast());
+        if let Some(pb) = pb {
+            sift_scpool_attach_budget(pool, core::ptr::from_mut(pb).cast());
         }
         *has_pool = true;
         Ok(())
@@ -245,7 +245,7 @@ fn apply_meta(
                 &mut state.remap_pool,
                 &mut state.has_remap_pool,
                 sift_f2s_obj_limit(),
-                state.pool_budget,
+                state.pool_budget.as_mut(),
             )?;
             build_handoff_object(old, plan, None, &mut state.remap_pool)?;
             let remapped_sec = sift_scpool_section(&state.remap_pool);
@@ -280,7 +280,7 @@ fn apply_meta(
             out.member_postings.set(rewrite_handoff_section(
                 &mut state.mpost_pool,
                 &mut state.has_mpost_pool,
-                state.pool_budget,
+                state.pool_budget.as_mut(),
                 |sw| rewrite_mpost(sw, old, plan),
             )?);
         }
@@ -288,24 +288,22 @@ fn apply_meta(
             out.ent_route.set(rewrite_handoff_section(
                 &mut state.ent_route_pool,
                 &mut state.has_ent_route_pool,
-                state.pool_budget,
+                state.pool_budget.as_mut(),
                 |sw| rewrite_ent_route(sw, old.ent_route.get(), plan),
             )?);
         }
         Ok(true)
     }
 }
-unsafe fn rewrite_handoff_section(
+fn rewrite_handoff_section(
     pool: &mut SiftScopePoolC,
     has_pool: &mut bool,
-    pb: *mut SiftScopePoolBudgetC,
+    pb: Option<&mut SiftScopePoolBudgetC>,
     f: impl FnOnce(&mut dyn ScopeOut) -> Result<(), SiftError>,
 ) -> Result<Section<'static>, SiftError> {
-    unsafe {
-        handoff_pool_open(pool, has_pool, SIFT_SCOPE_POOL_INLINE, pb)?;
-        f(pool)?;
-        Ok(sift_scpool_section(pool))
-    }
+    handoff_pool_open(pool, has_pool, SIFT_SCOPE_POOL_INLINE, pb)?;
+    f(pool)?;
+    Ok(unsafe { sift_scpool_section(pool) })
 }
 pub(crate) fn sift_f2s_lineage_compose_handoff(
     rel: &HostRel,

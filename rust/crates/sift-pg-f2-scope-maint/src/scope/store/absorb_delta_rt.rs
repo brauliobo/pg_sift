@@ -68,7 +68,7 @@ pub(crate) fn sift_f2b_hook_absorbed_verify_run(
             for g in 0..ngran {
                 let (mut n, mut bad) = (0u32, 0u16);
                 let rows = sift_scope_absorbed_rows(&a, gens[i], g, &mut n);
-                let dg = if n > 0 && !dv_ptr.is_null() { sift_pg_dv_granule(dv_ptr, g) } else { ptr::null() };
+                let dg = if n > 0 && !dv_ptr.is_null() { sift_pg_dv_granule(&*dv_ptr, g) } else { ptr::null() };
                 let (d_rows, d_n) = if dg.is_null() {
                     (ptr::null(), 0u32)
                 } else {

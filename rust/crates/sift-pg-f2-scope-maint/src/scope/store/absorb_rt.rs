@@ -37,9 +37,10 @@ use crate::f2::scope::common::SIFT_F2S_VIEW_NEW;
 pub(crate) use crate::host::fxid_precedes as sift_pg_fxid_precedes;
 
 #[inline]
-pub(crate) unsafe fn sift_pg_dv_granule(dv: *const CScopeDv, g: u32) -> *const CScopeDvGran {
+pub(crate) fn sift_pg_dv_granule(dv: &CScopeDv, g: u32) -> *const CScopeDvGran {
     unsafe {
-        crate::host::sift_dv_granule(&*dv.cast(), g).map_or(core::ptr::null(), |dg| core::ptr::from_ref(dg).cast())
+        crate::host::sift_dv_granule(&*ptr::from_ref(dv).cast(), g)
+            .map_or(core::ptr::null(), |dg| core::ptr::from_ref(dg).cast())
     }
 }
 

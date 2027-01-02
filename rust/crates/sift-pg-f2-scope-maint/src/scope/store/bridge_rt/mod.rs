@@ -154,23 +154,21 @@ pub(super) fn bridge_reap_dead(st: &mut BridgeStripeState) {
         }
     }
 }
-pub(super) unsafe fn bridge_lock_stripe(s: *mut BridgeShmState, loc: CRelFileLocator) -> (i32, *mut BridgeStripeState) {
-    unsafe {
-        let si = sift_pg_w6a_bridge_stripe(&loc);
-        sift_pg_w6a_bridge_lock(si, true, false);
-        let st = &mut (*s).stripe[si as usize];
-        bridge_reap_dead(st);
-        (si, st as *mut BridgeStripeState)
-    }
+pub(super) fn bridge_lock_stripe(s: &mut BridgeShmState, loc: CRelFileLocator) -> (i32, &mut BridgeStripeState) {
+    let si = unsafe { sift_pg_w6a_bridge_stripe(&loc) };
+    sift_pg_w6a_bridge_lock(si, true, false);
+    let st = &mut s.stripe[si as usize];
+    bridge_reap_dead(st);
+    (si, st)
 }
-pub(super) unsafe fn with_locked_stripe<R>(
-    s: *mut BridgeShmState,
+pub(super) fn with_locked_stripe<R>(
+    s: &mut BridgeShmState,
     si: i32,
     exclusive: bool,
     f: impl FnOnce(&mut BridgeStripeState) -> R,
 ) -> R {
     sift_pg_w6a_bridge_lock(si, exclusive, false);
-    let res = f(unsafe { &mut (*s).stripe[si as usize] });
+    let res = f(&mut s.stripe[si as usize]);
     sift_pg_w6a_bridge_unlock(si, false);
     res
 }
@@ -183,28 +181,26 @@ pub(super) fn consumer_slot_update(slot: i32, set_ver: bool, snap_version: u64) 
         return;
     }
     let (si, idx, pid) = slot_stripe_pid(slot, SIFT_BRIDGE_CONSUMER_SLOTS);
-    unsafe {
-        with_locked_stripe(s, si, true, |st| {
-            let c = &mut st.consumers[idx];
-            if c.in_use && c.owner_pid == pid {
-                if set_ver {
-                    c.snap_version = snap_version;
-                } else {
-                    c.in_use = false;
-                }
+    with_locked_stripe(unsafe { &mut *s }, si, true, |st| {
+        let c = &mut st.consumers[idx];
+        if c.in_use && c.owner_pid == pid {
+            if set_ver {
+                c.snap_version = snap_version;
+            } else {
+                c.in_use = false;
             }
-        });
-    }
+        }
+    });
 }
 pub(super) fn slot_stripe_pid(slot: i32, per_stripe: usize) -> (i32, usize, i32) {
     let (mut pid, mut procno) = (0i32, 0i32);
     sift_pg_w6a_proc_self(&mut pid, &mut procno);
     (slot / per_stripe as i32, (slot % per_stripe as i32) as usize, pid)
 }
-unsafe fn bridge_input_extents(
+fn bridge_input_extents(
     rel: &HostRel,
     part_id: u64,
-    inputs: *const u8,
+    inputs: &[u8],
     stride: usize,
     ndesc: usize,
 ) -> Result<Option<Vec<CSiftExtent>>, sift_host::SiftError> {
@@ -215,7 +211,7 @@ unsafe fn bridge_input_extents(
             if !ok {
                 return Ok(false);
             }
-            let desc = &*inputs.add(i * stride).cast::<SiftPartDesc>();
+            let desc = &*inputs.as_ptr().add(i * stride).cast::<SiftPartDesc>();
             let old = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let read = sift_pg_w6a_bridge_part_extents(rel, part_id, desc, &mut ext, SIFT_BRIDGE_MAX_EXTENTS);
             drop(old);
@@ -250,7 +246,8 @@ pub unsafe fn sift_f2s_bridge_begin(
             return -1;
         }
         let Some((ext, new_sigs)) = crate::pg_result_val(rel.as_ref(), || {
-            let Some(ext) = bridge_input_extents(&*rel, part_id, inputs, stride, nold as usize)? else {
+            let in_bytes = opt_slice(inputs, (nold as usize) * stride);
+            let Some(ext) = bridge_input_extents(&*rel, part_id, in_bytes, stride, nold as usize)? else {
                 return Ok(None);
             };
             let mut new_sigs = [0u64; SIFT_BRIDGE_MAX_NEW];
@@ -269,7 +266,7 @@ pub unsafe fn sift_f2s_bridge_begin(
         let loc = (*rel).locator();
         let (mut pid, mut procno) = (0i32, 0i32);
         sift_pg_w6a_proc_self(&mut pid, &mut procno);
-        let (si, st_ptr) = bridge_lock_stripe(s, loc);
+        let (si, st_ptr) = bridge_lock_stripe(&mut *s, loc);
         let st = &mut *st_ptr;
         let mut slot = -1i32;
         for i in 0..SIFT_BRIDGE_STRIPE_SLOTS {
@@ -403,8 +400,8 @@ pub(crate) fn sift_f2s_lineage_consumer_begin(base: Option<&sift_abi::HostRel>, 
     let loc = base.locator();
     let (mut pid, mut procno) = (0i32, 0i32);
     sift_pg_w6a_proc_self(&mut pid, &mut procno);
-    let (si, st_ptr) = unsafe { bridge_lock_stripe(s, loc) };
-    let st = unsafe { &mut *st_ptr };
+    let (si, st_ptr) = unsafe { bridge_lock_stripe(&mut *s, loc) };
+    let st = st_ptr;
     let mut slot = -1i32;
     for i in 0..SIFT_BRIDGE_CONSUMER_SLOTS {
         if !st.consumers[i].in_use {

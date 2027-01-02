@@ -74,28 +74,27 @@ fn delta_payload_bytes(l: &DeltaLayout, is_slab: bool) -> usize {
     }
     (l.nselected as usize) * 8 + (l.nrows as usize) * per_row
 }
-unsafe fn lane_copy<T>(p: &mut *mut u8, bytes: usize, src: *const T) -> *mut T {
-    unsafe {
-        let dst = *p;
-        *p = dst.add(bytes);
-        if bytes > 0 {
-            if !src.is_null() {
-                sift_pg_base::guard::copy_opt(src.cast::<u8>(), dst, bytes);
-            } else {
-                sift_pg_base::guard::opt_slice_mut(dst, bytes).fill(0);
-            }
+fn lane_copy<T>(p: &mut &mut [u8], bytes: usize, src: Option<&[u8]>) -> *mut T {
+    let (dst, rest) = core::mem::take(p).split_at_mut(bytes);
+    *p = rest;
+    if bytes > 0 {
+        match src {
+            Some(src) => dst.copy_from_slice(&src[..bytes]),
+            None => dst.fill(0),
         }
-        dst.cast::<T>()
     }
+    dst.as_mut_ptr().cast::<T>()
 }
-unsafe fn copy_delta_payload(
+fn copy_delta_payload(
     l: &DeltaLayout,
     e: &mut CScopeDvDeltaEntry,
     mut slab: Option<&mut CScopeSlabCacheEntry>,
-    mut p: *mut u8,
+    mut p: &mut [u8],
     src: &CScopeDvDeltaEntry,
     slab_src: Option<&CScopeSlabCacheEntry>,
 ) {
+    let src_bytes =
+        |ptr: *const u8, len: usize| (!ptr.is_null()).then(|| unsafe { sift_pg_base::guard::opt_slice(ptr, len) });
     let n = l.nrows as usize;
     let n8 = n * 8;
     e.nrows = l.nrows;
@@ -104,54 +103,55 @@ unsafe fn copy_delta_payload(
     e.has_time = l.has_time;
     e.nselected = l.nselected;
     if l.nselected > 0 {
-        e.selected = unsafe { lane_copy(&mut p, (l.nselected as usize) * 8, src.selected) };
+        let len = (l.nselected as usize) * 8;
+        e.selected = lane_copy(&mut p, len, src_bytes(src.selected.cast(), len));
     }
     if n == 0 {
         return;
     }
-    e.member = unsafe { lane_copy(&mut p, n8, src.member) };
+    e.member = lane_copy(&mut p, n8, src_bytes(src.member.cast(), n8));
     if let (Some(sb), Some(sbs)) = (slab.as_deref_mut(), slab_src) {
-        sb.tid = unsafe { lane_copy(&mut p, n8, sbs.tid) };
+        sb.tid = lane_copy(&mut p, n8, src_bytes(sbs.tid.cast(), n8));
     }
     if l.time_array {
-        e.time = unsafe { lane_copy(&mut p, n8, src.time) };
+        e.time = lane_copy(&mut p, n8, src_bytes(src.time.cast(), n8));
     }
     if let (Some(sb), Some(sbs)) = (slab.as_deref_mut(), slab_src) {
         for q in 0..3 {
             if q + 1 < usize::from(sb.nrings) && (l.ring_mask & (1u8 << q)) != 0 {
-                sb.ring[q] = unsafe { lane_copy(&mut p, n8, sbs.ring[q]) };
+                sb.ring[q] = lane_copy(&mut p, n8, src_bytes(sbs.ring[q].cast(), n8));
             }
         }
     }
     for d in 0..usize::from(l.ndims) {
         if (l.dim_mask & (1u32 << d)) != 0 {
-            e.dim[d] = unsafe { lane_copy(&mut p, n8, src.dim[d]) };
+            e.dim[d] = lane_copy(&mut p, n8, src_bytes(src.dim[d].cast(), n8));
         }
     }
     for m in 0..usize::from(l.nmeas) {
         if l.meas_mask.test(m as u32) {
-            e.meas[m] = unsafe { lane_copy(&mut p, n8, src.meas[m]) };
+            e.meas[m] = lane_copy(&mut p, n8, src_bytes(src.meas[m].cast(), n8));
         }
     }
     if let (Some(sb), Some(sbs)) = (slab.as_deref_mut(), slab_src) {
-        sb.raw_row = unsafe { lane_copy(&mut p, n * 4, sbs.raw_row) };
+        sb.raw_row = lane_copy(&mut p, n * 4, src_bytes(sbs.raw_row.cast(), n * 4));
         if l.granule_array {
-            sb.granule = unsafe { lane_copy(&mut p, n * 4, sbs.granule) };
+            sb.granule = lane_copy(&mut p, n * 4, src_bytes(sbs.granule.cast(), n * 4));
         }
     }
     if l.time_array {
-        e.time_null = unsafe { lane_copy(&mut p, n, src.time_null) };
+        e.time_null = lane_copy(&mut p, n, src_bytes(src.time_null.cast(), n));
     }
     if let (Some(sb), Some(sbs)) = (slab.as_deref_mut(), slab_src) {
         for q in 0..3 {
             if q + 1 < usize::from(sb.nrings) && (l.ring_mask & (1u8 << q)) != 0 {
-                sb.ring_null[q] = unsafe { lane_copy(&mut p, n, sbs.ring_null[q]) };
+                sb.ring_null[q] = lane_copy(&mut p, n, src_bytes(sbs.ring_null[q].cast(), n));
             }
         }
     }
     for m in 0..usize::from(l.nmeas) {
         if l.meas_mask.test(m as u32) {
-            e.meas_null[m] = unsafe { lane_copy(&mut p, n, src.meas_null[m]) };
+            e.meas_null[m] = lane_copy(&mut p, n, src_bytes(src.meas_null[m].cast(), n));
         }
     }
 }
@@ -205,7 +205,8 @@ pub(crate) fn sift_f2b_hook_dv_delta_copy_in(
     // SAFETY: the blob holds the header and the payload of the layout.
     unsafe {
         let v = &mut *raw.cast::<CScopeDvDeltaEntry>();
-        copy_delta_payload(&layout, v, None, raw.add(hdr_sz), val, None);
+        let payload = sift_pg_base::guard::opt_slice_mut(raw.add(hdr_sz), sz - hdr_sz);
+        copy_delta_payload(&layout, v, None, payload, val, None);
     }
     Ok(Some(copy))
 }
@@ -226,7 +227,8 @@ pub(crate) fn sift_f2b_hook_slab_entry_copy_in(
         v.time_min = val.time_min;
         v.time_max = val.time_max;
         let cols_ptr = &raw mut v.columns;
-        copy_delta_payload(&layout, &mut *cols_ptr, Some(v), raw.add(hdr_sz), &val.columns, Some(val));
+        let payload = sift_pg_base::guard::opt_slice_mut(raw.add(hdr_sz), sz - hdr_sz);
+        copy_delta_payload(&layout, &mut *cols_ptr, Some(v), payload, &val.columns, Some(val));
     }
     Ok(Some(copy))
 }

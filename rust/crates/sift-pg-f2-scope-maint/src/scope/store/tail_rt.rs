@@ -109,7 +109,7 @@ pub(crate) unsafe fn sift_f2b_hook_relocate_tail_run(
         let dm = prev.blocks.len().max(1) as u32;
         let (cx, old_cx) = super::pg_leaf::enter_temp_mcxt(c"sift scope tail relocate".as_ptr())?;
         let mut moved = false;
-        let st = relocate_tail_in_cx(ix, prev, guard, sg, hw, dm, &mut moved);
+        let st = relocate_tail_in_cx(ix, prev, &mut *guard, sg, hw, dm, &mut moved);
         drop(old_cx);
         sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast());
         st?;
@@ -118,10 +118,10 @@ pub(crate) unsafe fn sift_f2b_hook_relocate_tail_run(
     }
 }
 
-unsafe fn relocate_tail_in_cx(
+fn relocate_tail_in_cx(
     ix: &sift_abi::HostRel,
     prev: &SiftDerivedLedger,
-    guard: *mut sift_abi::HostBuildGuard,
+    guard: &mut sift_abi::HostBuildGuard,
     sg: u64,
     hw: u32,
     dm: u32,
@@ -176,20 +176,8 @@ unsafe fn relocate_tail_in_cx(
             return Ok(());
         }
         let pm = sift_fsm_meta_move_set_wrap(Some(ix));
-        let res = relocate_tail_exec(
-            ix,
-            prev,
-            &mut nx,
-            &mut recs,
-            guard.cast(),
-            cut,
-            hw,
-            dm,
-            pm,
-            &mut ch,
-            &mut seen,
-            moved_out,
-        );
+        let res =
+            relocate_tail_exec(ix, prev, &mut nx, &mut recs, guard, cut, hw, dm, pm, &mut ch, &mut seen, moved_out);
         pm.restore();
         res
     }
@@ -197,12 +185,12 @@ unsafe fn relocate_tail_in_cx(
 
 use self::sift_pg_fsm_meta_move_set as sift_fsm_meta_move_set_wrap;
 
-unsafe fn relocate_tail_exec(
+fn relocate_tail_exec(
     ix: &sift_abi::HostRel,
     prev: &SiftDerivedLedger,
     nx: &mut SiftDerivedLedger,
     recs: &mut [SiftDerivedRecord],
-    guard: *mut sift_abi::HostBuildGuard,
+    guard: &mut sift_abi::HostBuildGuard,
     mut cut: u32,
     hw: u32,
     dm: u32,
@@ -294,7 +282,7 @@ unsafe fn relocate_tail_exec(
             to.resize(mx, CSiftExtent::default());
             nto = sift_pg_fsm_alloc_below(ix, wd, cut, &mut to[..mx])?;
             if nto > 0 {
-                sift_pg_uncommitted_track_extents(&mut *guard, &to[..nto.max(0) as usize])?;
+                sift_pg_uncommitted_track_extents(guard, &to[..nto.max(0) as usize])?;
             }
         }
         let mut meta_ok = false;
@@ -321,7 +309,7 @@ unsafe fn relocate_tail_exec(
             let part = &*c.p;
             let pw = sift_pg_tail_blocks_from(part.extents_ptr(), part.hdr().total_extents, cut);
             let targets: Vec<_> = room.take(pw).collect();
-            c.mv = move_part_tail(ix, part, cut, &targets, guard.as_mut())?;
+            c.mv = move_part_tail(ix, part, cut, &targets, Some(guard))?;
             c.nh = c.mv.header_blk;
             mvg.push(c.gen_id);
             mvb.push(c.nh);
@@ -373,8 +361,8 @@ unsafe fn relocate_tail_exec(
                 };
                 let mut ndesc: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
                 let mut w = RWrArg { ix, secs: &secs, gen_id: ng, nr: rt.hdr().nrows as u32, nd: &mut ndesc };
-                sift_pg_tail_write_below_cut(ix, rw, cut, guard.as_ref(), rw_cb, &mut w)?;
-                (*guard.cast::<UncommittedGuard>()).track_part(&*(&raw const ndesc).cast(), 0)?;
+                sift_pg_tail_write_below_cut(ix, rw, cut, Some(guard), rw_cb, &mut w)?;
+                (*ptr::from_mut(guard).cast::<UncommittedGuard>()).track_part(&*(&raw const ndesc).cast(), 0)?;
                 r.link.derived_gen = ng;
                 let _ = sift_fsm_meta_move_set_wrap(Some(ix));
                 sift_pg_base::guard::copy_opt(
@@ -385,7 +373,7 @@ unsafe fn relocate_tail_exec(
                 nx.count_payload(r);
             }
         }
-        sift_pg_derived_ledger_write_below(ix, nx, Some(prev), &mut *guard, cut)?;
+        sift_pg_derived_ledger_write_below(ix, nx, Some(prev), guard, cut)?;
         let hz = sift_pg_read_next_fxid();
         for c in ch.iter() {
             sift_pg_fsm_release(ix, sift_pg_base::guard::opt_slice(c.mv.freed, c.mv.nfreed as usize), hz)?;

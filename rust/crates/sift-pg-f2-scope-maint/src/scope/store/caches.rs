@@ -188,17 +188,14 @@ pub(crate) fn commit_or_drop_slot(on_reject: impl FnOnce()) -> Result<(), SiftEr
     }
     Ok(())
 }
-pub(crate) unsafe fn drop_if_unchanged(
-    pool: *mut crate::shared::SiftPinCache,
-    slot: *mut crate::shared::SiftCacheSlot,
+pub(crate) fn drop_if_unchanged(
+    pool: &mut crate::shared::SiftPinCache,
+    slot: &mut crate::shared::SiftCacheSlot,
     cx: &HostMemCtx,
     used: u64,
 ) {
-    unsafe {
-        let slot_ref = &*slot;
-        if slot_ref.in_use && slot_ref.cx == cx.as_ptr() && slot_ref.used == used {
-            sift_pin_cache_drop(pool, slot);
-        }
+    if slot.in_use && slot.cx == cx.as_ptr() && slot.used == used {
+        unsafe { sift_pin_cache_drop(pool, slot) };
     }
 }
 fn memo_ensure_registered() -> Result<(), sift_host::SiftError> {
@@ -367,7 +364,7 @@ fn store_memo(
                     Some((pool, slot, used)) => {
                         commit_or_drop_slot(|| {
                             with_memo(|_| {
-                                drop_if_unchanged(pool, &raw mut (*slot).slot, sift_pg_base::pg::context(cx), used);
+                                drop_if_unchanged(&mut *pool, &mut (*slot).slot, sift_pg_base::pg::context(cx), used);
                             });
                         })?;
                     }

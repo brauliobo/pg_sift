@@ -23,7 +23,7 @@ use crate::scope::store::cfg::structs::{
     sift_pg_store_is_table,
 };
 use crate::scope::store::over::core::span_has;
-use core::ffi::{CStr, c_char};
+use core::ffi::CStr;
 use core::ptr;
 use sift_abi::col::SIFT_COLTAG_JNULL;
 use sift_f2_cube::shape::{scope_month_end, scope_month_first, scope_month_of};
@@ -56,23 +56,20 @@ fn tag_clean(rb: &CRowBuf, lf: usize, i: usize) -> bool {
         col.is_null() || { *col.add(i) } == 0
     }
 }
-unsafe fn maps_have_key(maps: &CScopeMapMeasures, val_leaf: u16, s: *const c_char, len: u32) -> bool {
-    unsafe {
-        if len == 0 || s.is_null() {
-            return false;
-        }
-        let needle = sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize);
-        for i in 0..usize::from(maps.n) {
-            let m = &maps.entry[i];
-            if m.val_leaf == val_leaf {
-                let klen = CStr::from_ptr(m.key.as_ptr().cast()).to_bytes();
-                if klen == needle {
-                    return true;
-                }
+fn maps_have_key(maps: &CScopeMapMeasures, val_leaf: u16, needle: &[u8]) -> bool {
+    if needle.is_empty() {
+        return false;
+    }
+    for i in 0..usize::from(maps.n) {
+        let m = &maps.entry[i];
+        if m.val_leaf == val_leaf {
+            let klen = unsafe { CStr::from_ptr(m.key.as_ptr().cast()).to_bytes() };
+            if klen == needle {
+                return true;
             }
         }
-        false
     }
+    false
 }
 /* ---- 1. map_rows hooks ---- */
 pub(super) fn map_measures(config: &CScopeCfgFull) -> &[CSiftScopeMapMeasure] {
@@ -262,7 +259,14 @@ pub(crate) fn sift_f2b_hook_map_slab_check_complete(p: &CScopeParts, rb: &CRowBu
                             && tag_clean(rb, vl_u, e)
                             && !*(*rb.isnull.add(kl_u)).add(e)
                             && !*(*rb.isnull.add(vl_u)).add(e)
-                            && maps_have_key(maps, m.val_leaf, *(*rb.s.add(kl_u)).add(e), *(*rb.slen.add(kl_u)).add(e))
+                            && maps_have_key(
+                                maps,
+                                m.val_leaf,
+                                opt_slice(
+                                    (*(*rb.s.add(kl_u)).add(e)).cast::<u8>(),
+                                    (*(*rb.slen.add(kl_u)).add(e)) as usize,
+                                ),
+                            )
                     },
                 )
             {

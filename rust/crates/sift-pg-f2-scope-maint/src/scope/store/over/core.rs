@@ -246,24 +246,25 @@ pub(crate) fn sift_rs_f2b_rowset_sink(
     }
 }
 /* ---- 3. over_px.c ---- */
-pub(crate) unsafe fn sift_rs_f2b_slot_pending(
+pub(crate) fn sift_rs_f2b_slot_pending(
     p: &crate::scope::store::structs::CScopeParts,
     s: &crate::scope::store::structs::CScopeSlot,
-    pending: *const CSiftPendDelIndex,
+    pending: Option<&CSiftPendDelIndex>,
 ) -> Result<*const CSiftPendDelIndex, sift_host::SiftError> {
+    let pend_ptr = pending.map_or(ptr::null(), ptr::from_ref);
     unsafe {
         let bridge = s.bridge_dead.cast::<CSiftPendDelIndex>();
         if bridge.is_null() {
-            return Ok(pending);
+            return Ok(pend_ptr);
         }
-        if pending.is_null() {
+        let Some(pend) = pending else {
             return Ok(bridge);
-        }
+        };
         let raw = sift_pg_base::pg::alloc_typed_in::<CSiftPendDelIndex>(p.cx, 1, false)?;
-        let (b, pend) = (&*bridge, &*pending);
+        let b = &*bridge;
         let dst = &mut *raw;
         *dst = *b;
-        dst.parent = pending;
+        dst.parent = pend_ptr;
         dst.tid_min = b.tid_min.min(pend.tid_min);
         dst.tid_max = b.tid_max.max(pend.tid_max);
         dst.blk_bloom |= pend.blk_bloom;

@@ -275,8 +275,8 @@ pub(crate) fn sift_rs_f2b_gone_cache_put(
             crate::scope::store::caches::commit_or_drop_slot(|| {
                 with_gone(|_| {
                     crate::scope::store::caches::drop_if_unchanged(
-                        pool,
-                        &raw mut (*slot_ptr).slot,
+                        &mut *pool,
+                        &mut (*slot_ptr).slot,
                         sift_pg_base::pg::context(slot_cx),
                         used,
                     );

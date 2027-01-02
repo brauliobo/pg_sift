@@ -228,7 +228,7 @@ pub(super) fn bridge_build_release_slot(slot: i32) {
     }
     let (si, idx, pid) = super::slot_stripe_pid(slot, SIFT_BRIDGE_STRIPE_BUILDS);
     unsafe {
-        with_locked_stripe(s, si, true, |st| {
+        with_locked_stripe(&mut *s, si, true, |st| {
             let b = &mut st.builds[idx];
             if b.in_use && b.owner_pid == pid {
                 b.in_use = false;

@@ -6,7 +6,6 @@ use crate::scope::store::pairs_probe::CSiftScopePartMapEntry;
 use crate::scope::store::pg::part_manifest::sift_pg_part_open_desc;
 use crate::scope::store::pg::phase_stats::sift_pg_dsa_get_addr;
 use crate::scope::store::structs::CScopeSlot;
-use core::ffi::c_void;
 use core::mem::size_of;
 use sift_abi::HostRel;
 pub(crate) use sift_f2_scope_store::store_pg_page_patch_records::BuildRange;
@@ -184,43 +183,46 @@ pub(crate) fn sift_pg_pck2_iter_diff_live(
     *has_iter_out = true;
     Ok(())
 }
-pub(crate) unsafe fn sift_pg_fileset_init_files(
+pub(crate) fn sift_pg_fileset_init_files(
     cx: &sift_abi::HostMemCtx,
-    fs: *mut sift_abi::PgSharedFileSet,
-    mem_out: *mut i32,
-    keys_out: *mut i32,
-    ords_out: *mut i32,
+    fs: &mut sift_abi::PgSharedFileSet,
+    mem_out: &mut i32,
+    keys_out: &mut i32,
+    ords_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_file_set_init(fs, cx.as_ptr(), 1, err)
     })?;
-    let names = [c"members".as_ptr(), c"keys".as_ptr(), c"ordinals".as_ptr()];
-    let outs = [mem_out, keys_out, ords_out];
-    for (nm, out) in names.into_iter().zip(outs) {
+    let names = [c"members", c"keys", c"ordinals"];
+    for (nm, out) in names.into_iter().zip([mem_out, keys_out, ords_out]) {
         let mut fa_i0: i64 = 0;
         sift_pg_base::guard::call_host(|err| unsafe {
-            crate::scope::store::pg::access::sift_f2s_pg_file_set_create(fs, nm.cast(), &raw mut fa_i0, err)
+            crate::scope::store::pg::access::sift_f2s_pg_file_set_create(fs, nm.as_ptr().cast(), &raw mut fa_i0, err)
         })?;
-        unsafe { *out = fa_i0 as i32 };
+        *out = fa_i0 as i32;
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_pg_fileset_open_files(
-    fs: *mut c_void,
-    mem_out: *mut i32,
-    keys_out: *mut i32,
-    ords_out: *mut i32,
+pub(crate) fn sift_pg_fileset_open_files(
+    fs: &mut sift_abi::PgSharedFileSet,
+    mem_out: &mut i32,
+    keys_out: &mut i32,
+    ords_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    let names = [c"members".as_ptr(), c"keys".as_ptr(), c"ordinals".as_ptr()];
-    let outs = [mem_out, keys_out, ords_out];
+    let names = [c"members", c"keys", c"ordinals"];
     let mut any_bad = false;
-    for (nm, out) in names.into_iter().zip(outs) {
+    for (nm, out) in names.into_iter().zip([mem_out, keys_out, ords_out]) {
         let mut fa_i0: i64 = 0;
         sift_pg_base::guard::call_host(|err| unsafe {
-            crate::scope::store::pg::access::sift_f2s_pg_file_set_open(fs.cast(), nm.cast(), &raw mut fa_i0, err)
+            crate::scope::store::pg::access::sift_f2s_pg_file_set_open(
+                core::ptr::from_mut(fs).cast(),
+                nm.as_ptr().cast(),
+                &raw mut fa_i0,
+                err,
+            )
         })?;
         let fd = fa_i0 as i32;
-        unsafe { *out = fd };
+        *out = fd;
         if fd < 0 {
             any_bad = true;
         }
@@ -228,7 +230,7 @@ pub(crate) unsafe fn sift_pg_fileset_open_files(
     if any_bad {
         return sift_pg_base::guard::call_host(|err| unsafe {
             crate::scope::store::pg::access::sift_f2s_pg_error_fileset_open_files(
-                ((c"could not open scope pair pages".as_ptr().cast() as *const u8).cast_mut()).cast(),
+                c"could not open scope pair pages".as_ptr().cast(),
                 err,
             )
         });

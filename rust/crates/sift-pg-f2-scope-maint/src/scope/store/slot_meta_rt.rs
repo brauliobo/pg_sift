@@ -587,7 +587,7 @@ pub(crate) fn sift_f2s_slot_dv(p_ptr: &CScopeParts, s: &CScopeSlot, g: u32) -> *
             s.dv.set(dv);
             s.dv_read.set(true);
         }
-        sift_pg_w5a_dv_granule(s.dv.get(), g)
+        sift_pg_w5a_dv_granule(&*s.dv.get(), g)
     }
 }
 pub(crate) fn sift_f2s_parts_of_manifest(p: &CScopeParts, mr_ptr: &CManifestRead, flags: u32) {
