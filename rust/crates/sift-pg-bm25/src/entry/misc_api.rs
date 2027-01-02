@@ -36,11 +36,9 @@ fn locator_key(loc: &CRelFileLocator) -> [u8; 12] {
 use crate::dispatch::io::{pg_cache_limit_bytes, pg_cache_stress, pg_cache_tick, pg_rel_locator};
 fn build_estimate_key(index: &HostRel, sources: &[QuerySource<'_>]) -> Option<Vec<u8>> {
     let mut buf = Vec::with_capacity(128);
-    unsafe {
-        buf.extend_from_slice(&locator_key(&*pg_rel_locator(index)));
-        buf.extend_from_slice(&crate::bm25::sift_dir_version(index).to_ne_bytes());
-        buf.extend_from_slice(&eval_max_expansions().to_ne_bytes());
-    }
+    buf.extend_from_slice(&locator_key(pg_rel_locator(index)));
+    buf.extend_from_slice(&unsafe { crate::bm25::sift_dir_version(index) }.to_ne_bytes());
+    buf.extend_from_slice(&eval_max_expansions().to_ne_bytes());
     for src in sources {
         let texts = match src {
             QuerySource::One(text) => core::slice::from_ref(text),
@@ -65,14 +63,17 @@ pub(crate) fn sift_estimate_cached_src(index: &HostRel, sources: &[QuerySource<'
     if let Some(hit) = key.as_ref().and_then(|k| sift_rs_est_cache_find(k, pg_cache_tick())) {
         return Ok(hit);
     }
-    crate::host::guarded(|| unsafe {
+    crate::host::guarded(|| {
         let mut ctx = [0u64; 25];
-        crate::bm25::sift_errctx_push(ctx.as_mut_ptr().cast(), index.oid());
-        let est = crate::eval_api::sift_eval_estimate_src(index, sources);
-        crate::bm25::sift_errctx_pop(ctx.as_mut_ptr().cast());
+        let est = unsafe {
+            crate::bm25::sift_errctx_push(ctx.as_mut_ptr().cast(), index.oid());
+            let est = crate::eval_api::sift_eval_estimate_src(index, sources);
+            crate::bm25::sift_errctx_pop(ctx.as_mut_ptr().cast());
+            est
+        };
         if let Some(key) = &key {
             let limit = pg_cache_limit_bytes();
-            if limit > 0 && crate::bm25::sift_cache_room(key.len() + 2048) {
+            if limit > 0 && unsafe { crate::bm25::sift_cache_room(key.len() + 2048) } {
                 crate::caches_api::register_cache!(
                     c"bm25_estimate",
                     sift_rs_est_cache_oldest,
@@ -106,22 +107,23 @@ pub fn index_analyzer_config(index: &HostRel) -> Result<SiftAnalyzerConfig, Sift
     }?;
     let (options, columns) = (info.options, info.count as usize);
     // SAFETY: the options and the names belong to the index.
-    let (named, derived) = unsafe {
-        let columns: Vec<_> = names[..columns.min(names.len())].iter().map(|&name| c_str_bytes(name)).collect();
-        (count_explicit_fields(c_str_bytes(info.fields)), derive_key_field_names(&columns, SIFT_FIELDS_BYTES))
-    };
+    let named = count_explicit_fields(unsafe { c_str_bytes(info.fields) });
     if columns > 1 && named > 0 && named != columns {
-        // SAFETY: as above.
         let name = String::from_utf8_lossy(unsafe { c_str_bytes(info.index_name) });
         return Err(invalid_option(
             format!("sift index \"{name}\": fields names {named} sections, the index has {columns} key columns"),
             "Name one field for each key column, or leave fields out to take the column names.",
         ));
     }
-    let derived = (columns > 1 && named == 0).then_some(&derived[..]);
-    derived.map_or(Ok(()), validate_fields)?;
+    let derived = (columns > 1 && named == 0).then(|| {
+        let cols: Vec<_> = names[..columns.min(names.len())].iter().map(|&name| unsafe { c_str_bytes(name) }).collect();
+        derive_key_field_names(&cols, SIFT_FIELDS_BYTES)
+    });
+    if let Some(d) = derived.as_deref() {
+        validate_fields(d)?;
+    }
     // SAFETY: as above.
-    unsafe { config_of_options(options.cast::<sift_abi::handles::SiftOptions>().as_ref(), derived) }
+    unsafe { config_of_options(options.cast::<sift_abi::handles::SiftOptions>().as_ref(), derived.as_deref()) }
 }
 /* =========================================================================
  * 6. AmScan query field scoping (`bm25/amscan.c`)

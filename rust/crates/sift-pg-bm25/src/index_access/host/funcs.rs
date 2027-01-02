@@ -33,17 +33,13 @@ pub(crate) fn bm25a_query_deparse_try(q: &SiftQuery) -> Result<Vec<u8>, SiftErro
         Ok(sift_pg_base::cstr::cstr_bytes(dep).to_vec())
     }
 }
-pub(crate) fn bm25a_query_weigh_try(
-    text: &[u8],
-    names: &[std::ffi::CString],
-    weights: &[f64],
-) -> Result<Vec<u8>, SiftError> {
+pub(crate) fn bm25a_query_weigh_try(text: &[u8], names: &[String], weights: &[f64]) -> Result<Vec<u8>, SiftError> {
     let n = names.len().min(weights.len());
     // SAFETY: `text` stays live for the C parse entry; the weighed query lives in the current context.
     unsafe {
         let dep = guarded_call(|| {
             let raw = crate::query_api::sift_query_parse(text.as_ptr().cast(), text.len() as c_int);
-            let field_names: Vec<&[u8]> = names[..n].iter().map(|s| s.as_bytes()).collect();
+            let field_names: Vec<&[u8]> = names[..n].iter().map(String::as_bytes).collect();
             let w = crate::query_api::sift_query_weigh(&mut *raw, &field_names, &weights[..n]);
             crate::query_api::sift_query_deparse(Some(w))
         })?;

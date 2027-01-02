@@ -178,34 +178,33 @@ pub(crate) fn sift_semi_cache_get<'a>(
 }
 pub(crate) fn sift_semi_cache_put(dim: u32, attno: i16, quals: &[u8], snapshot: &sift_abi::HostSnap, set: &[i64]) {
     let mut xmax = 0;
+    if !pg_semi_snapshot_ok(snapshot, &mut xmax) {
+        return;
+    }
+    let xbytes = crate::bm25::sift_snap_vis_bytes(Some(snapshot));
+    let sees_same = |set: &CachedSet| crate::bm25::sift_snap_vis_equal(Some(&set.vis), Some(snapshot));
+    let need = quals.len() + 1 + size_of_val(set) + xbytes;
+    crate::caches_api::register_cache!(c"bm25_semi_sets", semi_oldest_cb, semi_evict_cb, None, None);
+    if !unsafe { crate::bm25::sift_cache_room(need + 1024) }
+        || SETS.with(|sets| sets.borrow_mut().find(&SemiKey::new(dim, attno, quals, xmax), None, sees_same).is_some())
+    {
+        return;
+    }
+    let cx = unsafe { crate::bm25::sift_cache_create_context_in(pg_mcxt_current(), c"sift cache semi set".as_ptr()) };
+    let Some(context) = (unsafe { cx.as_ref() }) else { return };
+    let vis = pg_semi_vis_copy(snapshot, context, xbytes);
+    let values = unwrap_or_raise(context.copy_slice(set));
+    let slot = SemiSlot {
+        key: SemiKey::new(dim, attno, quals, xmax),
+        value: CachedSet { cx: context, vis, values },
+        used: pg_cache_tick(),
+    };
+    let mut place = SETS.with(|sets| sets.borrow_mut().insert(slot));
+    if let Err(slot) = place {
+        semi_evict_cb(ptr::null_mut());
+        place = SETS.with(|sets| sets.borrow_mut().insert(slot));
+    }
     unsafe {
-        if !pg_semi_snapshot_ok(snapshot, &mut xmax) {
-            return;
-        }
-        let xbytes = crate::bm25::sift_snap_vis_bytes(Some(snapshot));
-        let sees_same = |set: &CachedSet| crate::bm25::sift_snap_vis_equal(Some(&set.vis), Some(snapshot));
-        let need = quals.len() + 1 + size_of_val(set) + xbytes;
-        crate::caches_api::register_cache!(c"bm25_semi_sets", semi_oldest_cb, semi_evict_cb, None, None);
-        if !crate::bm25::sift_cache_room(need + 1024)
-            || SETS
-                .with(|sets| sets.borrow_mut().find(&SemiKey::new(dim, attno, quals, xmax), None, sees_same).is_some())
-        {
-            return;
-        }
-        let cx = crate::bm25::sift_cache_create_context_in(pg_mcxt_current(), c"sift cache semi set".as_ptr());
-        let Some(context) = cx.as_ref() else { return };
-        let vis = pg_semi_vis_copy(snapshot, context, xbytes);
-        let values = unwrap_or_raise(context.copy_slice(set));
-        let slot = SemiSlot {
-            key: SemiKey::new(dim, attno, quals, xmax),
-            value: CachedSet { cx: context, vis, values },
-            used: pg_cache_tick(),
-        };
-        let mut place = SETS.with(|sets| sets.borrow_mut().insert(slot));
-        if let Err(slot) = place {
-            semi_evict_cb(ptr::null_mut());
-            place = SETS.with(|sets| sets.borrow_mut().insert(slot));
-        }
         crate::bm25::sift_cache_adopt(cx);
         if place.is_err() || !crate::bm25::sift_cache_commit() {
             match place {
@@ -242,8 +241,14 @@ extern "C" fn seg_evict_cb(_ctx: *mut c_void) -> bool {
 pub extern "C" fn sift_segcache_can_keep(size: usize) -> bool {
     size <= { pg_cache_limit_bytes() } / 4
 }
-fn seg_key(file: RelFileLocator, sr: &CSiftStreamReader, kind: c_int, id: u64, size: usize) -> SegKey {
-    SegKey { file, generation: sr.seg_gen, id, size, kind }
+fn seg_key(loc: &CRelFileLocator, sr: &CSiftStreamReader, kind: c_int, id: u64, size: usize) -> SegKey {
+    SegKey {
+        file: RelFileLocator::new(loc.spc_oid, loc.db_oid, loc.rel_number),
+        generation: sr.seg_gen,
+        id,
+        size,
+        kind,
+    }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_segcache_get(
@@ -255,50 +260,44 @@ pub extern "C" fn sift_segcache_get(
     obj: &mut *mut c_void,
     handle: &mut *mut c_void,
 ) -> bool {
-    unsafe {
-        *handle = ptr::null_mut();
-        if sift_segcache_can_keep(size) {
-            let mut scx = SEGCACHE_CX.load(Ordering::Relaxed);
-            if scx.is_null() {
-                scx = crate::bm25::sift_cache_create_context(c"sift cache segments".as_ptr()).cast();
-                crate::caches_api::register_cache!(c"bm25_segcache", seg_oldest_cb, seg_evict_cb, None, None);
-                SEGCACHE_CX.store(scx, Ordering::Relaxed);
-            }
-            let key = seg_key(*core::ptr::from_ref(pg_rel_locator(&*sr.index)).cast(), sr, kind, id, size);
-            let mut pinned = SEGMENTS.with(|cache| cache.borrow_mut().lookup_pin(&key, pg_cache_tick()));
-            if pinned.is_none() && crate::bm25::sift_cache_room(size) {
-                let fresh = pg_cache_alloc_aligned_no_oom(&*scx.cast::<sift_abi::HostMemCtx>(), size, SIFT_SIMD_ALIGN);
-                if let Some(bytes) = fresh {
-                    let new = SEGMENTS.with(|cache| cache.borrow_mut().insert_pin(key, bytes, pg_cache_tick()));
-                    if crate::bm25::sift_cache_commit() {
-                        pinned = Some(new);
-                    } else if let Some(unused) = SEGMENTS.with(|cache| cache.borrow_mut().abort_new(new.handle)) {
-                        pg_cache_free(unused);
-                    }
+    *handle = ptr::null_mut();
+    if sift_segcache_can_keep(size) {
+        let mut scx = SEGCACHE_CX.load(Ordering::Relaxed);
+        if scx.is_null() {
+            scx = unsafe { crate::bm25::sift_cache_create_context(c"sift cache segments".as_ptr()).cast() };
+            crate::caches_api::register_cache!(c"bm25_segcache", seg_oldest_cb, seg_evict_cb, None, None);
+            SEGCACHE_CX.store(scx, Ordering::Relaxed);
+        }
+        let key = seg_key(pg_rel_locator(unsafe { &*sr.index }), sr, kind, id, size);
+        let mut pinned = SEGMENTS.with(|cache| cache.borrow_mut().lookup_pin(&key, pg_cache_tick()));
+        if pinned.is_none() && unsafe { crate::bm25::sift_cache_room(size) } {
+            let fresh = pg_cache_alloc_aligned_no_oom(unsafe { &*scx.cast() }, size, SIFT_SIMD_ALIGN);
+            if let Some(bytes) = fresh {
+                let new = SEGMENTS.with(|cache| cache.borrow_mut().insert_pin(key, bytes, pg_cache_tick()));
+                if unsafe { crate::bm25::sift_cache_commit() } {
+                    pinned = Some(new);
+                } else if let Some(unused) = SEGMENTS.with(|cache| cache.borrow_mut().abort_new(new.handle)) {
+                    pg_cache_free(unused);
                 }
             }
-            if let Some(pinned) = pinned {
-                let at = core::ptr::with_exposed_provenance_mut(pinned.handle as usize);
-                rs_register_drop(crate::host::context_ptr(mcxt), at, seg_unpin_void);
-                *obj = SEGMENTS
-                    .with(|cache| cache.borrow().object(pinned).map_or(ptr::null_mut(), |s| s.0.as_ptr().cast()));
-                *handle = at;
-                return pinned.ready;
-            }
         }
-        pg_misc_stat_inc(2);
-        let raw = unwrap_or_raise(alloc_aligned::<u8>(mcxt, size, SIFT_SIMD_ALIGN, false)).as_mut_ptr().cast::<u8>();
-        *obj = raw.cast();
-        false
+        if let Some(pinned) = pinned {
+            let at = core::ptr::with_exposed_provenance_mut(pinned.handle as usize);
+            unsafe { rs_register_drop(crate::host::context_ptr(mcxt), at, seg_unpin_void) };
+            *obj =
+                SEGMENTS.with(|cache| cache.borrow().object(pinned).map_or(ptr::null_mut(), |s| s.0.as_ptr().cast()));
+            *handle = at;
+            return pinned.ready;
+        }
     }
+    pg_misc_stat_inc(2);
+    *obj = unwrap_or_raise(alloc_aligned::<u8>(mcxt, size, SIFT_SIMD_ALIGN, false)).as_mut_ptr().cast();
+    false
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_segcache_has(sr: &CSiftStreamReader, kind: c_int, id: u64, size: usize) -> bool {
-    unsafe {
-        SEGMENTS.with(|cache| {
-            cache.borrow().has(&seg_key(*core::ptr::from_ref(pg_rel_locator(&*sr.index)).cast(), sr, kind, id, size))
-        })
-    }
+    let key = seg_key(pg_rel_locator(unsafe { &*sr.index }), sr, kind, id, size);
+    SEGMENTS.with(|cache| cache.borrow().has(&key))
 }
 pub fn sift_segcache_drop_file(loc: &CRelFileLocator) {
     for unused in SEGMENTS

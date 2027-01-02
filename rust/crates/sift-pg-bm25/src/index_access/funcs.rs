@@ -223,11 +223,9 @@ fn field_query_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError
         PgError::new(INVALID_PARAMETER_VALUE, e.to_string()).hint(&hint)
     })?;
     validate_fields(joined.as_bytes())?;
-    let name_cs: Vec<std::ffi::CString> =
-        names.iter().map(|s| std::ffi::CString::new(s.as_str()).unwrap_or_default()).collect();
     // SAFETY: argument 0 of `sift_field_query` is a non-null text Datum.
     let q_text = DetoastedText::from_datum(args.value::<i64>(0) as u64)?;
-    let dep_bytes = bm25a_query_weigh_try(q_text.bytes(), &name_cs, &weights)?;
+    let dep_bytes = bm25a_query_weigh_try(q_text.bytes(), &names, &weights)?;
     if !args.is_null(2) {
         let idx_oid = args.value::<u32>(2);
         let cfg = analyzer_config(idx_oid)?;
@@ -277,15 +275,13 @@ fn highlight_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError> 
         return Ok(None);
     }
     let idx = args.value::<u32>(4);
-    let tag_bytes = |i: usize, def: &'static [u8]| -> Result<std::borrow::Cow<'_, [u8]>, SiftError> {
-        if args.is_null(i) {
-            Ok(std::borrow::Cow::Borrowed(def))
-        } else {
-            Ok(std::borrow::Cow::Owned(DetoastedText::from_datum(args.value::<i64>(i) as u64)?.bytes().to_vec()))
-        }
-    };
-    let start_tag = tag_bytes(2, b"<b>")?;
-    let stop_tag = tag_bytes(3, b"</b>")?;
+    let opt_tag =
+        |i: usize| (!args.is_null(i)).then(|| DetoastedText::from_datum(args.value::<i64>(i) as u64)).transpose();
+    let (start, stop) = (opt_tag(2)?, opt_tag(3)?);
+    let (start_tag, stop_tag) = (
+        start.as_ref().map_or(&b"<b>"[..], DetoastedText::bytes),
+        stop.as_ref().map_or(&b"</b>"[..], DetoastedText::bytes),
+    );
     let q = DetoastedText::from_datum(args.value::<i64>(1) as u64)?;
     let rendered = with_match_cache(fcinfo, q.bytes(), idx, |c, query, _| {
         if c.hl.is_none() {
