@@ -77,13 +77,11 @@ macro_rules! c_checked {
 
 macro_rules! rt_fetch {
     ($rti:expr, $root:expr) => {{
-        let r = $root as *mut PlannerInfo;
-        let idx = $rti as usize;
+        let (r, idx) = ($root as *mut PlannerInfo, $rti as usize);
         if !(*r).simple_rte_array.is_null() {
-            *(*r).simple_rte_array.add(idx)
+            sift_pg_base::view::slice_i32((*r).simple_rte_array, (*r).simple_rel_array_size)[idx]
         } else {
-            let list = (*(*r).parse).rtable;
-            (*(*list).elements.add(idx - 1)).ptr_value.cast::<RangeTblEntry>()
+            (*pg::list_nth_cell((*(*r).parse).rtable, idx - 1)).ptr_value.cast::<RangeTblEntry>()
         }
     }};
 }
@@ -217,8 +215,12 @@ c_leaf!(range_info(root: *mut HostPlannerInfo, rti: u64) -> RangeInfo => {
     let rt = root.cast::<PlannerInfo>();
     let x = rti as usize;
     let valid = !rt.is_null() && x >= 1 && (x as c_int) < (*rt).simple_rel_array_size;
-    let d = if valid && !(*rt).simple_rel_array.is_null() { *(*rt).simple_rel_array.add(x) } else { ptr::null_mut() };
-    let rte = if valid && !(*rt).simple_rte_array.is_null() { *(*rt).simple_rte_array.add(x) } else { ptr::null_mut() };
+    let d = if valid && !(*rt).simple_rel_array.is_null() {
+        sift_pg_base::view::slice_i32((*rt).simple_rel_array, (*rt).simple_rel_array_size)[x]
+    } else { ptr::null_mut() };
+    let rte = if valid && !(*rt).simple_rte_array.is_null() {
+        sift_pg_base::view::slice_i32((*rt).simple_rte_array, (*rt).simple_rel_array_size)[x]
+    } else { ptr::null_mut() };
     RangeInfo {
         rel: d.cast(),
         restricts: if d.is_null() { ptr::null_mut() } else { (*d).baserestrictinfo.cast() },
@@ -277,12 +279,10 @@ c_checked!(qual_info(index: *mut HostIndexOptInfo, qual: *mut PgNode) -> QualInf
     let is_op = !q.is_null() && (*q).type_ == NodeTag::T_OpExpr && !(*q.cast::<OpExpr>()).args.is_null() && (*(*q.cast::<OpExpr>()).args).length == 2;
     let is_sa = !is_op && !q.is_null() && (*q).type_ == NodeTag::T_ScalarArrayOpExpr && (*q.cast::<ScalarArrayOpExpr>()).useOr;
     let mut arg: *mut Node = if is_op {
-        (*(*(*q.cast::<OpExpr>()).args).elements.add(1)).ptr_value.cast()
+        (*pg::list_nth_cell((*q.cast::<OpExpr>()).args, 1)).ptr_value.cast()
     } else if is_sa {
-        (*(*(*q.cast::<ScalarArrayOpExpr>()).args).elements.add(1)).ptr_value.cast()
-    } else {
-        ptr::null_mut()
-    };
+        (*pg::list_nth_cell((*q.cast::<ScalarArrayOpExpr>()).args, 1)).ptr_value.cast()
+    } else { ptr::null_mut() };
     while !arg.is_null() && (*arg).type_ == NodeTag::T_RelabelType {
         arg = (*arg.cast::<RelabelType>()).arg.cast();
     }
@@ -634,10 +634,8 @@ c_leaf!(root_rels(root: *mut HostPlannerInfo) -> RootRels => {
 c_leaf!(simple_rel(root: *mut HostPlannerInfo, pos: i64) -> SimpleRel => {
     let rt = root.cast::<PlannerInfo>();
     let r = if !rt.is_null() && !(*rt).simple_rel_array.is_null() && pos >= 1 && (pos as c_int) < (*rt).simple_rel_array_size {
-        *(*rt).simple_rel_array.add(pos as usize)
-    } else {
-        ptr::null_mut()
-    };
+        sift_pg_base::view::slice_i32((*rt).simple_rel_array, (*rt).simple_rel_array_size)[pos as usize]
+    } else { ptr::null_mut() };
     SimpleRel {
         rel: r.cast(),
         paths: if r.is_null() { ptr::null_mut() } else { (*r).pathlist.cast() },

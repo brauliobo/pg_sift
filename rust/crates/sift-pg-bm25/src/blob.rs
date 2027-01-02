@@ -25,11 +25,11 @@ pub fn sift_w_for(maxoff: u32) -> u32 {
 pub extern "C" fn sift_tf_quant(tf: u32) -> u32 {
     u32::from(tf_quant(tf.min(255) as u8))
 }
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_blob_kind(blob: &u8) -> c_int {
+    c_int::from(*blob & 0x0f)
+}
 crate::bm25_c_api! {
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn sift_blob_kind(blob: *const u8) -> c_int {
-        c_int::from(*blob & 0x0f)
-    }
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn sift_blob_check(blob: *const u8, len: usize) -> *const c_char {
         check_blob_cstr(crate::guard::opt_slice(blob, len)).map_or(ptr::null(), |m| m.as_ptr())

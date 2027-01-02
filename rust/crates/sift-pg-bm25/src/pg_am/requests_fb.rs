@@ -10,6 +10,7 @@ use crate::planner_maintenance::exports_plan::{
     CScoreRefs, reads_score_of, score_exprs, score_outputs, score_walker, sift_index_matches_key,
 };
 use sift_pg_base::pg::PgMcxtGuard;
+use sift_pg_base::view::{counted_mut, slice_i32};
 use sift_pg_sys::pg::{
     self, Const, CustomPath, CustomScan, CustomScanState, EState, ExprState, FuncExpr, IndexOptInfo, List, Node,
     NodeTag, OpExpr, Path, PlannerInfo, RelOptInfo, RestrictInfo, ScalarArrayOpExpr, ScanDirection,
@@ -37,14 +38,12 @@ bm25_req_exports! {
                 pg_alloc_arr!(zero pg::Oid, nc), pg_alloc_arr!(zero *mut SiftAnalyzer, nc), pg_alloc_arr!(zero *mut SiftQuery, nc),
             );
             let (p0, p1) = (nth_ptr!(cpriv, 0, List), nth_ptr!(cpriv, 1, List));
+            let (fd, fq, fa, fi) = (counted_mut(h.fb_doc, nclause), counted_mut(h.fb_query, nclause), counted_mut(h.fb_any, nclause), counted_mut(h.fb_index, nclause));
             for i in 0..nclause as usize {
-                *h.fb_doc.add(i) = nth_ptr!(ds, i, ExprState);
-                *h.fb_query.add(i) = nth_ptr!(qs, i, ExprState);
-                *h.fb_any.add(i) = (*pg::list_nth_cell(p0, i)).int_value != 0;
-                *h.fb_index.add(i) = (*pg::list_nth_cell(p1, i)).oid_value;
+                (fd[i], fq[i], fa[i], fi[i]) = (nth_ptr!(ds, i, ExprState), nth_ptr!(qs, i, ExprState), (*pg::list_nth_cell(p0, i)).int_value != 0, (*pg::list_nth_cell(p1, i)).oid_value);
             }
             csc_init_cols(h, cs, 0);
-            let need_max = (0..h.hd.ncols as usize).any(|i| (*h.col.add(i)).kind == BM25_COL_MAX_SCORE);
+            let need_max = slice_i32(h.col, h.hd.ncols).iter().any(|c| c.kind == BM25_COL_MAX_SCORE);
             *a = FallbackInit {
                 scan: ptr::from_mut(h).cast(), heap_slot: h.hd.heap.cast(), load_slot: (&raw mut (*es).es_tupleTable).cast(),
                 row_slot: (*es).es_query_cxt.cast(), context: (*es).es_snapshot.cast(), node: (&raw const pg::TTSOpsMinimalTuple).cast_mut().cast(),
@@ -57,12 +56,12 @@ bm25_req_exports! {
             let o = &*sift_index_options(a.scan.cast());
             (a.k1, a.b) = (f64::from(o.k1 as f32), f64::from(o.b as f32));
         } else if a.action == -2 {
-            let h = &mut *a.scan.cast::<Bm25ScanPg>();
-            (*h.fb_an.add(a.index as usize), *h.fb_q.add(a.index as usize)) = (a.clause.cast(), a.data.cast());
+            let (h, idx) = (&mut *a.scan.cast::<Bm25ScanPg>(), a.index as usize);
+            (counted_mut(h.fb_an, h.nclause)[idx], counted_mut(h.fb_q, h.nclause)[idx]) = (a.clause.cast(), a.data.cast());
         } else {
             let (h, idx, mut isn) = (&*a.scan.cast::<Bm25ScanPg>(), a.action as usize, false);
-            let d = pg::ExecEvalExprSwitchContext(*h.fb_query.add(idx), (*h.node).ss.ps.ps_ExprContext, &raw mut isn);
-            *a = BindClause { scan: a.scan, clause: h.hd.cxt.cast(), value: d as u64, type_id: u64::from(*h.fb_index.add(idx)), valid: isn, flag: *h.fb_any.add(idx), ..BindClause::default() };
+            let d = pg::ExecEvalExprSwitchContext(slice_i32(h.fb_query, h.nclause)[idx], (*h.node).ss.ps.ps_ExprContext, &raw mut isn);
+            *a = BindClause { scan: a.scan, clause: h.hd.cxt.cast(), value: d as u64, type_id: u64::from(slice_i32(h.fb_index, h.nclause)[idx]), valid: isn, flag: slice_i32(h.fb_any, h.nclause)[idx], ..BindClause::default() };
         }
     };
     bm25_pg_fallback_scan(a: &mut FallbackScan) => {
@@ -97,8 +96,8 @@ bm25_req_exports! {
             }
             3 => {
                 let (idx, mut isn) = (a.count as usize, false);
-                let d = pg::ExecEvalExprSwitchContext(*h.fb_doc.add(idx), ec, &raw mut isn);
-                *a = FallbackScan { scan: a.scan, slot: (*ec).ecxt_per_tuple_memory.cast(), context: (*h.fb_an.add(idx)).cast(), value: d as u64, valid: false, matched: !isn, ..FallbackScan::default() };
+                let d = pg::ExecEvalExprSwitchContext(slice_i32(h.fb_doc, h.nclause)[idx], ec, &raw mut isn);
+                *a = FallbackScan { scan: a.scan, slot: (*ec).ecxt_per_tuple_memory.cast(), context: slice_i32(h.fb_an, h.nclause)[idx].cast(), value: d as u64, valid: false, matched: !isn, ..FallbackScan::default() };
             }
             4 if !h.fb_rows.is_null() && pg::tuplestore_gettupleslot(h.fb_rows, true, false, h.rowslot) => {
                 let mut isn = false;
@@ -119,11 +118,11 @@ bm25_req_exports! {
             }
             6 => {
                 let sl = (*h.node).ss.ss_ScanTupleSlot;
-                for i in 0..h.hd.ncols as usize {
-                    let kind = (*h.col.add(i)).kind;
-                    if kind == BM25_COL_SCORE || kind == BM25_COL_MAX_SCORE {
-                        let v = if kind == BM25_COL_SCORE { a.score } else { a.max_score };
-                        *(*sl).tts_values.add(i) = sift_pg_base::pg::float4::datum(f64::from(v as f32));
+                let vals = counted_mut((*sl).tts_values, h.hd.ncols);
+                for (i, c) in slice_i32(h.col, h.hd.ncols).iter().enumerate() {
+                    if c.kind == BM25_COL_SCORE || c.kind == BM25_COL_MAX_SCORE {
+                        let v = if c.kind == BM25_COL_SCORE { a.score } else { a.max_score };
+                        vals[i] = sift_pg_base::pg::float4::datum(f64::from(v as f32));
                     }
                 }
                 a.matched = pg::ExecQual(h.cuts, ec);
@@ -135,11 +134,10 @@ bm25_req_exports! {
     };
     bm25_pg_plan_clauses(a: &mut PlanClauses) => {
         let (rel, cap, mut n) = (&*a.relation.cast::<RelOptInfo>(), a.capacity as usize, 0usize);
+        let (secs, ps, rs) = (counted_mut(a.security_levels.cast::<pg::Index>(), cap), counted_mut(a.pseudo.cast::<bool>(), cap), counted_mut(a.reads_score.cast::<bool>(), cap));
         for ri in pg::foreach::<RestrictInfo>(a.clauses.cast()) {
             if n < cap {
-                *a.security_levels.cast::<pg::Index>().add(n) = (*ri).security_level;
-                *a.pseudo.cast::<bool>().add(n) = (*ri).pseudoconstant;
-                *a.reads_score.cast::<bool>().add(n) = reads_score_of((*ri).clause.cast::<sift_abi::PgNode>().as_ref(), rel.relid);
+                (secs[n], ps[n], rs[n]) = ((*ri).security_level, (*ri).pseudoconstant, reads_score_of((*ri).clause.cast::<sift_abi::PgNode>().as_ref(), rel.relid));
             }
             n += 1;
         }
@@ -175,9 +173,10 @@ bm25_req_exports! {
         if m && ix == 0 && pg::list_length(rel.indexlist) > 0 {
             let cap = pg::list_length(rel.indexlist);
             (os, fs) = (pg_alloc_arr!(pg::Oid, cap), pg_alloc_arr!(bool, cap));
+            let (os_s, fs_s) = (counted_mut(os, cap), counted_mut(fs, cap));
             for ii in pg::foreach::<IndexOptInfo>(rel.indexlist) {
                 if !(*ii).hypothetical && ((*ii).indpred.is_null() || (*ii).predOK) && sift_index_matches_key(ii.cast::<sift_abi::HostIndexOptInfo>().as_ref(), doc.cast::<sift_abi::PgNode>().as_ref()) {
-                    (*os.add(k as usize), *fs.add(k as usize)) = ((*ii).indexoid, (*ii).indpred.is_null());
+                    (os_s[k as usize], fs_s[k as usize]) = ((*ii).indexoid, (*ii).indpred.is_null());
                     k += 1;
                 }
             }

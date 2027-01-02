@@ -108,10 +108,10 @@ bm25_req_exports! {
         };
         if rel.rtekind == RTEKind::RTE_RELATION && (*rte).securityQuals.is_null() && !secured {
             let cap = a.capacity as usize;
-            let out = a.output.cast::<pg::Oid>();
+            let out = sift_pg_base::view::counted_mut(a.output.cast::<pg::Oid>(), cap);
             for ii in pg::foreach::<IndexOptInfo>(rel.indexlist) {
                 if (*ii).indpred.is_null() && !(*ii).hypothetical && sift_index_matches_key(ii.cast::<sift_abi::HostIndexOptInfo>().as_ref(), a.indexes.cast::<sift_abi::PgNode>().as_ref()) && n < cap {
-                    *out.add(n) = (*ii).indexoid;
+                    out[n] = (*ii).indexoid;
                     n += 1;
                 }
             }
@@ -231,23 +231,19 @@ bm25_req_exports! {
     };
     bm25_pg_list_indexes(a: &mut ListIndexesReq) => {
         let indexes = pg::RelationGetIndexList(a.relation.cast());
-        let cap = a.capacity as usize;
-        let mut n = 0usize;
-        for cell_idx in 0..pg::list_length(indexes) as usize {
-            if n < cap {
-                *a.indexes.add(n) = (*pg::list_nth_cell(indexes, cell_idx)).oid_value;
-                n += 1;
-            }
+        let out = sift_pg_base::view::counted_mut(a.indexes, a.capacity as usize);
+        let n = (pg::list_length(indexes) as usize).min(out.len());
+        for (slot, cell_idx) in out[..n].iter_mut().zip(0..n) {
+            *slot = (*pg::list_nth_cell(indexes, cell_idx)).oid_value;
         }
         a.count = n as i64;
     };
     bm25_pg_index_keys(a: &mut IndexKeys) => {
         let idx = a.index.cast::<pg::RelationData>();
-        let nkey = (*(*idx).rd_index).indnkeyatts as usize;
-        let vals = (&raw const (*(*idx).rd_index).indkey.values).cast::<i16>();
-        let out = a.keys.cast::<c_int>();
-        for k in 0..nkey {
-            *out.add(k) = c_int::from(*vals.add(k));
+        let nkey = c_int::from((*(*idx).rd_index).indnkeyatts);
+        let vals = sift_pg_base::view::slice_i32((&raw const (*(*idx).rd_index).indkey.values).cast::<i16>(), nkey);
+        for (dst, &v) in sift_pg_base::view::counted_mut(a.keys.cast::<c_int>(), nkey).iter_mut().zip(vals) {
+            *dst = c_int::from(v);
         }
         a.descriptor = pg::RelationGetIndexExpressions(idx).cast();
     };

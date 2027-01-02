@@ -188,37 +188,34 @@ fn page_sure(pm: &CSiftPageMatch, off: u16) -> bool {
     let (w, b) = (idx / 64, idx % 64);
     w < SIFT_OFFMASK_WORDS && ((pm.sure[w] >> b) & 1) != 0
 }
-pub(super) unsafe extern "C" fn scan_verify_cb(
-    arg: *mut c_void,
-    tid_ptr: *const c_void,
+pub(super) extern "C" fn scan_verify_cb(
+    ss: &mut CScanState,
+    tid: &mut CItemPointerData,
     want_doc: bool,
-    doc_out: *mut *mut c_void,
+    doc_out: Option<&mut *mut c_void>,
 ) -> bool {
-    // SAFETY: `start_op` passes `&mut CScanState`; `tid_ptr` points to a mutable `CItemPointerData`.
-    unsafe {
-        let ss = arg.cast::<CScanState>();
-        let Some(handles) = &(*ss).pg_handles else {
-            return false;
-        };
-        let tid = &mut *tid_ptr.cast_mut().cast::<CItemPointerData>();
-        let (mut blk, mut off) = (tid.block(), tid.ip_posid);
-        let (ok, doc) = crate::host::unwrap_or_raise(cscan_verify_leaf_rs(
-            handles,
-            &mut blk,
-            &mut off,
-            want_doc,
-            (*ss).late,
-            (*ss).info.mode == SIFT_MODE_COUNT,
-            &mut (*ss).vm_sb,
-            &mut (*ss).allvis,
-            false,
-        ));
-        sift_pg_base::guard::write_opt(doc_out, doc.as_ptr().cast());
-        if ok {
-            *tid = CItemPointerData::new(blk, off);
-        }
-        ok
+    let Some(handles) = &ss.pg_handles else {
+        return false;
+    };
+    let (mut blk, mut off) = (tid.block(), tid.ip_posid);
+    let (ok, doc) = crate::host::unwrap_or_raise(cscan_verify_leaf_rs(
+        handles,
+        &mut blk,
+        &mut off,
+        want_doc,
+        ss.late,
+        ss.info.mode == SIFT_MODE_COUNT,
+        &mut ss.vm_sb,
+        &mut ss.allvis,
+        false,
+    ));
+    if let Some(slot) = doc_out {
+        *slot = doc.as_ptr().cast();
     }
+    if ok {
+        *tid = CItemPointerData::new(blk, off);
+    }
+    ok
 }
 fn load_semi(ss: &mut CScanState) -> Result<(), SiftError> {
     if ss.semi_done || ss.info.nsemi <= 0 {

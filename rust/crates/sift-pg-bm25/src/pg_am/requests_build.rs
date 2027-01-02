@@ -25,6 +25,7 @@ use sift_bm25::seg_abi_consts::SIFT_SEGFMT_F21;
 use sift_bm25::seg_read_plan::CTermCut;
 #[cfg(feature = "testing")]
 use sift_host::pg_consts_shared::SIFT_SEGFMT_FMT11;
+use sift_pg_base::view::{counted_mut, slice_i32};
 use sift_pg_sys::pg::{
     self, Datum, ErrorSaveContext, FileSet, HeapTupleData, IndexInfo, ItemPointerData, LOCKMODE, LOCKTAG,
     ParallelContext, SnapshotData, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN, dsm_segment, shm_toc,
@@ -90,13 +91,8 @@ bm25_c_exports! {
         meta.next_gen = (ns + 1) as u64;
         dir.nsegs = ns as u16;
         if ns > 0 && !a.segments.is_null() {
-            let dst = d.add(size_of::<DirPageHead>()).cast::<SiftSegEntry>();
-            sift_pg_base::guard::copy_opt(a.segments, dst, ns);
-            for i in 0..ns {
-                let seg = &*a.segments.add(i);
-                meta.ndocs += u64::from(seg.ndocs);
-                meta.sum_dl += seg.sum_dl;
-            }
+            sift_pg_base::guard::copy_opt(a.segments, d.add(size_of::<DirPageHead>()).cast::<SiftSegEntry>(), ns);
+            for seg in slice_i32(a.segments, ns as i32) { (meta.ndocs, meta.sum_dl) = (meta.ndocs + u64::from(seg.ndocs), meta.sum_dl + seg.sum_dl); }
         }
     };
 }
@@ -335,9 +331,8 @@ bm25_req_exports! {
             let rel = idx.cast::<pg::RelationData>();
             let opts = sift_index_options(idx);
             let nkey = c_int::from((*(*rel).rd_index).indnkeyatts);
-            let names = a.name.cast::<*const c_char>();
-            for k in 0..nkey.min(a.kind as c_int).max(0) as usize {
-                *names.add(k) = (*pg::TupleDescAttr((*rel).rd_att, k)).attname.data.as_ptr();
+            for (k, slot) in counted_mut(a.name.cast::<*const c_char>(), nkey.min(a.kind as c_int).max(0)).iter_mut().enumerate() {
+                *slot = (*pg::TupleDescAttr((*rel).rd_att, k)).attname.data.as_ptr();
             }
             *a = CacheAction {
                 context: a.context, name: a.name, options: opts.cast(), fields: sift_options_fields(opts),
@@ -350,10 +345,9 @@ bm25_req_exports! {
         let ii = &*a.info.cast::<IndexInfo>();
         if ii.ii_Expressions.is_null() {
             let (heap, hslot) = (&*a.heap, &mut *a.slot.cast::<TupleTableSlot>());
-            for i in 0..ii.ii_NumIndexKeyAttrs as usize {
-                let mut isn = false;
-                *a.values.add(i) = tbl_slot_getattr(heap, hslot, c_int::from(ii.ii_IndexAttrNumbers[i]), &mut isn) as u64;
-                *a.nulls.add(i) = isn;
+            let nk = ii.ii_NumIndexKeyAttrs;
+            for (i, (v, n)) in counted_mut(a.values, nk).iter_mut().zip(counted_mut(a.nulls, nk)).enumerate() {
+                *v = tbl_slot_getattr(heap, hslot, c_int::from(ii.ii_IndexAttrNumbers[i]), n) as u64;
             }
         } else {
             (*pg::GetPerTupleExprContext(a.estate.cast())).ecxt_scantuple = a.slot.cast();
@@ -365,10 +359,11 @@ bm25_req_exports! {
         let nk = c_int::from((*(*idx).rd_index).indnkeyatts);
         let nc = (c_int::from((*(*idx).rd_index).indnatts) - nk).min(SIFT_ATTR_MAXCOLS as c_int);
         (a.keys, a.count) = (i64::from(nk), i64::from(nc));
-        let indkey = (&raw const (*(*idx).rd_index).indkey.values).cast::<pg::AttrNumber>();
+        let indkey = slice_i32((&raw const (*(*idx).rd_index).indkey.values).cast::<pg::AttrNumber>(), nk + nc.max(0));
+        let (types_s, attrs_s) = (counted_mut(a.types, nc.max(0)), counted_mut(a.attributes, nc.max(0)));
         for c in 0..nc.max(0) as usize {
-            *a.types.add(c) = (*pg::TupleDescAttr((*idx).rd_att, nk as usize + c)).atttypid;
-            *a.attributes.add(c) = *indkey.add(nk as usize + c);
+            types_s[c] = (*pg::TupleDescAttr((*idx).rd_att, nk as usize + c)).atttypid;
+            attrs_s[c] = indkey[nk as usize + c];
         }
     };
     bm25_pg_read_attributes(a: &mut ReadAttrsReq) => {
@@ -377,16 +372,21 @@ bm25_req_exports! {
             pg::ReadBuffer(h, blk)
         } else { INVALID_BUFFER };
         let (mut page, mut maxoff) = (ptr::null_mut::<u8>(), 0u16);
-        ptr::write_bytes(a.status, SIFT_AV_UNKNOWN, n * nc);
+        let (offs, intlike, attrs, types) = (
+            slice_i32(a.offsets, a.rows as i32), slice_i32(a.intlike, a.columns as i32),
+            slice_i32(a.attributes, a.columns as i32), slice_i32(a.types, a.columns as i32),
+        );
+        let (vals, status) = (counted_mut(a.values, n * nc), counted_mut(a.status, n * nc));
+        status.fill(SIFT_AV_UNKNOWN);
         if buf != INVALID_BUFFER {
             pg::LockBuffer(buf, pg::BufferLockMode::BUFFER_LOCK_SHARE);
             page = pg::BufferGetPage(buf).cast();
             maxoff = pg::PageGetMaxOffsetNumber(page.cast());
         }
-        for i in 0..n {
+        for (i, &off0) in offs.iter().enumerate() {
             let mut tup = core::mem::MaybeUninit::<HeapTupleData>::zeroed();
             if !a.use_table {
-                let mut off = *a.offsets.add(i);
+                let mut off = off0;
                 let mut lp = if buf != INVALID_BUFFER && off <= maxoff { pg::PageGetItemId(page.cast(), off) } else { ptr::null_mut() };
                 if !lp.is_null() && (*lp).lp_flags() == LP_REDIRECT {
                     off = (*lp).lp_off() as u16;
@@ -399,19 +399,19 @@ bm25_req_exports! {
                 (*tp).t_data = page.add((*lp).lp_off() as usize).cast();
                 (*tp).t_self = ItemPointerData { ip_blkid: pg::BlockIdData { bi_hi: (blk >> 16) as u16, bi_lo: blk as u16 }, ip_posid: off };
             } else {
-                let mut tid = ItemPointerData { ip_blkid: pg::BlockIdData { bi_hi: (blk >> 16) as u16, bi_lo: blk as u16 }, ip_posid: *a.offsets.add(i) };
+                let mut tid = ItemPointerData { ip_blkid: pg::BlockIdData { bi_hi: (blk >> 16) as u16, bi_lo: blk as u16 }, ip_posid: off0 };
                 if !pg::table_tuple_fetch_row_version(h, &raw mut tid, &raw mut pg::SnapshotAnyData, a.slot) { continue; }
             }
             for c in 0..nc {
-                if !*a.intlike.add(c) { continue; }
+                if !intlike[c] { continue; }
                 let mut isn = false;
                 let d = if !a.use_table {
-                    pg::heap_getattr(tup.as_mut_ptr(), c_int::from(*a.attributes.add(c)), (*h).rd_att, &mut isn)
+                    pg::heap_getattr(tup.as_mut_ptr(), c_int::from(attrs[c]), (*h).rd_att, &mut isn)
                 } else {
-                    pg::slot_getattr(a.slot, c_int::from(*a.attributes.add(c)), &mut isn)
+                    pg::slot_getattr(a.slot, c_int::from(attrs[c]), &mut isn)
                 };
-                *a.values.add(c * n + i) = if isn { 0 } else { sift_attr_datum(*a.types.add(c), d) };
-                *a.status.add(c * n + i) = if isn { SIFT_AV_NULL } else { SIFT_AV_VALUE };
+                vals[c * n + i] = if isn { 0 } else { sift_attr_datum(types[c], d) };
+                status[c * n + i] = if isn { SIFT_AV_NULL } else { SIFT_AV_VALUE };
             }
         }
         if buf != INVALID_BUFFER { pg::UnlockReleaseBuffer(buf); }
@@ -459,18 +459,18 @@ bm25_req_exports! {
     };
     bm25_pg_document_sizes(a: &mut DocumentSizes) => {
         let idx = a.index.cast::<pg::RelationData>();
-        let nkey = c_int::from((*(*idx).rd_index).indnkeyatts) as usize;
-        let (sizes, cols, out) = (a.sizes.cast::<pg::Size>(), a.columns.cast::<pg::Size>(), a.output.cast::<bool>());
+        let nkey = c_int::from((*(*idx).rd_index).indnkeyatts);
+        let (sizes, cols, out) = (counted_mut(a.sizes.cast::<pg::Size>(), nkey), counted_mut(a.columns.cast::<pg::Size>(), nkey), counted_mut(a.output.cast::<bool>(), nkey));
         let mut nv = 0usize;
-        for i in 0..nkey {
-            if *a.nulls.add(i) { continue; }
-            let mut d = pg::DatumGetPointer::<pg::varlena>(*a.values.add(i) as Datum).cast_const();
+        for (&isn, &val) in slice_i32(a.nulls, nkey).iter().zip(slice_i32(a.values, nkey)) {
+            if isn { continue; }
+            let mut d = pg::DatumGetPointer::<pg::varlena>(val as Datum).cast_const();
             if let Some(ind) = pg::varatt_indirect_target(d) { d = ind; }
             let dt = pg::PointerGetDatum(d);
-            *sizes.add(nv) = pg::toast_raw_datum_size(dt);
+            sizes[nv] = pg::toast_raw_datum_size(dt);
             let ext = pg::varatt_ext_or_comp(d);
-            *out.add(nv) = ext;
-            *cols.add(nv) = if ext { pg::toast_datum_size(dt) } else { 0 };
+            out[nv] = ext;
+            cols[nv] = if ext { pg::toast_datum_size(dt) } else { 0 };
             nv += 1;
         }
         a.count = nv as i64;

@@ -34,9 +34,9 @@ fn blob_keylist_and_chunk_ffi_roundtrip() {
     // SAFETY: `tids` and `buf` are valid slices.
     let len = unsafe { sift_keylist_encode(tids.as_ptr(), tids.len() as u32, buf.as_mut_ptr()) };
     assert!(len > 4);
+    assert_eq!(sift_blob_kind(&buf[0]), SIFT_LIST);
     // SAFETY: `buf[..len]` holds an encoded LIST blob.
     unsafe {
-        assert_eq!(sift_blob_kind(buf.as_ptr()), SIFT_LIST);
         assert!(sift_blob_check(buf.as_ptr(), len).is_null());
         assert_eq!(sift_rs_blob_n(&buf[..len]), Ok(tids.len() as u32));
         let decoded = sift_bm25::bitmap::decode_keylist_cstr(&buf[..len]).unwrap();

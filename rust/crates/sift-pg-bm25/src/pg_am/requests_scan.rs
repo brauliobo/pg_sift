@@ -18,6 +18,7 @@ use sift_bm25::plan_ast_consts::{
 };
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::server::sift_vis_nblocks;
+use sift_pg_base::view::{counted_mut, slice_i32};
 use sift_pg_sys::pg::{
     self, Const, CustomScan, CustomScanState, Datum, EState, ExplainState, Expr, ExprState, List, Node, NodeTag,
     ParallelContext, Plan, Scan, ScanDirection, SortSupportData, StringInfoData, TIDBitmap, Var,
@@ -95,30 +96,26 @@ bm25_req_exports! {
         let ties = pg::DatumGetInt32(nth_const!(cpriv, SIFT_PRIV_TIES as usize)) != 0;
         let qlist = nth_ptr!(cexpr, 0, List);
         h.queries = pg::ExecInitExprList(qlist, &raw mut (*n).ss.ps);
-        h.query_any = pg_alloc_arr!(bool, pg::list_length(h.queries).max(1));
+        let nq = pg::list_length(h.queries).max(1);
+        h.query_any = pg_alloc_arr!(bool, nq);
+        let qa = counted_mut(h.query_any, nq);
         for (qi, qn) in pg::foreach::<Node>(qlist).enumerate() {
-            *h.query_any.add(qi) = pg::get_element_type(pg::exprType(qn)) != 0;
+            qa[qi] = pg::get_element_type(pg::exprType(qn)) != 0;
         }
         h.hd.quals = if mode == SIFT_MODE_COUNT { pg::ExecPrepareQual(nth_ptr!(cpriv, SIFT_NPRIV as usize, List), es).cast() } else { pg::ExecInitQual(nth_ptr!(cexpr, 1, List), &raw mut (*n).ss.ps).cast() };
         h.cuts = pg::ExecInitQual(nth_ptr!(cexpr, 4, List), &raw mut (*n).ss.ps);
         if !flat.is_null() {
             let (nt, mut hp) = (pg::list_length(flat) / 5, false);
-            let at = pg_alloc_arr!(zero CSiftAttrTest, nt);
-            h.hd.attr_ptr = at;
-            if !ap.is_null() {
-                (h.attr_param, h.attr_ptype) = (pg_alloc_arr!(zero *mut ExprState, nt), pg_alloc_arr!(zero pg::Oid, nt));
-            }
-            for na in 0..nt as usize {
+            h.hd.attr_ptr = pg_alloc_arr!(zero CSiftAttrTest, nt);
+            if !ap.is_null() { (h.attr_param, h.attr_ptype) = (pg_alloc_arr!(zero *mut ExprState, nt), pg_alloc_arr!(zero pg::Oid, nt)); }
+            let (at_s, ap_s, pt_s) = (counted_mut(h.hd.attr_ptr, nt), counted_mut(h.attr_param, nt), counted_mut(h.attr_ptype, nt));
+            for (na, cur) in at_s.iter_mut().enumerate() {
                 let (bl, pi) = (nth_ptr!(flat, 5 * na + 3, Const), nth_const!(flat, 5 * na + 4) as i64 as c_int);
-                let (col, op, v) = (nth_const!(flat, 5 * na) as i64 as c_int, nth_const!(flat, 5 * na + 1) as i64 as c_int, nth_const!(flat, 5 * na + 2) as i64);
-                let cur = &mut *at.add(na);
-                (cur.col, cur.op, cur.v) = (col, op, v);
+                (cur.col, cur.op, cur.v) = (nth_const!(flat, 5 * na) as i64 as c_int, nth_const!(flat, 5 * na + 1) as i64 as c_int, nth_const!(flat, 5 * na + 2) as i64);
                 if pi >= 0 {
                     let pe = nth_ptr!(ap, pi as usize, Node);
                     let pt = pg::exprType(pe);
-                    *h.attr_param.add(na) = pg::ExecInitExpr(pe.cast(), &raw mut (*n).ss.ps);
-                    *h.attr_ptype.add(na) = if op == SIFT_AT_IN || op == SIFT_AT_NOT_IN { pg::get_element_type(pt) } else { pt };
-                    hp = true;
+                    (ap_s[na], pt_s[na], hp) = (pg::ExecInitExpr(pe.cast(), &raw mut (*n).ss.ps), if cur.op == SIFT_AT_IN || cur.op == SIFT_AT_NOT_IN { pg::get_element_type(pt) } else { pt }, true);
                 } else if !(*bl).constisnull {
                     let b = pg::pg_detoast_datum_packed(pg::DatumGetPointer((*bl).constvalue));
                     let (ln, dst) = (pg::VARSIZE_ANY_EXHDR(b.cast()), pg::palloc(pg::VARSIZE_ANY_EXHDR(b.cast()) as pg::Size));
@@ -142,10 +139,11 @@ bm25_req_exports! {
         a.limit = 0;
         if k_val == 0 && !explain_only {
             let lm = pg::ExecInitExprList(nth_ptr!(cexpr, 2, List), &raw mut (*n).ss.ps);
-            a.limit = i64::from(pg::list_length(lm));
-            let (lims, nulls) = (a.index.cast::<i64>(), a.heap.cast::<bool>());
+            let nlm = pg::list_length(lm);
+            a.limit = i64::from(nlm);
+            let (lims, nulls) = (counted_mut(a.index.cast::<i64>(), nlm), counted_mut(a.heap.cast::<bool>(), nlm));
             for (li, le) in pg::foreach::<ExprState>(lm).enumerate() {
-                *lims.add(li) = pg::ExecEvalExprSwitchContext(le, (*n).ss.ps.ps_ExprContext, nulls.add(li)) as i64;
+                lims[li] = pg::ExecEvalExprSwitchContext(le, (*n).ss.ps.ps_ExprContext, &raw mut nulls[li]) as i64;
             }
         }
         let heap = if !(*n).ss.ss_currentRelation.is_null() { (*n).ss.ss_currentRelation } else { h.heap_opened = true; pg::table_open(heapoid, pg::AccessShareLock as pg::LOCKMODE) };
@@ -173,20 +171,25 @@ bm25_req_exports! {
                 pg_alloc_arr!(*mut ExprState, nkeys), pg_alloc_arr!(zero SortSupportData, nkeys),
                 pg_alloc_arr!(i16, nkeys), pg_alloc_arr!(pg::Oid, nkeys), pg_alloc_arr!(c_int, nkeys), pg_alloc_arr!(bool, nkeys),
             );
-            let indkey = (&raw const (*(*index).rd_index).indkey.values).cast::<i16>();
+            let indkey = slice_i32((&raw const (*(*index).rd_index).indkey.values).cast::<i16>(), nk + ni);
+            let cols = slice_i32(h.col, h.hd.ncols);
+            let (ke_s, ks_s, kl_s, kt_s, ki_s, kb_s) = (
+                counted_mut(h.keyexpr, nkeys), counted_mut(h.keysort, nkeys), counted_mut(h.keylen, nkeys),
+                counted_mut(h.keytype, nkeys), counted_mut(h.keyinclude, nkeys), counted_mut(h.keybyval, nkeys),
+            );
             for (i, ke) in pg::foreach::<Expr>(keys).enumerate() {
                 let v = if pg::nodeTag(ke.cast()) == NodeTag::T_Var { ke.cast::<Var>() } else { ptr::null_mut() };
-                let ss = &mut *h.keysort.add(i);
-                (*h.keyexpr.add(i), *h.keytype.add(i), *h.keyinclude.add(i)) = (pg::ExecInitExpr(ke, &raw mut (*n).ss.ps), pg::exprType(ke.cast()), -1);
+                (ke_s[i], kt_s[i], ki_s[i]) = (pg::ExecInitExpr(ke, &raw mut (*n).ss.ps), pg::exprType(ke.cast()), -1);
                 if !v.is_null() && (*v).varno == pg::INDEX_VAR as c_int && (*v).varattno > 0 {
-                    let cinfo = *h.col.add(((*v).varattno - 1) as usize);
+                    let cinfo = cols[((*v).varattno - 1) as usize];
                     if cinfo.kind == BM25_COL_VAR {
                         for c in 0..ni as usize {
-                            if c_int::from(*indkey.add(nk as usize + c)) == cinfo.attno { *h.keyinclude.add(i) = c as c_int; }
+                            if c_int::from(indkey[nk as usize + c]) == cinfo.attno { ki_s[i] = c as c_int; }
                         }
                     }
                 }
-                pg::get_typlenbyval(*h.keytype.add(i), h.keylen.add(i), h.keybyval.add(i));
+                pg::get_typlenbyval(kt_s[i], &raw mut kl_s[i], &raw mut kb_s[i]);
+                let ss = &mut ks_s[i];
                 (ss.ssup_cxt, ss.ssup_collation, ss.ssup_nulls_first) = (pg::CurrentMemoryContext, pg::DatumGetObjectId(nth_const!(kops, 3 * i + 1)), nth_const!(kops, 3 * i + 2) != 0);
                 pg::PrepareSortSupportFromOrderingOp(pg::DatumGetObjectId(nth_const!(kops, 3 * i)), ss);
             }
@@ -201,10 +204,8 @@ bm25_req_exports! {
             has_quals: !h.hd.quals.is_null(), has_cuts: !h.cuts.is_null(), has_bitmap: !h.hd.bitmap.is_null(),
             has_param_attrs: h.hd.has_attr_param, explain_only,
         };
-        let out_cols = a.context.cast::<Bm25aColDesc>();
-        for i in 0..h.hd.ncols.min(a.count as c_int).max(0) as usize {
-            let c = *h.col.add(i);
-            *out_cols.add(i) = Bm25aColDesc { kind: c.kind, attno: c.attno, gidx: c.gidx };
+        for (dst, c) in counted_mut(a.context.cast::<Bm25aColDesc>(), h.hd.ncols.min(a.count as c_int).max(0)).iter_mut().zip(slice_i32(h.col, h.hd.ncols)) {
+            *dst = Bm25aColDesc { kind: c.kind, attno: c.attno, gidx: c.gidx };
         }
         a.slot = ptr::from_mut(h).cast();
     };
@@ -224,8 +225,7 @@ bm25_req_exports! {
         let dc = pg::set_deparse_context_plan(es.deparse_cxt, (*n).ss.ps.plan, a.state.cast());
         let mut ks: *mut List = ptr::null_mut();
         if a.kind == i64::from(SIFT_MODE_RANKED) {
-            for (i, e) in pg::foreach::<Node>(nth_ptr!(cs.custom_exprs, 3, List)).enumerate() {
-                let k = &*h.keysort.add(i);
+            for (k, e) in slice_i32(h.keysort, h.hd.nkeys).iter().zip(pg::foreach::<Node>(nth_ptr!(cs.custom_exprs, 3, List))) {
                 let dir = if k.ssup_reverse { c" DESC".as_ptr() } else { c"".as_ptr() };
                 let nulls = if k.ssup_nulls_first == k.ssup_reverse { c"".as_ptr() } else if k.ssup_nulls_first { c" NULLS FIRST".as_ptr() } else { c" NULLS LAST".as_ptr() };
                 ks = pg::lappend(ks, pg::psprintf(c"%s%s%s".as_ptr(), pg::deparse_expression(e, dc, false, false), dir, nulls).cast());
@@ -262,13 +262,15 @@ bm25_req_exports! {
         let (h, gc, idx) = (&mut *a.scan.cast::<Bm25ScanPg>(), &*a.counts.cast::<CSiftGroupCounts>(), a.index as usize);
         let sl = (*h.node).ss.ss_ScanTupleSlot;
         pg::ExecClearTuple(sl);
-        for i in 0..h.hd.ncols as usize {
-            let c = *h.col.add(i);
+        let (ncols, ng) = (h.hd.ncols, h.hd.ngcols as usize);
+        let (cols, tts_n, tts_v) = (slice_i32(h.col, ncols), counted_mut((*sl).tts_isnull, ncols), counted_mut((*sl).tts_values, ncols));
+        let (gn, gc_cnt, gk) = (slice_i32(gc.nulls, gc.ngroups), slice_i32(gc.counts, gc.ngroups), slice_i32(gc.keys, gc.ngroups * h.hd.ngcols));
+        for (i, c) in cols.iter().enumerate() {
             let g = c.gidx as usize;
             let isc = !a.found || c.kind == BM25_COL_COUNT;
-            let isn = !isc && ((*gc.nulls.add(idx) >> g) & 1) != 0;
-            *(*sl).tts_isnull.add(i) = isn;
-            *(*sl).tts_values.add(i) = if isc { (if a.found { *gc.counts.add(idx) } else { a.count }) as Datum } else if isn { 0 } else { attr_to_datum(h.gtype[g], *gc.keys.add(idx * h.hd.ngcols as usize + g)) };
+            let isn = !isc && ((gn[idx] >> g) & 1) != 0;
+            tts_n[i] = isn;
+            tts_v[i] = if isc { (if a.found { gc_cnt[idx] } else { a.count }) as Datum } else if isn { 0 } else { attr_to_datum(h.gtype[g], gk[idx * ng + g]) };
         }
         a.slot = pg::ExecStoreVirtualTuple(sl).cast();
     };
@@ -304,15 +306,15 @@ bm25_req_exports! {
             1 => {
                 let (h, idx) = (&*h, a.index as usize);
                 a.value = pg::ExecEvalExprSwitchContext(nth_ptr!(h.queries, idx, ExprState), (*h.node).ss.ps.ps_ExprContext, &raw mut a.is_null) as u64;
-                a.is_array = *h.query_any.add(idx);
+                a.is_array = slice_i32(h.query_any, pg::list_length(h.queries).max(1))[idx];
             }
             2 => {
                 let (h, idx) = (&*h, a.index as usize);
-                let p = *h.attr_param.add(idx);
+                let p = slice_i32(h.attr_param, h.hd.nattr)[idx];
                 a.is_null = !p.is_null();
                 if a.is_null {
                     a.value = pg::ExecEvalExprSwitchContext(p, (*h.node).ss.ps.ps_ExprContext, &raw mut a.is_array) as u64;
-                    a.size = u64::from(*h.attr_ptype.add(idx));
+                    a.size = u64::from(slice_i32(h.attr_ptype, h.hd.nattr)[idx]);
                 }
             }
             3 => { let h = &mut *h; sift_vis_begin(&raw mut h.vis, h.hd.heap, (*(*h.node).ss.ps.state).es_snapshot.cast(), h.hd.index, a.value as u32); }
@@ -375,30 +377,31 @@ bm25_req_exports! {
         h.hd.attr_ptr = at;
         let idx = h.hd.nattr as usize;
         h.hd.nattr += 1;
-        *at.add(idx) = CSiftAttrTest { col: a.column as c_int, op: SIFT_AT_IN, v: 0, set: a.data.cast(), nset: a.kind as c_int };
+        counted_mut(at, h.hd.nattr)[idx] = CSiftAttrTest { col: a.column as c_int, op: SIFT_AT_IN, v: 0, set: a.data.cast(), nset: a.kind as c_int };
     };
     bm25_pg_key_action(a: &mut KeyAction) => {
         let h = &mut *a.scan.cast::<Bm25ScanPg>();
+        let nk = h.hd.nkeys;
         match a.action as c_int {
             0 => {
-                let nkeys = h.hd.nkeys;
-                (h.kkey, h.knull, h.hd.kincluded, h.kbytes) = (pg_alloc_arr!(Datum, nkeys), pg_alloc_arr!(bool, nkeys), false, 0);
-                for i in 0..nkeys as usize { h.hd.kincluded |= *h.keyinclude.add(i) >= 0; }
+                (h.kkey, h.knull, h.hd.kincluded, h.kbytes) = (pg_alloc_arr!(Datum, nk), pg_alloc_arr!(bool, nk), false, 0);
+                h.hd.kincluded = slice_i32(h.keyinclude, nk).iter().any(|&v| v >= 0);
                 *a = KeyAction { scan: a.scan, slot: h.kkey.cast(), key: h.knull.cast(), data: h.keyinclude.cast(), output: h.keytype.cast(), ..KeyAction::default() };
             }
             1 => {
                 let ec = (*h.node).ss.ps.ps_ExprContext;
                 let _g = PgMcxtGuard::switch((*ec).ecxt_per_tuple_memory.cast());
                 let i = a.index as usize;
-                *h.kkey.add(i) = pg::ExecEvalExpr(*h.keyexpr.add(i), ec, h.knull.add(i));
+                counted_mut(h.kkey, nk)[i] = pg::ExecEvalExpr(slice_i32(h.keyexpr, nk)[i], ec, &raw mut counted_mut(h.knull, nk)[i]);
             }
             2 => {
                 let (ra, rb) = (a.key.cast::<KeyedScanRow>(), &*a.data.cast::<KeyedScanRow>());
                 let _g = PgMcxtGuard::switch((*(*h.node).ss.ps.ps_ExprContext).ecxt_per_tuple_memory.cast());
-                let (ak, an) = if !ra.is_null() { ((*ra).key, (*ra).isnull) } else { (h.kkey, h.knull) };
+                let (ak, an) = if !ra.is_null() { (slice_i32((*ra).key, nk), slice_i32((*ra).isnull, nk)) } else { (slice_i32(h.kkey, nk), slice_i32(h.knull, nk)) };
+                let (bk, bn, ks) = (slice_i32(rb.key, nk), slice_i32(rb.isnull, nk), counted_mut(h.keysort, nk));
                 let mut cmp = 0;
-                for i in 0..h.hd.nkeys as usize {
-                    cmp = pg::ApplySortComparator(*ak.add(i), *an.add(i), *rb.key.add(i), *rb.isnull.add(i), h.keysort.add(i));
+                for i in 0..nk as usize {
+                    cmp = pg::ApplySortComparator(ak[i], an[i], bk[i], bn[i], &raw mut ks[i]);
                     if cmp != 0 { break; }
                 }
                 a.index = i64::from(cmp);
@@ -406,28 +409,29 @@ bm25_req_exports! {
             3 => {
                 let r = {
                     let _g = PgMcxtGuard::switch(h.hd.kcx);
-                    let nkeys = h.hd.nkeys as usize;
+                    let nkeys = nk as usize;
                     let r = pg::palloc((size_of::<KeyedScanRow>() + nkeys * (size_of::<Datum>() + size_of::<bool>())) as pg::Size).cast::<KeyedScanRow>();
                     ((*r).tid, (*r).key) = (sift_key_to_tid(a.value), r.add(1).cast());
                     (*r).isnull = (*r).key.add(nkeys).cast();
+                    let (kn, kk, kb, kl) = (slice_i32(h.knull, nk), slice_i32(h.kkey, nk), slice_i32(h.keybyval, nk), slice_i32(h.keylen, nk));
+                    let (rn, rk) = (counted_mut((*r).isnull, nkeys), counted_mut((*r).key, nkeys));
                     for i in 0..nkeys {
-                        let isnull = *h.knull.add(i);
-                        *(*r).isnull.add(i) = isnull;
-                        let v = if isnull { 0 } else { pg::datumCopy(*h.kkey.add(i), *h.keybyval.add(i), c_int::from(*h.keylen.add(i))) };
-                        *(*r).key.add(i) = v;
-                        if !*h.keybyval.add(i) && !isnull { h.kbytes += pg::GetMemoryChunkSpace(pg::DatumGetPointer(v)); }
+                        rn[i] = kn[i];
+                        let v = if kn[i] { 0 } else { pg::datumCopy(kk[i], kb[i], c_int::from(kl[i])) };
+                        rk[i] = v;
+                        if !kb[i] && !kn[i] { h.kbytes += pg::GetMemoryChunkSpace(pg::DatumGetPointer(v)); }
                     }
                     r
                 };
-                let used = a.size as usize * (2 * (32 + h.hd.nkeys as usize * 9) + 80) + h.kbytes;
+                let used = a.size as usize * (2 * (32 + nk as usize * 9) + 80) + h.kbytes;
                 bm25_budget_check(used, pg::work_mem, c"a search ordered by keys and score".as_ptr(), c"work_mem".as_ptr(), c"add a LIMIT, or order by fewer matches".as_ptr());
                 a.context = r.cast();
             }
             4 => {
                 let r = a.key.cast::<KeyedScanRow>();
-                for i in 0..h.hd.nkeys as usize {
-                    if !*h.keybyval.add(i) && !*(*r).isnull.add(i) {
-                        let p = pg::DatumGetPointer(*(*r).key.add(i));
+                for ((&bv, &isn), &kv) in slice_i32(h.keybyval, nk).iter().zip(slice_i32((*r).isnull, nk)).zip(slice_i32((*r).key, nk)) {
+                    if !bv && !isn {
+                        let p = pg::DatumGetPointer(kv);
                         h.kbytes -= pg::GetMemoryChunkSpace(p);
                         pg::pfree(p);
                     }

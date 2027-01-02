@@ -90,18 +90,18 @@ pub unsafe extern "C" fn sift_bm25_assemble_doc(
     })
 }
 #[cfg(not(feature = "host-embed"))]
-pub unsafe extern "C" fn sift_bm25_slot_doc(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    info: *mut sift_abi::PgIndexInfo,
-    slot: *mut sift_abi::HostSlot,
-    estate: *mut sift_abi::PgExecutorState,
+pub extern "C" fn sift_bm25_slot_doc(
+    heap: &HostRel,
+    index: &HostRel,
+    info: &sift_abi::PgIndexInfo,
+    slot: &sift_abi::HostSlot,
+    estate: &sift_abi::PgExecutorState,
 ) -> *mut sift_abi::handles::Varlena {
-    crate::bm25_pg_call!(unsafe { index.as_ref() }, {
+    crate::index_access::pg_call(Some(index), || {
         let mut values = [0u64; INDEX_MAX_KEYS];
         let mut isnull = [false; INDEX_MAX_KEYS];
-        bm25a_doc_slot_values_try(&*heap, &*info, &*slot, &*estate, &mut values, &mut isnull)?;
-        text_of(&*index, &values, &isnull, McxtRef::from_raw(ptr::null_mut()))
+        bm25a_doc_slot_values_try(heap, info, slot, estate, &mut values, &mut isnull)?;
+        text_of(index, &values, &isnull, unsafe { McxtRef::from_raw(ptr::null_mut()) })
             .map(|doc| doc.map_or(ptr::null_mut(), |d| d.text.as_ptr()))
     })
 }

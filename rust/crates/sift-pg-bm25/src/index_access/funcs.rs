@@ -439,11 +439,10 @@ pub fn score_only_call(fcinfo: &HostCallInfo, is_max: bool) -> Result<(), SiftEr
     let name = if is_max { "max_score" } else { "score" };
     Err(PgError::new(SqlState::FEATURE_NOT_SUPPORTED, format!("sift.{name}() must be computed by a sift scan of the same relation")).detail("The score exists only inside the scan of the relation the ctid belongs to: it is not computed above a join, in a sublink, or for the ctid of a subquery.").hint("Call it on the ctid of a table in the FROM clause of the query level that scans the table.").into())
 }
-pub unsafe extern "C" fn sift_bm25_call_quiet(fid: u32, args: *mut sift_abi::PgList, query: *const Query) -> bool {
-    // SAFETY: caller supplies live planner pointers.
-    pg_call(None, || unsafe {
-        call_quiet_impl(fid, PlanList::from_raw(args.cast()), PlanQuery::from_raw(query.cast()))
-    })
+pub extern "C" fn sift_bm25_call_quiet(fid: u32, args: Option<&sift_abi::PgList>, query: Option<&Query>) -> bool {
+    let (a, q) =
+        (args.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()), query.map_or(ptr::null(), ptr::from_ref));
+    pg_call(None, || unsafe { call_quiet_impl(fid, PlanList::from_raw(a.cast()), PlanQuery::from_raw(q.cast_mut())) })
 }
 pub fn sift_index_serves(indexoid: u32, analyzer: u32) -> bool {
     pg_call(None, || index_serves_impl(indexoid, analyzer))

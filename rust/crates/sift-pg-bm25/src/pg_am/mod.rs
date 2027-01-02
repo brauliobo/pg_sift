@@ -387,13 +387,13 @@ bm25_helpers! {
         let tlist = cs.custom_scan_tlist;
         h.hd.ncols = pg::list_length(tlist);
         h.col = pg_alloc_arr!(zero ScanColDesc, h.hd.ncols.max(1));
-        for (i, te) in pg::foreach::<TargetEntry>(tlist).enumerate() {
+        let cols = sift_pg_base::view::counted_mut(h.col, h.hd.ncols);
+        for (c, te) in cols.iter_mut().zip(pg::foreach::<TargetEntry>(tlist)) {
             let mut e = (*te).expr.cast::<Node>();
             let mut is_max = false;
             while pg::nodeTag(e.cast()) == NodeTag::T_RelabelType {
                 e = (*e.cast::<RelabelType>()).arg.cast();
             }
-            let c = &mut *h.col.add(i);
             match pg::nodeTag(e.cast()) {
                 NodeTag::T_Var => {
                     *c = ScanColDesc { kind: BM25_COL_VAR, attno: c_int::from((*e.cast::<Var>()).varattno), gidx: -1 };
@@ -417,12 +417,15 @@ bm25_helpers! {
         let sl = (*h.node).ss.ss_ScanTupleSlot;
         pg::ExecClearTuple(sl);
         let (heap, hslot) = (&*h.hd.heap, &mut *h.hd.heapslot.cast::<TupleTableSlot>());
-        for i in 0..h.hd.ncols as usize {
-            let c = *h.col.add(i);
-            let isnull = &mut *(*sl).tts_isnull.add(i);
+        let (cols, tts_n, tts_v) = (
+            sift_pg_base::view::slice_i32(h.col, h.hd.ncols),
+            sift_pg_base::view::counted_mut((*sl).tts_isnull, h.hd.ncols),
+            sift_pg_base::view::counted_mut((*sl).tts_values, h.hd.ncols),
+        );
+        for ((c, isnull), val) in cols.iter().zip(tts_n).zip(tts_v) {
             *isnull = false;
             if c.kind == BM25_COL_VAR {
-                *(*sl).tts_values.add(i) = if c.attno > 0 {
+                *val = if c.attno > 0 {
                     tbl_slot_getattr(heap, hslot, c.attno, isnull)
                 } else if c.attno == 0 {
                     pg::ExecFetchSlotHeapTupleDatum(hslot)
@@ -430,8 +433,7 @@ bm25_helpers! {
                     pg::slot_getsysattr(hslot, c.attno, isnull)
                 };
             } else if c.kind == BM25_COL_SCORE || c.kind == BM25_COL_MAX_SCORE {
-                *(*sl).tts_values.add(i) =
-                    sift_pg_base::pg::float4::datum(f64::from(if c.kind == BM25_COL_SCORE { sc } else { max_sc }));
+                *val = sift_pg_base::pg::float4::datum(f64::from(if c.kind == BM25_COL_SCORE { sc } else { max_sc }));
             }
         }
         PgRef::from_raw(pg::ExecStoreVirtualTuple(sl))
@@ -439,7 +441,7 @@ bm25_helpers! {
     pub(super) csc_index_text<'a>(h: &mut Bm25ScanPg) -> Option<PgRef<'a, Varlena>> => {
         let es = (*h.node).ss.ps.state;
         pg::ResetPerTupleExprContext(es);
-        PgRef::from_raw(sift_bm25_slot_doc(h.hd.heap, h.hd.index, h.iinfo.cast(), h.hd.heapslot, es.cast()))
+        PgRef::from_raw(sift_bm25_slot_doc(&*h.hd.heap, &*h.hd.index, &*h.iinfo.cast(), &*h.hd.heapslot, &*es.cast()))
     };
     pub(super) csc_ranked_vis(h: &mut Bm25ScanPg, tid: &mut CItemPointerData) -> bool => {
         let (mut ag, mut ad) = (false, false);
@@ -483,11 +485,11 @@ bm25_c_exports! {
             *doc = csc_index_text(h).map_or(ptr::null_mut(), PgRef::as_ptr);
             if (*doc).is_null() { return false; }
         }
-        let (heap, hslot, ks_ptr) = (&*h.hd.heap, &mut *h.hd.heapslot.cast::<TupleTableSlot>(), ptr::from_mut(ks));
-        for i in 0..h.hd.ngcols as usize {
+        let (heap, hslot) = (&*h.hd.heap, &mut *h.hd.heapslot.cast::<TupleTableSlot>());
+        for (i, slot) in sift_pg_base::view::counted_mut(ptr::from_mut(ks), h.hd.ngcols).iter_mut().enumerate() {
             let mut isn = false;
             let d = tbl_slot_getattr(heap, hslot, c_int::from(h.gattno[i]), &mut isn);
-            *ks_ptr.add(i) = if isn { 0 } else { sift_attr_datum(h.gtype[i], d) };
+            *slot = if isn { 0 } else { sift_attr_datum(h.gtype[i], d) };
             if isn { m |= 1u8 << i; }
         }
         *nm = m;
