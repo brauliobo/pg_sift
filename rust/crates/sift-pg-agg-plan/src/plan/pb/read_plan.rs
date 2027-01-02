@@ -414,8 +414,10 @@ pub fn plan_no_costlier_plain_rs(
         let _old_mcxt = super::switch_cx(scratch_ref);
         let res = plan_equiv_cost_rs(plain, rewritten);
         drop(_old_mcxt);
-        let _ = pg_mcxt_delete(scratch_ref);
-        (true, res?)
+        let del = pg_mcxt_delete(scratch_ref);
+        let equiv = res?;
+        del?;
+        (true, equiv)
     } else {
         (false, 0.0)
     };

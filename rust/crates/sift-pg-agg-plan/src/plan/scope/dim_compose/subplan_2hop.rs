@@ -286,12 +286,12 @@ pub fn attach_member_2hop_jrel(
             next = host_pg::join_rel(root, jids)?;
         }
         if next.is_null() || scope_pg::relation_shape(planner_node(&next)).3 == 0 {
-            let _ = host_pg::bms_free(jids);
+            host_pg::bms_free(jids)?;
             return Ok(false);
         }
         outer = next;
     }
-    let _ = host_pg::bms_free(jids);
+    host_pg::bms_free(jids)?;
     unsafe {
         pl.lookup_rels.push(LookupRelation::new(sift_pg_base::pg::planner::live(outer)?, false));
     }

@@ -206,8 +206,9 @@ pub fn sets_groups_rs(
                 total += 1.0;
             } else {
                 let g = est_one(set_exprs);
-                let _ = pg_list_free(set_exprs);
+                let freed = pg_list_free(set_exprs);
                 total += g?;
+                freed?;
             }
         }
     }

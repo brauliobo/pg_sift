@@ -63,8 +63,10 @@ fn plan_adaptive_alt<'a>(
     let _ = cte_rewrite_rs(typed(alt_snap), aw.found, aw.scope_keys, aw.union_collapsed)?;
     drop(_acx_guard);
     let res = backend::cte_gsets::cte_dependencies::copy_values(pp, alt_snap, cx, caller, plain, rewritten);
-    let _ = pg_mcxt_delete(acx);
-    res
+    let del = pg_mcxt_delete(acx);
+    let out = res?;
+    del?;
+    Ok(out)
 }
 pub(super) fn plan_cte_alt_rs<'a>(
     pp: PlannerParams<'a>,

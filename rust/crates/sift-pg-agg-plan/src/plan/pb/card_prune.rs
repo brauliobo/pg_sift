@@ -87,8 +87,10 @@ pub(super) fn card_rel_rs(
     };
     let mut cq = build_card_query(clauses, ri.relid as u32, ix)?;
     let applied = card_rel_apply(root, rel, sv, &mut cq);
-    let _ = pg_list_free(cq.rest);
-    applied
+    let freed = pg_list_free(cq.rest);
+    let ok = applied?;
+    freed?;
+    Ok(ok)
 }
 fn or_clause_kept(
     or_expr: PgRef<'_, BoolExpr>,
@@ -148,13 +150,13 @@ pub fn card_prune_rs<'a>(
         }
     }
     if ors.is_empty() {
-        let _ = pg_list_free(plain);
+        pg_list_free(plain)?;
         let mut cq = build_card_query(clauses, relid, ix)?;
         let est = card_estimate_buf(sv, &mut cq)?;
         return Ok((if est.g_total > 0.0 { est.g_eff / est.g_total } else { -1.0 }, cq.rest));
     }
     if sv.get().n_sample == 0 {
-        let _ = pg_list_free(plain);
+        pg_list_free(plain)?;
         return Ok((-1.0, clauses));
     }
     let ns = sv.get().n_sample as usize;
@@ -182,7 +184,7 @@ pub fn card_prune_rs<'a>(
         }
         wall += w;
     }
-    let _ = pg_list_free(plain);
+    pg_list_free(plain)?;
     Ok((if wall > 0.0 { wsurv / wall } else { -1.0 }, rest))
 }
 /// The zone overlap of the column that an ordering comparison bounds.
@@ -276,9 +278,9 @@ pub fn card_undecided_rs(
                 keep[leaf as usize] = 1.0;
             }
         }
-        let _ = pg_list_free(vars);
+        pg_list_free(vars)?;
     }
-    let _ = pg_list_free(cq.rest);
+    pg_list_free(cq.rest)?;
     Ok(Some(keep))
 }
 fn card_apply_rel(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<(), SiftError> {
@@ -311,7 +313,7 @@ fn card_apply_rel(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<(), Sift
                 view.map_or(Ok(false), |sv| card_rel_apply(root, rel, sv, &mut cq))
             })?;
         }
-        let _ = pg_list_free(cq.rest);
+        pg_list_free(cq.rest)?;
         if applied {
             return Ok(());
         }

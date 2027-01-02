@@ -279,8 +279,10 @@ pub fn load_generated_cols_rs<'pg>(p: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, Sift
             dest.generated_loaded = true;
             Ok(gen_list)
         })();
-        let _ = pg::table_close(rel, sift_pg_base::pg::LockMode::NO_LOCK);
-        res
+        let close_res = pg::table_close(rel, sift_pg_base::pg::LockMode::NO_LOCK);
+        let gen_list = res?;
+        close_res?;
+        Ok(gen_list)
     }
 }
 

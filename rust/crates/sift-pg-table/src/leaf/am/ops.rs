@@ -86,17 +86,18 @@ pub unsafe fn am_index_build_try(
             saw_cd = !conc && sift_tbl_f2_scan_saw_col_delta(scan);
             Ok(())
         })();
+        let mut res = res;
         if !sc.is_null() {
-            let _ = crate::f2::pg::end_table_scan(sc.cast());
+            res = res.and(crate::f2::pg::end_table_scan(sc.cast()));
         }
         if !reg_snap.is_null() {
-            let _ = crate::f2::pg::unregister_snapshot(reg_snap);
+            res = res.and(crate::f2::pg::unregister_snapshot(reg_snap));
         }
         if !owned_any.is_null() {
             sift_host_free(owned_any);
         }
-        let _ = crate::f2::pg::index_teardown(ii, es, saw_cd);
-        let _ = crate::f2::pg::drop_slot(sl);
+        res = res.and(crate::f2::pg::index_teardown(ii, es, saw_cd));
+        res = res.and(crate::f2::pg::drop_slot(sl));
         res?;
     }
     Ok(rt as f64)
@@ -114,8 +115,10 @@ pub unsafe fn am_index_validate_try(
     let setup = crate::f2::pg::index_setup(tr, ii, ir, sl)?;
     let (es, pred, is_derived) = (setup.estate, setup.pred, setup.derived != 0);
     if is_derived {
-        let _ = crate::f2::pg::index_teardown(ii, es, false);
-        let _ = crate::f2::pg::drop_slot(sl);
+        let td = crate::f2::pg::index_teardown(ii, es, false);
+        let ds = crate::f2::pg::drop_slot(sl);
+        td?;
+        ds?;
         return Ok(());
     }
     let sc_io = crate::f2::pg::begin_table_scan(tr, snap.as_ptr(), 0, false, false)?;
@@ -172,8 +175,8 @@ pub unsafe fn am_index_validate_try(
         crate::f2::pg::validate_count(st_in, htups, inserted)?;
         Ok(())
     })();
-    let _ = crate::f2::pg::end_table_scan(sc.cast());
-    let _ = crate::f2::pg::index_teardown(ii, es, false);
-    let _ = crate::f2::pg::drop_slot(sl);
-    res
+    let res = res.and(crate::f2::pg::end_table_scan(sc.cast()));
+    let res = res.and(crate::f2::pg::index_teardown(ii, es, false));
+    let ds = crate::f2::pg::drop_slot(sl);
+    res.and(ds)
 }

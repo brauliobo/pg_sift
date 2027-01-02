@@ -130,8 +130,9 @@ fn collect_derived_node(
     let kids = match plan.tag() {
         NodeTag::T_CustomScan => {
             let result = scratch.switch(|| collect_derived_scan(opt_abi(Some(plan)), oids, ams));
-            let _ = pg_mcxt_reset(scratch);
+            let reset_res = pg_mcxt_reset(scratch);
             result?;
+            reset_res?;
             plan_children(plan)
         }
         NodeTag::T_SubqueryScan => {
@@ -158,7 +159,7 @@ pub fn stmt_collect_derived_rs(stmt: StmtOpt<'_>) -> Result<(Vec<u32>, Vec<u32>)
     let scratch = unsafe { McxtRef::from_raw(raw.cast()) };
     let tree = stmt.and_then(|r| r.plan_tree());
     let subplans = stmt.map_or(PgListRef::NIL, |r| r.subplans());
-    let result = (|| {
+    let result: Result<_, SiftError> = (|| {
         let (mut oids, mut ams) = (Vec::new(), Vec::new());
         collect_derived_node(tree, subplans, scratch, &mut oids, &mut ams)?;
         for sub in subplans {
@@ -166,8 +167,10 @@ pub fn stmt_collect_derived_rs(stmt: StmtOpt<'_>) -> Result<(Vec<u32>, Vec<u32>)
         }
         Ok((oids, ams))
     })();
-    let _ = super::pg_mcxt_delete_ref(scratch);
-    result
+    let del_res = super::pg_mcxt_delete_ref(scratch);
+    let out = result?;
+    del_res?;
+    Ok(out)
 }
 /// The common base of the day shifted expressions of the arms, and the shift of each arm.
 pub(crate) fn union_day_shifts<'a>(

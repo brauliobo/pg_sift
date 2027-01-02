@@ -306,13 +306,14 @@ fn rw_run(ot: &HostRel, nt: &HostRel, ox: u32, v2: bool) -> Result<RewriteCounts
             }
             Ok(())
         })();
-        let _ = crate::f2::pg::end_table_scan(sc);
+        let mut res = scan_res;
+        res = res.and(crate::f2::pg::end_table_scan(sc));
         if let Some(before) = before {
-            let _ = crate::f2::pg::drop_slot(before);
+            res = res.and(crate::f2::pg::drop_slot(before));
         }
-        let _ = crate::f2::pg::drop_slot(sl);
+        res = res.and(crate::f2::pg::drop_slot(sl));
         sift_pg_base::guard::free_opt(owned_sd);
-        scan_res?;
+        res?;
         if !r.dead.is_empty() {
             rw_write_dels(&mut r)?;
         }

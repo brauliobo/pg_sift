@@ -42,8 +42,9 @@ pub fn card_mixed_groups_rs(
         if *slot < 0.0 {
             let one = pg_list_make1(expr.as_ptr().cast())?;
             let res = pg::estimate_groups(root.as_ptr().cast(), one, rows);
-            let _ = pg_list_free(crate::pg::planner_list(&one));
+            let freed = pg_list_free(crate::pg::planner_list(&one));
             let eg = res?;
+            freed?;
             *slot = eg;
         }
     }

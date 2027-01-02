@@ -78,8 +78,10 @@ impl CtePolicyHost for PlannerTree<'_> {
             }
             Ok(RelIndexLeads { has_expr_index, lead_attnos })
         })();
-        let _ = pg::table_close(rel, sift_pg_base::pg::LockMode::NO_LOCK);
-        res
+        let close_res = pg::table_close(rel, sift_pg_base::pg::LockMode::NO_LOCK);
+        let leads = res?;
+        close_res?;
+        Ok(leads)
     }
     fn collect_expr_vars(&mut self, expr: Self::Node) -> Result<Vec<PgVarInfo>, SiftError> {
         struct CollectVars<'a>(&'a mut Vec<PgVarInfo>);

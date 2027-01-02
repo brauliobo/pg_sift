@@ -225,8 +225,10 @@ pub fn fuse_gates_fit_rs(c: NodeOpt<'_>) -> Result<bool, SiftError> {
         Ok(true)
     })();
     drop(_old_mcxt);
-    let _ = pg_mcxt_delete(cx);
-    res
+    let del = pg_mcxt_delete(cx);
+    let ok = res?;
+    del?;
+    Ok(ok)
 }
 pub fn fuse_prep_pass_rs<'a>(
     c: NodeOpt<'a>,

@@ -214,10 +214,11 @@ fn two_arm_star_sel(g: Option<&sift_pg_base::sys::pg::CustomPath>, spec: &CSiftA
             }
             Ok(())
         })();
+        let mut res = res;
         if heap != base {
-            let _ = c_try(|| relation_close(heap, lock));
+            res = res.and(c_try(|| relation_close(heap, lock)));
         }
-        let _ = c_try(|| relation_close(base, lock));
+        res = res.and(c_try(|| relation_close(base, lock)));
         res?;
         Ok(star_sel)
     }

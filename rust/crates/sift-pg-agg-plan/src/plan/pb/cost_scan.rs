@@ -112,7 +112,7 @@ pub(crate) fn spec_ncols_read_rs(sp: &CSiftAggSpec) -> Result<i32, SiftError> {
     cols = pull_attnos_into(planner_node(&sp.indexqual.cast()), INDEX_VAR, cols)?;
     cols = pull_attnos_into(planner_node(&sp.filter.cast()), INDEX_VAR, cols)?;
     let n = cols.iter().count() as i32;
-    let _ = pg::bms_free(cols.as_ptr().cast());
+    pg::bms_free(cols.as_ptr().cast())?;
     Ok(n)
 }
 /// The columns that a spec filters on, reads and groups by, and the cost of its expressions for each row.

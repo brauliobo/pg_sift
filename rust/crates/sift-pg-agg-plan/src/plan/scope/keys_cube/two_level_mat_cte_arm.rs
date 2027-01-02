@@ -189,7 +189,7 @@ fn resolve_member_join_rel<'p>(
         }
         outer = next;
     }
-    let _ = host_pg::bms_free(jids);
+    host_pg::bms_free(jids)?;
     Ok(if ok { unsafe { PgRef::from_raw(outer.cast()) } } else { None })
 }
 

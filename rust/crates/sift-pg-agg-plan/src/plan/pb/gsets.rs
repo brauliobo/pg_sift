@@ -629,8 +629,8 @@ pub fn source_group_path_rs<'a>(
         }
         Ok(())
     })();
-    let _ = group::close_source(rel, source);
-    res
+    let close_res = group::close_source(rel, source);
+    res.and(close_res)
 }
 pub(super) fn compile_aggregate_rs<'a>(
     root: RootOpt<'a>,
