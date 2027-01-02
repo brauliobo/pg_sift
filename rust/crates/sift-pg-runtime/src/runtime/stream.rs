@@ -1,9 +1,6 @@
 //! Portable C-ABI FFI runtime for `src/core/stream.c`, backed by
 //! `#![forbid(unsafe_code)]` `sift_col_am::spool` and `core_runtime::spool_ffi`.
 
-#[cfg(feature = "host-pg")]
-use core::ffi::c_char;
-use core::ffi::c_void;
 use core::fmt::Write as _;
 use core::ptr;
 
@@ -117,9 +114,9 @@ fn raise_sift_err(e: sift_host::SiftError) -> ! {
 pub unsafe extern "C" fn sift_wt_write_seghdr(
     wt: *mut sift_abi::HostWriteTarget,
     h: *const sift_abi::handles::SiftSegHeaderData,
-    ext: *const c_void,
+    ext: *const core::ffi::c_void,
     n: u32,
-    extra: *const c_void,
+    extra: *const core::ffi::c_void,
     extralen: u32,
 ) -> u32 {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.

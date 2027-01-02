@@ -44,7 +44,6 @@ pub(crate) use crate::plan::host::pg::{
 use crate::plan::pb::backend::run;
 use ::core::ffi::c_char;
 
-use ::core::ptr;
 pub use backend::query::map_pb_tag as node_tag;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;

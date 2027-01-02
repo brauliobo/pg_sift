@@ -28,7 +28,7 @@ use crate::plan::host::client::{arr_rw, list_length, list_node, node_tags, read}
 use crate::plan::host::{inspect, pg};
 use crate::plan::ir::emit_cost::sift_agg_plan_read_share;
 use crate::plan::pb::core::CardStatsExt;
-use crate::plan::pb::exports::card::{sift_agg_card_leaf, sift_agg_lead_heap_att};
+use crate::plan::pb::exports::card::sift_agg_lead_heap_att;
 use crate::plan::qual::exports::sift_agg_json_member;
 use crate::plan::scope::pg::store;
 use crate::plan::tail::rows_out::sift_agg_nulled_placeholder;

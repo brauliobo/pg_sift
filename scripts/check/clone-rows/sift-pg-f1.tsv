@@ -227,7 +227,6 @@
 3	fn	sift_rs_f1_rdr_vet_needed
 7	fn	sift_rs_f1_tbl_ins
 3	fn	sift_rs_maint_merge_settled
-15	fn	sift_rs_maint_worker_step
 6	fn	sift_rs_test_col_sections
 1	fn	sift_rs_unit_spare_oldest
 12	fn	sift_scope_groups

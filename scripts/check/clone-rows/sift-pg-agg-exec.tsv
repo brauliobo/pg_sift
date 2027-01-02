@@ -117,7 +117,6 @@
 10	fn	key_slot
 3	fn	leading_key_ordered
 15	fn	load_row
-10	fn	mask_alloc
 8	fn	mask_new
 3	fn	minmax_mask
 4	fn	new

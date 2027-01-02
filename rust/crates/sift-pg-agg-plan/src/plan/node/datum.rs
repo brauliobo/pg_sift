@@ -13,8 +13,8 @@ use sift_host::SiftError;
 use super::{
     BOOLOID, BYTEAOID, CSiftInterval16, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID,
     SAGG_C_TEXT, SVD_EXTRACT, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_INTERVAL,
-    SVEC_NUM64, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW, SVEC_UUID, TIMESTAMPOID, TIMESTAMPTZOID, agg_class, base_type,
-    pg_alloc_cx, rs_out, rs_void, text_bytes_equal,
+    SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW, SVEC_UUID, TIMESTAMPOID, TIMESTAMPTZOID, agg_class, base_type, pg_alloc_cx,
+    rs_out, rs_void, text_bytes_equal,
 };
 use crate::hooks::sift_vx_strview;
 use sift_abi::ffi::CSiftI128;

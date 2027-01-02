@@ -187,6 +187,7 @@
 11	fn	sift_r3_pg_mcxt_create
 12	fn	sift_r3_rs_f2agg_vet
 13	fn	sift_r3_rs_store_prefetch_morsel
+12	fn	sift_rs_two_preagg_try_granule
 3	fn	spec_distinct
 4	fn	spec_int_keys_rs
 4	fn	spine_probe_begin

@@ -5,7 +5,6 @@ use crate::plan::abi::star::CSiftStarPush;
 use crate::plan::cte::fields::CteRead;
 use crate::plan::ir::emit::{CCteWalk, CScanMemo};
 use sift_abi::HostMemCtx;
-use sift_abi::PgNode;
 use sift_pg_agg_abi::{agg::CSiftAggXDim, plan_star::CSiftStarDim};
 use sift_pg_agg_exec::shared::plan::fuse_scope::CSiftAggFuseArm;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};

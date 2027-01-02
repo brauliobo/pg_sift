@@ -580,10 +580,7 @@ pub(crate) unsafe fn upsert_lenpfx_lazy(
         ht_upsert_lenpfx_slow(ht, hash, p, len)
     }
 }
-pub(crate) fn upsert_str(
-    t: &mut CSiftSaltedHT,
-    v: &CSiftStrView,
-) -> Result<(*mut CSiftAggSlot64, bool), SiftError> {
+pub(crate) fn upsert_str(t: &mut CSiftSaltedHT, v: &CSiftStrView) -> Result<(*mut CSiftAggSlot64, bool), SiftError> {
     unsafe {
         let bytes = v.as_bytes();
         let key = InsertKey::Wide(bytes.as_ptr(), v.len, ptr::null(), 0, 0);
@@ -613,11 +610,7 @@ fn probe_inline_slot(t: &CSiftSaltedHT, hash: u64, key_v: [u64; 2]) -> (*mut CSi
         }
     }
 }
-pub extern "C" fn sift_ht_find(
-    ht: Option<&CSiftSaltedHT>,
-    hash: u64,
-    key: Option<&[u64; 2]>,
-) -> *mut CSiftAggSlot64 {
+pub extern "C" fn sift_ht_find(ht: Option<&CSiftSaltedHT>, hash: u64, key: Option<&[u64; 2]>) -> *mut CSiftAggSlot64 {
     let (Some(ht), Some(key)) = (ht, key) else { return ptr::null_mut() };
     probe_inline_slot(ht, hash, *key).0
 }

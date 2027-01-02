@@ -5,9 +5,6 @@
 1	const	BT_LESS_EQUAL_STRAT
 1	const	CHUNK_STR_BYTES
 1	const	GROUP_NULL_WORD
-1	const	INT2_LT_OID
-1	const	INT4_LT_OID
-1	const	INT8_LT_OID
 1	const	KEY_WORD_BYTES
 1	const	SAFE_MAX
 1	const	SAFE_MIN

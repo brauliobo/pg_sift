@@ -190,7 +190,7 @@ pub(super) fn card_estimate_buf(sv: CardStatsView<'_>, cq: &mut CardQueryBuf<'_>
             has_uncovered_quals: false,
         };
         // SAFETY: `stats` and `q` are valid and `out` is a valid mutable stack value.
-        unsafe { sift_rs_card_estimate(stats, q, &mut out) };
+        sift_rs_card_estimate(stats, q, &mut out);
         out
     })
 }
@@ -201,7 +201,7 @@ pub(super) fn card_sample_kept_buf(
 ) -> Result<(), SiftError> {
     card_query_with(sv, cq, |stats, q| {
         // SAFETY: `stats` and `q` are valid and `kept` has `sv.n_sample()` entries.
-        unsafe { sift_rs_card_sample_kept(stats, q, kept) };
+        sift_rs_card_sample_kept(stats, q, kept);
     })
 }
 pub(crate) fn freg_create_rs(cx: McxtRef<'_>) -> Result<&mut SiftRsFilterReg, SiftError> {

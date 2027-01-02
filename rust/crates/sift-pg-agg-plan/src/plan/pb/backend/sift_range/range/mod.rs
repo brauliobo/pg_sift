@@ -8,7 +8,6 @@ use crate::plan::pb::core::CardStatsView;
 use core::ffi::c_void;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
-use sift_pg_base::pg::pg_try_call;
 pub(crate) fn range_dimension<'a>(
     dm: NodeOpt<'a>,
     rn: NodeOpt<'a>,

@@ -1,5 +1,4 @@
 14	block	compile_member_arm
-9	block	constant_array
 8	block	handle_dg_ext
 8	block	match_arr_flag_call
 9	block	sift_un_late_row_gate
@@ -13,7 +12,6 @@
 1	const	BT_LE_STRAT
 1	const	BT_LE_STRATEGY
 1	const	COERCE_EXPLICIT_CALL
-1	const	CTE_COST_FUZZ
 1	const	DATEBIN_DAY
 1	const	DATEBIN_HOUR
 1	const	DATEBIN_MINUTE
@@ -84,8 +82,6 @@
 1	const	SIFT_AGG_FSUM_COUNT_MASK
 1	const	SIFT_AGG_MAX_BOUNDS
 1	const	SIFT_ARR_INT8
-1	const	SIFT_CUT_NONE
-1	const	SIFT_CUT_ROWS
 1	const	SIFT_HEAP_VISIT_OPS
 1	const	SIFT_HYB_ADAPTIVE
 1	const	SIFT_HYB_TABLE_ROW
@@ -115,14 +111,12 @@
 4	fn	agg_kind_flags
 4	fn	agg_mode_finish
 3	fn	agg_rel_security_ok
-11	fn	ap_pb_mut_tramp
 2	fn	append_dim_str_node
 6	fn	append_json_scan_key
 4	fn	append_oid
 3	fn	appendrelinfo_parent_relid_fields
-7	fn	arm_cost_note_rs
-8	fn	arm_refused_rs
-14	fn	arms_restore_rs
+10	fn	arm_priced_spill
+9	fn	arms_restore_rs
 9	fn	array_query_finish
 16	fn	array_query_step
 30	fn	asof_plan_path
@@ -140,7 +134,6 @@
 9	fn	call_combine
 8	fn	call_transition
 3	fn	card_leaf_value_rs
-5	fn	card_sample_kept_buf
 5	fn	case_expr
 16	fn	case_expression
 3	fn	case_type
@@ -175,8 +168,6 @@
 2	fn	eval_rows_mask
 4	fn	evaluate
 9	fn	execute
-7	fn	export_arm_cand_priced
-10	fn	export_explain_begin
 8	fn	export_refusals_begin
 24	fn	expr_has_jsonb_iter
 3	fn	expr_key_equality
@@ -189,7 +180,6 @@
 6	fn	first_path
 13	fn	fold_begin
 2	fn	foreign_key_enforced
-11	fn	forget_arms
 8	fn	from
 10	fn	from
 4	fn	fuse_parts_sig
@@ -211,7 +201,6 @@
 11	fn	index_scan_keys
 8	fn	index_state_open
 12	fn	init_child
-7	fn	init_scan
 3	fn	init_scan_keys
 3	fn	initplan_ok
 7	fn	int8_op
@@ -242,7 +231,6 @@
 3	fn	nulltest_info
 4	fn	nulltest_info
 5	fn	numeric_const_fits
-6	fn	on_assign_count
 7	fn	op_info
 4	fn	open
 5	fn	open_generic_aggregate
@@ -274,7 +262,6 @@
 17	fn	plain_agg_col
 17	fn	plain_scalar_oid
 10	fn	query_limits
-9	fn	radix_held
 3	fn	rank_begin
 8	fn	rank_next
 3	fn	read_of_rs
@@ -336,7 +323,6 @@
 5	fn	sift_agg_invert_parents
 10	fn	sift_agg_join_paths
 13	fn	sift_agg_make_path
-6	fn	sift_agg_marker_unpack
 18	fn	sift_agg_null_range_of
 9	fn	sift_agg_pgexpr_bind
 8	fn	sift_agg_pgexpr_eval
@@ -344,7 +330,6 @@
 10	fn	sift_agg_pgexpr_of
 7	fn	sift_agg_pgqual_prepare
 6	fn	sift_agg_prune_grouping_sets
-2	fn	sift_agg_refuse_enter_level
 2	fn	sift_agg_refuse_leave_level
 12	fn	sift_agg_star_elem_pushes
 27	fn	sift_agg_vexpr_quals
@@ -353,7 +338,10 @@
 5	fn	sift_gspill_iter_end
 2	fn	sift_hybrid_key_of_tid
 6	fn	sift_keymap_hold
-17	fn	sift_rs_ap_plan_lateral_share_alternative
+12	fn	sift_rs_ap_plan_cte_alternative
+14	fn	sift_rs_ap_plan_dimension_alternative
+10	fn	sift_rs_ap_plan_plain_in
+10	fn	sift_rs_ap_plan_query
 3	fn	sift_rs_par_zone_bound_type
 5	fn	sift_scope_key_datum
 6	fn	sift_star_chunks
@@ -364,7 +352,6 @@
 7	fn	sift_un_pair_buf_push
 3	fn	sift_unnest_semi
 3	fn	sift_unnest_weights
-3	fn	single_refused
 4	fn	size_hint
 3	fn	sort_operators
 9	fn	spec_column
@@ -561,13 +548,9 @@
 1	text	hybrid agg_par missing
 1	text	hybrid state is being updated
 1	text	interior NUL in planner string
-1	text	invalid scope error text
 1	text	missing ParallelContext
 1	text	missing ParallelContext
 1	text	missing ParallelContext
-1	text	missing aggregate spe
-1	text	missing aggregate spe
-1	text	missing aggregate spe
 1	text	missing aggregate spe
 1	text	missing dimension plan
 1	text	missing dimension relation
@@ -604,7 +587,6 @@
 1	text	s1_hybrid_exec: unknown entry %
 1	text	scope qual under an outer join that can null it
 1	text	sift periodic calenda
-1	text	sift union buckets base
 1	text	sift: null bq context
 1	text	sift: null dimcache context
 1	text	sift: null explain state
@@ -627,8 +609,6 @@
 1	text	the mutator visits a node
 1	text	the normal plan is estimated cheaper than the scan
 1	text	the planner has no such entry
-1	text	the planner has no such object
-1	text	the planner has no such object
 1	text	the planner has no such object
 1	text	the planner has no such object
 1	text	the planner has no such object

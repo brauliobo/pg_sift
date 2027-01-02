@@ -18,7 +18,7 @@
 8	fn	add_int_hashed
 4	fn	begin_batch
 6	fn	check_dup_hop_err
-14	fn	check_select
+12	fn	check_select
 2	fn	col_mode
 3	fn	default
 22	fn	default
@@ -29,7 +29,7 @@
 2	fn	hist_fences
 12	fn	next
 6	fn	pairs_multiset_index
-8	fn	pay_ht_insert
+7	fn	pay_ht_insert
 3	fn	pg_hash_combine
 3	fn	pg_hash_combine64
 5	fn	push_unique

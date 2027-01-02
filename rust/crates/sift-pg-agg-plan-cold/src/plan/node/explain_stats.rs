@@ -1,6 +1,5 @@
 use super::explain::{Explain, explain_col_name, explain_meta, rel_name_opt};
 use super::{DEFAULT_COLLATION_OID, rs_void};
-use crate::guard::opt_slice;
 use crate::plan::group::root::cstr_opt;
 use crate::plan::node::ca::{self, Request};
 use crate::plan::node::explain_parallel::{ExplainStrings, build_explain_ops_from_c};

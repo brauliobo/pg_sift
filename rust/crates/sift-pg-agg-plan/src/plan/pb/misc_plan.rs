@@ -11,7 +11,6 @@ use crate::pg::{NodeOpt, node_ptr, planner_list, planner_node, planner_oids};
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::host::{inspect, pg};
 use crate::plan::join::pg::u64_p;
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgList;
 use sift_cost::plan_tail::date_shift;

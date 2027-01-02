@@ -126,7 +126,6 @@
 9	fn	tseries_window_mask
 9	fn	unnest_prep_cells_sel
 19	fn	unpack_dist_accs
-6	fn	width
 6	struct	BsEntry
 9	struct	BsFirstKey
 15	struct	CSiftAdaptOp

@@ -321,7 +321,7 @@
 1	fn	oldest_tick
 10	fn	pg_day_to_ymd
 4	fn	popcount_mask_rows
-9	fn	pull_vec_cell_size
+8	fn	pull_vec_cell_size
 4	fn	put
 9	fn	roll_up
 4	fn	same_spec

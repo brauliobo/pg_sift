@@ -377,7 +377,6 @@
 9	fn	sift_f2_rel_cut
 8	fn	sift_f2_scan_pin
 10	fn	sift_f2_slab_wanted
-4	fn	sift_f2_store_morsel_set_cdview
 12	fn	sift_f2_try_settled_manifest
 21	fn	sift_f2d_mf_read_parts_try
 11	fn	sift_f2d_mf_write_image_try
@@ -469,7 +468,7 @@
 9	fn	u32_to_vis
 18	fn	unlocked
 8	fn	varint_size
-9	fn	vec_cell_size
+8	fn	vec_cell_size
 3	fn	view
 7	fn	view_mut
 9	fn	walk_edits_rust

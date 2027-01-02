@@ -2,7 +2,7 @@ use crate::pg::{NodeOpt, PlanRelOpt};
 use crate::plan::host::exec::bridge;
 use crate::plan::pb::exports::*;
 use crate::plan::pb::{fuse, qual_fuse};
-use sift_abi::{PgList, PgNode};
+use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};

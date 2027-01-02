@@ -36,11 +36,7 @@ fn ensure_bucket(tl: &mut CSiftTwoLevelHT, b: usize, min_slots: u32) -> Result<&
     }
     Ok(bht)
 }
-fn copy_slot_into(
-    dst: &mut CSiftSaltedHT,
-    src: &CSiftSaltedHT,
-    slot_ref: &CSiftAggSlot64,
-) -> Result<(), SiftError> {
+fn copy_slot_into(dst: &mut CSiftSaltedHT, src: &CSiftSaltedHT, slot_ref: &CSiftAggSlot64) -> Result<(), SiftError> {
     unsafe {
         let (ns, _) = if src.key_is_wide {
             let kb = src.wide_key_bytes(slot_ref);
@@ -63,11 +59,7 @@ fn copy_slot_into(
     }
     Ok(())
 }
-pub(crate) fn init(
-    tl: &mut CSiftTwoLevelHT,
-    shape: &CSiftRadixShape,
-    min_slots: u32,
-) -> Result<(), SiftError> {
+pub(crate) fn init(tl: &mut CSiftTwoLevelHT, shape: &CSiftRadixShape, min_slots: u32) -> Result<(), SiftError> {
     let cx = unsafe {
         sift_pg_base::guard::opt_slice_mut(ptr::from_mut(tl).cast::<u8>(), size_of::<CSiftTwoLevelHT>()).fill(0);
         let cxt = sift_host_current_mcxt();
