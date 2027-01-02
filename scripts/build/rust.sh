@@ -158,8 +158,9 @@ race_selftest() {
 
 # the shipped rules and profiles on a workspace of two crates, without a build variable: make and cargo build incrementally and an edit deep in a crate reaches the library
 incremental_selftest() {
-	local ws=$1 repo lib value profile
-	unset CI CARGO_INCREMENTAL RUSTC_WRAPPER RUSTFLAGS CARGO_TARGET_DIR MAKEFLAGS SIFT_LTO SIFT_HARDEN
+	local ws=$1 repo lib value profile v
+	unset CI CARGO_INCREMENTAL CARGO_BUILD_INCREMENTAL RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER RUSTFLAGS CARGO_TARGET_DIR MAKEFLAGS SIFT_LTO SIFT_HARDEN SIFT_RS_PREBUILT
+	for v in "${!CARGO_PROFILE_@}"; do [[ $v != *_INCREMENTAL ]] || unset "$v"; done
 	repo=$(cd "$here/../.." && pwd)
 	mkdir -p "$ws/scripts" "$ws/postgres" "$ws/rust/crates/sift-ffi/src" "$ws/rust/crates/deep/src/a/b/c"
 	cp -R "$here" "$ws/scripts/build"
