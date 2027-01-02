@@ -430,7 +430,6 @@ typedef enum SiftTblOp
 	SIFT_TBL_ACT_DELETE
 } SiftTblOp;
 extern void sift_tbl_init(void);
-extern bool sift_vm_rmgr_active(void);
 extern Datum sift_tbl_rmgr_registered(PG_FUNCTION_ARGS);
 struct SiftCheck;
 typedef struct SiftTableFormatOps

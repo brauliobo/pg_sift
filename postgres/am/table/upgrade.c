@@ -108,8 +108,6 @@ uint64 sift_test_cddir_v2_neg_hits = 0;
 uint64 sift_test_cddir_dsm_hits = 0;
 #endif
 #define sift_tbl_f2_fetch_cost_eval ((double (*)(bool is_index_only, double rows, int attrs, bool follows_storage)) sift_vtbl_table_host_pg[27])
-extern bool sift_tbl_f2_options_unapplied_c(Relation rel);
-extern bool sift_tbl_f2_row_ends_c(Relation rel, uint64 tid, TransactionId *xmin, CommandId *cmin, TransactionId *xmax, CommandId *cmax);
 #define sift_tbl_f2_upgrade_run ((bool (*)(Oid relid)) sift_vtbl_table_host_pg[52])
 #define sift_tbl_f2_copy_for_cluster_rs ((void (*)(Relation o, Relation n, TransactionId ox, TransactionId *xc, MultiXactId *mc, double *nt, double *tv, double *td)) sift_vtbl_table_host_pg[26])
 #define sift_tbl_f2_scan_analyze_next_tuple_rs ((bool (*)(TableScanDesc sc, double *lv, double *dd, TupleTableSlot *sl)) sift_vtbl_table_host_pg[37])

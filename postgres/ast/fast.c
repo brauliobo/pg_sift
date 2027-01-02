@@ -204,7 +204,6 @@ sift_expr_visit_children(Node *node, bool flatten_lists, bool (*cb) (Node *, voi
 	return true;
 }
 
-extern bool sift_ap_walk_expr_fast(Node *node, bool (*cb) (Node *, void *), void *ctx, bool *out);
 bool
 sift_ap_walk_expr_fast(Node *node, bool (*cb) (Node *, void *), void *ctx, bool *out)
 {
@@ -560,7 +559,6 @@ sift_ap_ast_leader_only(Node *n, uint64 *out, SiftErrBuf *err)
 	);
 }
 
-extern SiftStatus sift_ast_volatile(Node *node, uint64 *out, SiftErrBuf *err);
 SiftStatus
 sift_ast_volatile(Node *node, uint64 *out, SiftErrBuf *err)
 {
@@ -580,7 +578,6 @@ sift_ast_volatile(Node *node, uint64 *out, SiftErrBuf *err)
 	);
 }
 
-extern SiftStatus sift_ast_mutable(Node *node, uint64 *out, SiftErrBuf *err);
 SiftStatus
 sift_ast_mutable(Node *node, uint64 *out, SiftErrBuf *err)
 {
@@ -612,7 +609,6 @@ typedef struct IleTypeCache
 } IleTypeCache;
 static IleTypeCache ile_type_cache[256];
 
-extern SiftStatus sift_ile_type_info(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err);
 SiftStatus
 sift_ile_type_info(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
 {
@@ -704,7 +700,6 @@ fast_p3(uint64 *o, uint64 a, uint64 b, uint64 c)
 	return a;
 }
 
-extern SiftStatus sift_ile_operators(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 *out, SiftErrBuf *err);
 SiftStatus
 sift_ile_operators(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 *out, SiftErrBuf *err)
 {

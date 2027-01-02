@@ -159,7 +159,6 @@ typedef struct SiftDefaultsEnt
 StaticAssertDecl(sizeof(SiftDefaultsHdr) == 32, "SiftDefaultsHdr must be 32 bytes");
 StaticAssertDecl(sizeof(SiftDefaultsEnt) == 16, "SiftDefaultsEnt must be 16 bytes");
 typedef struct SiftSchemaDefaults SiftSchemaDefaults;
-extern uint32 sift_crc32c(const void *data, Size len);
 typedef struct SiftPlanPartList
 {
 	uint64		part_id;

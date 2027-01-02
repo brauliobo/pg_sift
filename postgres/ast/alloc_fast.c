@@ -187,7 +187,6 @@ ap_child_buf_cb(Node *child, void *ctx)
 	return false;
 }
 
-extern SiftStatus sift_ap_walk_expr_children(Node *node, List **out, SiftErrBuf *err);
 SiftStatus
 sift_ap_walk_expr_children(Node *node, List **out, SiftErrBuf *err)
 {

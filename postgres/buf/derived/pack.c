@@ -238,7 +238,6 @@ PG_LEAF(SiftStatus sift_pdl_pg_make_range_table(uint64 u0, void **out_p0, SiftEr
 		rte->relid = (Oid) u0;
 		(*out_p0) = list_make1(rte);)
 PG_LEAF(SiftStatus sift_pdl_pg_fix_opfuncids(void *p0, SiftErrBuf *error), fix_opfuncids(p0);)
-extern SiftStatus sift_pdl_pg_equal(void *p0, void *p1, uint64 *out_u0, SiftErrBuf *error);
 SiftStatus
 sift_pdl_pg_equal(void *p0, void *p1, uint64 *out_u0, SiftErrBuf *error)
 {

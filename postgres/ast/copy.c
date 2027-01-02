@@ -408,7 +408,6 @@ SiftStatus sift_ile_having(const GroupPathExtraData *arg0, uint64 *out) {
 	}                                                                                                        \
 	SIFT_PG_END_TRY_QUIET();                                                                                 \
 	return status
-extern SiftStatus sift_row_arithmetic(MemoryContext ctx, uint32 code, Datum x, Datum y, Datum *result, ErrorData **failure, SiftErrBuf *err);
 SiftStatus sift_row_arithmetic(MemoryContext ctx, uint32 code, Datum x, Datum y, Datum *result, ErrorData **failure, SiftErrBuf *err) {
 	ROW_TRY(ctx) {
 		switch (code) {

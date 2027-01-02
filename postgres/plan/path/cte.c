@@ -65,7 +65,6 @@ extern SiftStatus sift_rs_cte_reads_scannable(void *node, void *memo, void *walk
 extern SiftStatus sift_rs_cte_test_unmapped(void *plan, void *stmt, bool *out, SiftErrBuf *err);
 #define sift_rs_pl_rest_plan_path ((SiftStatus (*)(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans, Plan **out_plan, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[350])
 #define sift_rs_pl_rest_order_pathlist ((SiftStatus (*)(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[349])
-extern SiftStatus sift_ap_try_fn(uint32 sig, void *fn, const uint64 *a, int na, uint64 *out, SiftErrBuf *err);
 #define sift_rs_scope_plan_path ((SiftStatus (*)(void *root, void *rel, void *best, void *tlist, void *clauses, void *custom_plans, void **out_plan, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[359])
 extern const CustomPathMethods sift_agg_scope_path_methods;
 #define sift_rs_join_cscan_plan ((SiftStatus (*)(uint32 kind, PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans, Plan **out, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[345])
