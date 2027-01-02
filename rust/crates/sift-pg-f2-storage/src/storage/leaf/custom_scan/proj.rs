@@ -139,7 +139,9 @@ leaf_try!(PlannerRtFetch, |r| {
     } else {
         let rl = r.arg1.cast::<pg::RelOptInfo>();
         let root = r.arg0.cast::<pg::PlannerInfo>();
-        let rte = *(*root).simple_rte_array.add((*rl).relid as usize);
+        let rtes =
+            sift_pg_base::guard::opt_slice((*root).simple_rte_array, (*root).simple_rel_array_size.max(0) as usize);
+        let rte = rtes[(*rl).relid as usize];
         r.oid0 = (*rte).relid;
         r.index0 = (*rl).relid as i32;
         r.arg0 = ptr::null_mut();

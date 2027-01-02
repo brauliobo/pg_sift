@@ -227,7 +227,11 @@ pub(crate) unsafe fn sift_cd_pg_col_info(
                 if rel.is_null() { core::ptr::null() } else { crate::storage::root::rel::rel::sift_f2_rel(rel).cast() };
         }
         if !json_out.is_null() {
-            *json_out = !r.is_null() && !(*r).json.is_null() && *(*r).json.add(attno as usize);
+            *json_out = !r.is_null()
+                && sift_pg_base::guard::opt_slice((*r).json, ((*r).natts.max(0) as usize) + 1)
+                    .get(attno as usize)
+                    .copied()
+                    .unwrap_or(false);
         }
     }
 }

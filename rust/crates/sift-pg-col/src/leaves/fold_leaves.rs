@@ -6,6 +6,7 @@ use core::ptr;
 use sift_abi::pg::TEXTOID;
 use sift_abi::{HostPlannerInfo, HostRel, PgList, SiftErrBuf, SiftStatus};
 use sift_pg_base::cstr::cstr_lossy;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::PgListRef;
 use sift_pg_base::pg::{externs as pg_externs, server as pg_server};
 use sift_pg_base::sys::pg_layout;
@@ -27,21 +28,13 @@ unsafe extern "C-unwind" {
     fn sift_col_set_options(index: *mut HostRel, defs: *mut PgList);
 }
 
-unsafe fn raise_pg(code: c_int, msg: &CStr, hint: Option<&CStr>) -> ! {
-    unsafe {
-        if pg::errstart(pg::ERROR, ptr::null()) {
-            pg::errcode(code);
-            pg::errmsg_internal(c"%s".as_ptr(), msg.as_ptr());
-            if let Some(h) = hint {
-                pg::errhint(c"%s".as_ptr(), h.as_ptr());
-            }
-            pg::errfinish(ptr::null(), 0, ptr::null());
-        }
-        core::hint::unreachable_unchecked()
-    }
+fn raise_pg(code: c_int, msg: &CStr, hint: Option<&CStr>) -> ! {
+    let h = hint.and_then(|s| s.to_str().ok());
+    sift_pg_base::pg::error::pg_ereport(pg::ERROR, sift_host::SqlState(code), msg.to_str().unwrap_or(""), h);
+    unreachable!()
 }
 
-unsafe fn lookup_name(oid: u32, is_schema: bool) -> *mut c_char {
+fn lookup_name(oid: u32, is_schema: bool) -> *mut c_char {
     unsafe {
         let name = if is_schema { pg::get_namespace_name(oid) } else { pg::get_rel_name(oid) };
         if name.is_null() {
@@ -70,10 +63,9 @@ fn attr_is_virtual(att: &pg::FormData_pg_attribute) -> bool {
     att.attgenerated == b'v' as c_char
 }
 
-macro_rules! get_struct {
-    ($tup:expr) => {
-        ((*$tup).t_data.cast::<u8>()).add(usize::from((*(*$tup).t_data).t_hoff))
-    };
+#[inline]
+fn tuple_struct_bytes<'a>(tup: &pg::HeapTupleData) -> &'a [u8] {
+    unsafe { &opt_slice(tup.t_data.cast::<u8>(), tup.t_len as usize)[usize::from((*tup.t_data).t_hoff)..] }
 }
 
 sift_pg_base::pg_try_status_fns! {
@@ -126,9 +118,7 @@ sift_pg_base::pg_try_status_fns! {
     };
     pub sift_cm_reindex_heap(copy: u64, u1: u64, out: *mut u64) => {
         let portal = pg::ActivePortal;
-        if !portal.is_null()
-            && *portal.cast::<u8>().add(pg_layout().portal_command_tag).cast::<u32>() == pg_layout().cmdtag_reindex as u32
-        {
+        if !portal.is_null() && (*portal).commandTag.0 == pg_layout().cmdtag_reindex as u32 {
             pg::CommandCounterIncrement();
             let copy_oid = copy as u32;
             if pg::get_rel_relam(copy_oid) == u1 as u32 && pg::get_rel_relkind(copy_oid) == b'i' as c_char {
@@ -136,7 +126,7 @@ sift_pg_base::pg_try_status_fns! {
                 if tup.is_null() {
                     raise_pg(pg::ERRCODE_INTERNAL_ERROR, c"created index has no pg_index row", None);
                 }
-                let ix = &*get_struct!(tup).cast::<pg::FormData_pg_index>();
+                let ix = &*tuple_struct_bytes(&*tup).as_ptr().cast::<pg::FormData_pg_index>();
                 *out = u64::from(if ix.indisready { 0 } else { ix.indrelid });
                 pg::ReleaseSysCache(tup);
             }
@@ -146,7 +136,7 @@ sift_pg_base::pg_try_status_fns! {
         let amoid = pg::SysCacheIdentifier(pg_layout().amoid as u32);
         let amtp = pg::SearchSysCache1(amoid, info as u32 as usize);
         *out = if !amtp.is_null() {
-            let am = &*get_struct!(amtp).cast::<pg::FormData_pg_am>();
+            let am = &*tuple_struct_bytes(&*amtp).as_ptr().cast::<pg::FormData_pg_am>();
             let s = pg::pstrdup(am.amname.data.as_ptr());
             pg::ReleaseSysCache(amtp);
             s.cast()
@@ -284,16 +274,21 @@ sift_pg_base::pg_try_status_fns! {
         let a = pg::pg_detoast_datum(arg0 as *mut pg::varlena).cast::<pg::ArrayType>();
         let (mut elems, mut nulls, mut n) = (ptr::null_mut(), ptr::null_mut(), 0 as c_int);
         pg::deconstruct_array_builtin(a, TEXTOID, &mut elems, &mut nulls, &mut n);
-        for i in 0..n.max(0) as usize {
-            if !*nulls.add(i) {
-                let s = pg::text_to_cstring((*elems.add(i)) as *mut pg::varlena);
+        let len = n.max(0) as usize;
+        let (elem_s, null_s) = (opt_slice_mut(elems, len), opt_slice(nulls, len));
+        for (el, &isn) in elem_s.iter_mut().zip(null_s) {
+            if !isn {
+                let s = pg::text_to_cstring((*el) as *mut pg::varlena);
                 let rw = crate::names::sift_names_rewrite_expr(s, from.cast(), to.cast());
-                *elems.add(i) = pg::cstring_to_text(rw) as usize;
+                *el = pg::cstring_to_text(rw) as usize;
             }
         }
         let ndim = (*a).ndim;
-        let dims = a.add(1).cast::<c_int>();
-        let lbs = dims.add(ndim.max(0) as usize);
+        let nd = ndim.max(0) as usize;
+        let hdr_sz = size_of::<pg::ArrayType>();
+        let arr_b = opt_slice(a.cast::<u8>(), hdr_sz + nd * 2 * size_of::<c_int>());
+        let dims = arr_b[hdr_sz..].as_ptr().cast_mut().cast::<c_int>();
+        let lbs = arr_b[hdr_sz + nd * size_of::<c_int>()..].as_ptr().cast_mut().cast::<c_int>();
         let res = pg::construct_md_array(elems, nulls, ndim, dims, lbs, TEXTOID, -1, false, TYPALIGN_INT);
         *out = res.addr() as u64;
     };
@@ -305,20 +300,19 @@ sift_pg_base::pg_try_status_fns! {
             let cmsg = std::ffi::CString::new(msg).unwrap_or_default();
             raise_pg(pg::ERRCODE_INTERNAL_ERROR, &cmsg, None);
         }
-        let ix = &*get_struct!(tp).cast::<pg::FormData_pg_index>();
+        let ix = &*tuple_struct_bytes(&*tp).as_ptr().cast::<pg::FormData_pg_index>();
         let natts = ix.indnatts.max(0) as usize;
         let pa = sift_pg_base::pg::server::MemoryContextAlloc(
             pg_externs::CurrentMemoryContext,
             natts.max(1) * core::mem::size_of::<c_int>(),
         )
         .cast::<c_int>();
+        let pa_s = opt_slice_mut(pa, natts);
         let mut np = 0usize;
         let target = cstr_lossy(p0.cast());
-        for pos in 0..natts {
-            if *ix.indkey.values.as_ptr().add(pos) == attno as i16
-                && cstr_lossy(pg::get_attname(ioid, (pos + 1) as i16, false)) != target
-            {
-                *pa.add(np) = pos as c_int;
+        for (pos, &key) in opt_slice(ix.indkey.values.as_ptr(), natts).iter().enumerate() {
+            if key == attno as i16 && cstr_lossy(pg::get_attname(ioid, (pos + 1) as i16, false)) != target {
+                pa_s[np] = pos as c_int;
                 np += 1;
             }
         }
@@ -342,7 +336,7 @@ sift_pg_base::pg_try_status_fns! {
             let cmsg = std::ffi::CString::new(msg).unwrap_or_default();
             raise_pg(pg_layout().errcode_undefined_column, &cmsg, None);
         }
-        let att = &mut *get_struct!(tp).cast::<pg::FormData_pg_attribute>();
+        let att = &mut *tuple_struct_bytes(&*tp).as_ptr().cast_mut().cast::<pg::FormData_pg_attribute>();
         let bytes = cstr_lossy(p0.cast());
         let bytes = bytes.as_bytes();
         let copy_len = bytes.len().min(att.attname.data.len() - 1);
@@ -372,10 +366,9 @@ sift_pg_base::pg_try_status_fns! {
             ptr::null_mut()
         };
         let tuptable = pg::SPI_tuptable;
-        for i in 0..n {
+        for (&val, dst) in opt_slice((*tuptable).vals, n).iter().zip(opt_slice_mut(rels, n)) {
             let mut nl = false;
-            let v = pg::SPI_getbinval(*(*tuptable).vals.add(i), (*tuptable).tupdesc, 1, &mut nl);
-            *rels.add(i) = v as u32;
+            *dst = pg::SPI_getbinval(val, (*tuptable).tupdesc, 1, &mut nl) as u32;
         }
         (*out_p2, *out_i0) = (rels.cast(), n as i64);
     };
@@ -427,7 +420,8 @@ sift_pg_base::pg_try_status_fns! {
                             && !(*a1.as_ptr().cast::<pg::Const>()).constisnull
                             && pg::get_op_opfamily_strategy(
                                 (*oe).opno,
-                                *(*(*path).indexinfo).opfamily.add((*ic.as_ptr()).indexcol as usize),
+                                opt_slice((*(*path).indexinfo).opfamily, (*(*path).indexinfo).ncolumns.max(0) as usize)
+                                    [(*ic.as_ptr()).indexcol as usize],
                             ) == COL_STRAT_LIKE as c_int
                         {
                             let cn = &*a1.as_ptr().cast::<pg::Const>();
@@ -543,9 +537,9 @@ sift_pg_base::pg_try_status_fns! {
                 && b.indnatts == a.indnatts
                 && b.indnkeyatts == a.indnkeyatts
                 && b.indisunique == a.indisunique
-                && (0..natt).all(|i| *b.indkey.values.as_ptr().add(i) == *a.indkey.values.as_ptr().add(i))
-                && (0..nkey).all(|i| *(*o).rd_opfamily.add(i) == *(*idx).rd_opfamily.add(i))
-                && (0..nkey).all(|i| *(*o).rd_indcollation.add(i) == *(*idx).rd_indcollation.add(i))
+                && opt_slice(b.indkey.values.as_ptr(), natt) == opt_slice(a.indkey.values.as_ptr(), natt)
+                && opt_slice((*o).rd_opfamily, nkey) == opt_slice((*idx).rd_opfamily, nkey)
+                && opt_slice((*o).rd_indcollation, nkey) == opt_slice((*idx).rd_indcollation, nkey)
                 && pg::equal(pg::RelationGetIndexExpressions(o).cast(), pg::RelationGetIndexExpressions(idx).cast())
                 && pg::equal(pg::RelationGetIndexPredicate(o).cast(), pg::RelationGetIndexPredicate(idx).cast());
             if same {

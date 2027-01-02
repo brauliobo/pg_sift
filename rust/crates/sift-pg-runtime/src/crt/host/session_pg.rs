@@ -10,6 +10,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftDirSnapshot;
 use sift_pg_base::abi::shared_types::CSiftColSchema;
 use sift_pg_base::cstr::cstr_lossy;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::{externs, pg_try_eb};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg;
@@ -81,10 +82,10 @@ unsafe extern "C" fn stamp_worker_success(meta: *mut c_void, arg: *mut c_void) -
     // SAFETY: `meta` is a live 704-byte `SiftMetaPageData` and `arg` is `&SiftWorkerSuccess`.
     unsafe {
         let note = &*arg.cast::<SiftWorkerSuccess>();
-        let base = meta.cast::<u8>();
-        base.add(SIFT_META_MAINT_OK_AT_OFF).cast::<i64>().write(note.at);
-        base.add(SIFT_META_MAINT_OK_MS_OFF).cast::<u32>().write(note.ms);
-        base.add(SIFT_META_MAINT_OK_JOB_OFF).cast::<u16>().write(note.job);
+        let b = opt_slice_mut(meta.cast::<u8>(), SIFT_META_BASE_SIZE);
+        b[SIFT_META_MAINT_OK_AT_OFF..SIFT_META_MAINT_OK_AT_OFF + 8].copy_from_slice(&note.at.to_ne_bytes());
+        b[SIFT_META_MAINT_OK_MS_OFF..SIFT_META_MAINT_OK_MS_OFF + 4].copy_from_slice(&note.ms.to_ne_bytes());
+        b[SIFT_META_MAINT_OK_JOB_OFF..SIFT_META_MAINT_OK_JOB_OFF + 2].copy_from_slice(&note.job.to_ne_bytes());
         true
     }
 }
@@ -93,7 +94,7 @@ unsafe extern "C" fn apply_reads(meta: *mut c_void, arg: *mut c_void) -> bool {
     // SAFETY: `meta` is a live `SiftMetaPageData` and `arg` is `&CrtReads`.
     unsafe {
         let s = &*arg.cast::<CrtReads>();
-        let reads = meta.cast::<u8>().add(SIFT_META_READS_OFF).cast();
+        let reads = opt_slice_mut(meta.cast::<u8>(), SIFT_META_BASE_SIZE)[SIFT_META_READS_OFF..].as_mut_ptr().cast();
         crate::crt::host::runtime::sift_crt_reads_apply_meta(reads, s.items.cast(), s.count, s.scans.cast())
     }
 }
@@ -264,7 +265,8 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_crt_pg_dir_info(p0: *const SiftDirSnapshot, p1: *const u8) -> u64 => {
         let s = &*p0.cast::<CSiftDirSnapshot>();
         let meta = &*s.meta.as_ptr().cast::<MetaHead>();
-        let segs = p0.cast::<u8>().add(size_of::<CSiftDirSnapshot>());
+        let hdr_sz = size_of::<CSiftDirSnapshot>();
+        let segs = opt_slice(p0.cast::<u8>(), hdr_sz)[hdr_sz..].as_ptr();
         let o: [u64; 5] = [
             segs as usize as u64,
             (u64::from(s.nchain as u32) << 32) | u64::from(s.nsegs as u32),
@@ -278,7 +280,7 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_crt_pg_schema_column(p0: *const SiftStoreSchema, att: i16) -> *const u8 => {
         let s = &*p0.cast::<StoreSchemaHead>();
         if att > 0 && c_int::from(att) <= s.natts {
-            let first = *s.att_first.add(att as usize);
+            let first = opt_slice(s.att_first, s.natts.max(0) as usize + 1)[att as usize];
             if first >= 0 {
                 return ptr::from_ref(&(*s.leaves).cols()[first as usize]).cast();
             }
@@ -287,6 +289,6 @@ sift_pg_base::pg_plain_fns! {
     };
     pub(crate) sift_crt_pg_opfamily(p0: *const SiftStoreSchema, att: i16) -> u64 => {
         let s = &*p0.cast::<StoreSchemaHead>();
-        u64::from(*s.att_opfamily.add(att as usize))
+        u64::from(opt_slice(s.att_opfamily, s.natts.max(0) as usize + 1)[att as usize])
     };
 }

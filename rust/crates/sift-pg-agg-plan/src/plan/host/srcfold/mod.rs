@@ -61,6 +61,7 @@ use sift_pg_agg_exec::win::datebin::sift_datebin_batch;
 use sift_pg_agg_exec::win::partsort::CSiftAggBatch;
 use sift_pg_base::abi::consts::SIFT_AGG_MAX_COLS;
 use sift_pg_base::abi::engine::SiftTidBridge as CTidBridge;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::externs as pg_externs;
 use sift_pg_base::pg::server as pg_server;
@@ -245,19 +246,8 @@ fn spec_nvec(s: &CSiftAggSpec) -> c_int {
 }
 
 fn raise_pg_err(code: c_int, msg: &str, hint: Option<&str>) -> ! {
-    unsafe {
-        if pg::errstart(pg::ERROR, ptr::null()) {
-            pg::errcode(code);
-            let cmsg = std::ffi::CString::new(msg).unwrap_or_default();
-            pg::errmsg_internal(c"%s".as_ptr(), cmsg.as_ptr());
-            if let Some(h) = hint {
-                let ch = std::ffi::CString::new(h).unwrap_or_default();
-                pg::errhint(c"%s".as_ptr(), ch.as_ptr());
-            }
-            pg::errfinish(ptr::null(), 0, ptr::null());
-        }
-        core::hint::unreachable_unchecked()
-    }
+    sift_pg_base::pg::error::pg_ereport(pg::ERROR, sift_host::SqlState(code), msg, hint);
+    unreachable!()
 }
 
 fn rel_label(relid: u32) -> String {
@@ -538,7 +528,9 @@ fn fold_setup_quals(f: &mut SiftSrcFoldData) {
             }
             let ns = (*f.quals).nsets as usize;
             (*f.quals).nsets += 1;
-            (*f.quals)._sets.as_mut_ptr().cast::<CSiftAggRangeSet>().add(ns).write(set);
+            let sets =
+                opt_slice_mut((*f.quals)._sets.as_mut_ptr().cast::<CSiftAggRangeSet>(), SIFT_AGG_MAX_SETS as usize);
+            sets[ns] = set;
             (*f.a.stats).src_filters += u64::from(set.periodic);
         }
     }
@@ -549,22 +541,18 @@ fn fold_bind_cols(f: &mut SiftSrcFoldData) {
         let spec = &*f.a.spec;
         let x = spec.ext;
         let nvec = spec_nvec(spec);
+        let (keyvec, argvec) =
+            (opt_slice_mut(f.keyvec, spec.keys.len()), opt_slice_mut(f.argvec, nvec.max(0) as usize));
         for (i, key) in (&*spec.keys).iter().enumerate() {
             if key.src != SAGG_SRC_DIM && !fold_sl(spec, *key) {
-                let sl = fold_col_for(f, *key, sift_agg_key_takes_nan(spec, i as c_int), 0) as usize;
-                *f.keyvec.add(i) = &raw mut f.vec[sl];
+                keyvec[i] = &raw mut f.vec[fold_col_for(f, *key, sift_agg_key_takes_nan(spec, i as c_int), 0) as usize];
             }
         }
-        for v in 0..nvec {
-            let vc = sift_agg_vec_col((spec as *const CSiftAggSpec).cast(), v).cast::<CSiftAggCol>();
+        for (v, slot) in argvec.iter_mut().enumerate() {
+            let vc = sift_agg_vec_col((spec as *const CSiftAggSpec).cast(), v as c_int).cast::<CSiftAggCol>();
             if !vc.is_null() && (*vc).src != SAGG_SRC_DIM && !fold_sl(spec, *vc) {
-                let sl = fold_col_for(
-                    f,
-                    *vc,
-                    vec_takes_nan(spec, v),
-                    sift_agg_vec_fclause((spec as *const CSiftAggSpec).cast(), v),
-                ) as usize;
-                *f.argvec.add(v as usize) = &raw mut f.vec[sl];
+                let fc = sift_agg_vec_fclause((spec as *const CSiftAggSpec).cast(), v as c_int);
+                *slot = &raw mut f.vec[fold_col_for(f, *vc, vec_takes_nan(spec, v as c_int), fc) as usize];
             }
         }
         if !x.is_null() {
@@ -604,45 +592,43 @@ fn fold_bind_cols(f: &mut SiftSrcFoldData) {
         let nder = spec.nderive.max(0) as usize;
         f.derived = pg_server::MemoryContextAllocZero(f.cx, nder.max(1) * size_of::<CSiftAggDerived>()).cast();
         f.nderived = spec.nderive;
+        let sp_p = (spec as *const CSiftAggSpec).cast();
+        let derived = opt_slice_mut(f.derived, nder);
         for k in 0..nder {
-            let dv = &mut *f.derived.add(k);
             let sd = &spec.derive[k];
-            dv.d = sd;
+            let sd_p = ptr::from_ref(sd).cast::<c_void>();
+            let prefix = (0..k)
+                .find(|&j| sift_vn_prefix_of(ptr::from_ref(&spec.derive[j]).cast(), sd_p.cast()))
+                .map_or(ptr::null_mut(), |j| &raw mut derived[j]);
+            let src = if !sift_agg_pgexpr_sourceless(sp_p, sd_p) {
+                &raw const f.vec[fold_col_for(f, sd.src, sd.kind == SVD_PG_EXPR || sd.kind == SVD_NUM_EXPR, 0) as usize]
+            } else {
+                ptr::null()
+            };
+            let mut cond = [ptr::null_mut(); 4];
+            for (slot, &c) in cond.iter_mut().zip(&sd.cond[..sd.ncond.max(0) as usize]) {
+                *slot = &raw mut f.vec[fold_col_for(f, c, sd.kind == SVD_NUM_EXPR, 0) as usize];
+            }
+            let dv = &mut derived[k];
+            (dv.d, dv.prefix, dv.src, dv.cond) = (sd, prefix, src, cond);
             sift_vx_out_init(&mut dv.out, f.cx);
-            for j in 0..k {
-                if !dv.prefix.is_null() {
-                    break;
-                }
-                if sift_vn_prefix_of(
-                    (&spec.derive[j] as *const CSiftAggDerive).cast(),
-                    (sd as *const CSiftAggDerive).cast(),
-                ) {
-                    dv.prefix = f.derived.add(j);
-                }
-            }
-            if !sift_agg_pgexpr_sourceless((spec as *const CSiftAggSpec).cast(), (sd as *const CSiftAggDerive).cast()) {
-                let sl = fold_col_for(f, sd.src, sd.kind == SVD_PG_EXPR || sd.kind == SVD_NUM_EXPR, 0) as usize;
-                dv.src = &raw const f.vec[sl];
-            }
-            for i in 0..sd.ncond.max(0) as usize {
-                let sl = fold_col_for(f, sd.cond[i], sd.kind == SVD_NUM_EXPR, 0) as usize;
-                dv.cond[i] = &raw mut f.vec[sl];
-            }
         }
-        for (i, key) in (&*spec.keys).iter().enumerate() {
+        let (keyvec, argvec) =
+            (opt_slice_mut(f.keyvec, spec.keys.len()), opt_slice_mut(f.argvec, nvec.max(0) as usize));
+        for (slot, key) in keyvec.iter_mut().zip(&*spec.keys) {
             if key.derive > 0 {
-                *f.keyvec.add(i) = &raw mut (*f.derived.add((key.derive - 1) as usize)).out.vec;
+                *slot = &raw mut derived[(key.derive - 1) as usize].out.vec;
             }
         }
-        for (j, call) in (&*spec.calls).iter().enumerate() {
+        for (slot, call) in argvec.iter_mut().zip(&*spec.calls) {
             if call.arg.derive > 0 {
-                *f.argvec.add(j) = &raw mut (*f.derived.add((call.arg.derive - 1) as usize)).out.vec;
+                *slot = &raw mut derived[(call.arg.derive - 1) as usize].out.vec;
             }
         }
         let fv = spec_fvec(spec) as usize;
-        for i in 0..spec.nfcols.max(0) as usize {
-            if spec.fcol[i].derive > 0 {
-                *f.argvec.add(fv + i) = &raw mut (*f.derived.add((spec.fcol[i].derive - 1) as usize)).out.vec;
+        for (slot, fc) in argvec[fv..].iter_mut().zip(&spec.fcol[..spec.nfcols.max(0) as usize]) {
+            if fc.derive > 0 {
+                *slot = &raw mut derived[(fc.derive - 1) as usize].out.vec;
             }
         }
         if !spec.vqual.is_null() || !f.residual.is_null() {
@@ -693,8 +679,7 @@ fn fold_bind_cols(f: &mut SiftSrcFoldData) {
                 .cast();
             }
         }
-        for k in 0..f.nderived.max(0) as usize {
-            let dv = &mut *f.derived.add(k);
+        for dv in opt_slice_mut(f.derived, f.nderived.max(0) as usize) {
             if (*dv.d).kind == SVD_PG_EXPR {
                 dv.pg = sift_agg_pgexpr_bind(
                     PgRef::from_raw(f.cx.cast()),
@@ -709,19 +694,18 @@ fn fold_bind_cols(f: &mut SiftSrcFoldData) {
         }
         let nb = spec.nbins.max(0) as usize;
         f.bins = pg_server::MemoryContextAllocZero(f.cx, nb.max(1) * size_of::<FoldBin>()).cast();
-        for b in 0..nb {
-            let sbin = &spec.bin[b];
-            let idx = f.nbins as usize;
+        let (bins, keyvec) = (opt_slice_mut(f.bins, nb), opt_slice_mut(f.keyvec, spec.keys.len()));
+        for (idx, sbin) in spec.bin[..nb].iter().enumerate() {
             let out = pg::MemoryContextAllocAligned(f.cx.cast(), VEC_LEN * size_of::<i64>() + VEC_PAD, VEC_ALIGN, 0)
                 .cast::<i64>();
-            (*f.bins.add(idx)) = FoldBin {
+            bins[idx] = FoldBin {
                 key: sbin.key,
                 bin: agg_datebin(sbin),
-                src: *f.keyvec.add(sbin.key as usize),
+                src: keyvec[sbin.key as usize],
                 out,
                 vec: CSiftVec::new_zeroed(),
             };
-            *f.keyvec.add(sbin.key as usize) = &raw mut (*f.bins.add(idx)).vec;
+            keyvec[sbin.key as usize] = &raw mut bins[idx].vec;
             f.nbins += 1;
         }
         if sift_agg_ext_piped(x.as_ref()) {
@@ -731,24 +715,26 @@ fn fold_bind_cols(f: &mut SiftSrcFoldData) {
             let nf = nfact.max(1) as usize;
             let types = pg_server::MemoryContextAlloc(f.cx, nf * size_of::<u32>()).cast::<u32>();
             f.fact = pg_server::MemoryContextAlloc(f.cx, nf * size_of::<*mut CSiftVec>()).cast();
+            let (types_s, fact_s) = (opt_slice_mut(types, nf), opt_slice_mut(f.fact, nf));
+            let derived = opt_slice_mut(f.derived, f.nderived.max(0) as usize);
+            let bins = opt_slice_mut(f.bins, f.nbins.max(0) as usize);
             for i in 0..f.input.ncols.max(0) as usize {
-                *types.add(i) = f.input.col[i].r#type;
-                *f.fact.add(i) = &raw mut f.vec[i];
+                types_s[i] = f.input.col[i].r#type;
+                fact_s[i] = &raw mut f.vec[i];
             }
-            for k in 0..f.nderived.max(0) as usize {
+            for (k, dv) in derived.iter_mut().enumerate() {
                 let idx = f.input.ncols as usize + k;
-                *types.add(idx) =
-                    sift_agg_derive_vec_type((spec as *const CSiftAggSpec).cast(), (*f.derived.add(k)).d.cast());
-                *f.fact.add(idx) = &raw mut (*f.derived.add(k)).out.vec;
+                types_s[idx] = sift_agg_derive_vec_type((spec as *const CSiftAggSpec).cast(), dv.d.cast());
+                fact_s[idx] = &raw mut dv.out.vec;
             }
-            for b in 0..f.nbins.max(0) as usize {
+            for (b, bn) in bins.iter_mut().enumerate() {
                 let idx = nbin as usize + b;
-                *types.add(idx) = SVEC_I64;
-                *f.fact.add(idx) = &raw mut (*f.bins.add(b)).vec;
+                types_s[idx] = SVEC_I64;
+                fact_s[idx] = &raw mut bn.vec;
             }
             if !f.a.rows.is_null() {
                 let last = (nfact - 1) as usize;
-                *types.add(last) = SVEC_I64;
+                types_s[last] = SVEC_I64;
                 let data =
                     pg::MemoryContextAllocAligned(f.cx.cast(), VEC_LEN * size_of::<u64>() + VEC_PAD, VEC_ALIGN, 0);
                 f.tidvec = pg_unwrap(CSiftVec::from_parts(CSiftVecParts {
@@ -758,7 +744,7 @@ fn fold_bind_cols(f: &mut SiftSrcFoldData) {
                     data: data.cast(),
                     ..CSiftVecParts::default()
                 }));
-                *f.fact.add(last) = &raw mut f.tidvec;
+                fact_s[last] = &raw mut f.tidvec;
             }
             f.pipe = sift_agg_pipe_new(f.cx.cast(), spec, f.a.group.cast(), f.a.rows.cast(), nfact, types).cast();
             sift_agg_pipe_take_emit(f.pipe.cast(), (&raw mut f.a.emit).cast(), &raw mut f.a.emit_arg);
@@ -789,16 +775,17 @@ fn fold_bind_cols(f: &mut SiftSrcFoldData) {
             for i in 0..xr.nrcol.max(0) as usize {
                 pipe.rslot[i] = fold_slot_of(f, &xr.rcol[i], true);
             }
+            let key_slots = opt_slice_mut(pipe.key_slot, spec.keys.len());
             for (i, key) in (&*spec.keys).iter().enumerate() {
-                *pipe.key_slot.add(i) = fold_slot_of(f, key, sift_agg_key_takes_nan(spec, i as c_int));
+                key_slots[i] = fold_slot_of(f, key, sift_agg_key_takes_nan(spec, i as c_int));
             }
-            for b in 0..f.nbins.max(0) as usize {
-                *pipe.key_slot.add((*f.bins.add(b)).key as usize) = nbin + b as c_int;
+            for (b, bn) in opt_slice(f.bins, f.nbins.max(0) as usize).iter().enumerate() {
+                key_slots[bn.key as usize] = nbin + b as c_int;
             }
-            for v in 0..nvec {
-                let vc = sift_agg_vec_col((spec as *const CSiftAggSpec).cast(), v).cast::<CSiftAggCol>();
-                *pipe.arg_slot.add(v as usize) =
-                    if !vc.is_null() { fold_slot_of(f, &*vc, vec_takes_nan(spec, v)) } else { -1 };
+            let arg_slots = opt_slice_mut(pipe.arg_slot, nvec.max(0) as usize);
+            for (v, slot) in arg_slots.iter_mut().enumerate() {
+                let vc = sift_agg_vec_col((spec as *const CSiftAggSpec).cast(), v as c_int).cast::<CSiftAggCol>();
+                *slot = if !vc.is_null() { fold_slot_of(f, &*vc, vec_takes_nan(spec, v as c_int)) } else { -1 };
             }
         }
     }
@@ -810,7 +797,7 @@ fn fold_heap_var(index: &pg::RelationData, att: c_int) -> *mut pg::Var {
         if att < 1 || att > i32::from(rd_ix.indnatts) {
             raise_pg_err(pg::ERRCODE_INTERNAL_ERROR, &format!("fold_heap_var: index attno {att} out of range"), None);
         }
-        let ha = *rd_ix.indkey.values.as_ptr().add((att - 1) as usize);
+        let ha = opt_slice(rd_ix.indkey.values.as_ptr(), rd_ix.indnatts.max(0) as usize)[(att - 1) as usize];
         if ha == 0 {
             let name = sift_pg_base::cstr::cstr_lossy((*index.rd_rel).relname.data.as_ptr());
             raise_pg_err(
@@ -874,9 +861,10 @@ fn fold_key_clause(index: &pg::RelationData, k: &pg::ScanKeyData) -> *mut pg::No
             };
             return nt.cast();
         }
-        let opfam = *index.rd_opfamily.add(a);
+        let nkey = (*index.rd_index).indnkeyatts.max(0) as usize;
+        let opfam = opt_slice(index.rd_opfamily, nkey)[a];
         let mut opno = pg::get_opfamily_member(opfam, (*var).vartype, right, base as i16);
-        let opcintype = *index.rd_opcintype.add(a);
+        let opcintype = opt_slice(index.rd_opcintype, nkey)[a];
         if opno == 0 && opcintype != (*var).vartype {
             opno = pg::get_opfamily_member(opfam, opcintype, right, base as i16);
         }

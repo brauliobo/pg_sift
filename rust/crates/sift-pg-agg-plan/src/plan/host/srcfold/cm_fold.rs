@@ -5,10 +5,11 @@ pub unsafe extern "C" fn sift_srcfold_bounds(q: *const SiftAggVexpr, o: *mut CSi
     unsafe {
         let q = &*q.cast::<CSiftAggVexprFull>();
         let nb = q.nbounds.max(0) as usize;
-        let bounds = q._bounds.as_ptr().cast::<CSiftAggBound>();
-        for i in 0..nb {
-            let b = &*bounds.add(i);
-            *o.add(i) = CSiftSrcBound {
+        let ni = q.ninsets.max(0) as usize;
+        let bounds = opt_slice(q._bounds.as_ptr().cast::<CSiftAggBound>(), nb);
+        let out_s = opt_slice_mut(o, nb + ni);
+        for (dst, b) in out_s[..nb].iter_mut().zip(bounds) {
+            *dst = CSiftSrcBound {
                 slot: b.slot,
                 has_lo: b.has_lo,
                 has_hi: b.has_hi,
@@ -19,10 +20,8 @@ pub unsafe extern "C" fn sift_srcfold_bounds(q: *const SiftAggVexpr, o: *mut CSi
                 isnull: false,
             };
         }
-        let ni = q.ninsets.max(0) as usize;
-        for i in 0..ni {
-            let ins = &q.inset[i];
-            *o.add(nb + i) = CSiftSrcBound {
+        for (dst, ins) in out_s[nb..].iter_mut().zip(&q.inset[..ni]) {
+            *dst = CSiftSrcBound {
                 slot: ins.slot,
                 has_lo: true,
                 has_hi: true,
@@ -53,7 +52,7 @@ pub unsafe extern "C" fn sift_srcfold_joins_none(f: *const SiftSrcFold) -> bool 
 pub unsafe fn sift_srcfold_nranges(quals: *const SiftAggVexpr, set: c_int) -> c_int {
     unsafe {
         let q = &*quals.cast::<CSiftAggVexprFull>();
-        (*q._sets.as_ptr().cast::<CSiftAggRangeSet>().add(set as usize)).nranges
+        opt_slice(q._sets.as_ptr().cast::<CSiftAggRangeSet>(), q.nsets.max(0) as usize)[set as usize].nranges
     }
 }
 
@@ -70,12 +69,11 @@ pub unsafe extern "C" fn sift_srcfold_range(
 ) -> c_int {
     unsafe {
         let q = &*quals.cast::<CSiftAggVexprFull>();
-        let s = &*q._sets.as_ptr().cast::<CSiftAggRangeSet>().add(set as usize);
-        let r = &*s.range.cast::<CSiftAggRange>().add(range as usize);
+        let s = &opt_slice(q._sets.as_ptr().cast::<CSiftAggRangeSet>(), q.nsets.max(0) as usize)[set as usize];
+        let r = &opt_slice(s.range.cast::<CSiftAggRange>(), s.nranges.max(0) as usize)[range as usize];
         let nb = r.nbounds.max(0) as usize;
-        for i in 0..nb {
-            let b = &r.bound[i];
-            *out.add(i) = CSiftSrcBound {
+        for (dst, b) in opt_slice_mut(out, nb).iter_mut().zip(&r.bound[..nb]) {
+            *dst = CSiftSrcBound {
                 slot: b.slot,
                 has_lo: b.has_lo,
                 has_hi: b.has_hi,
@@ -161,16 +159,19 @@ pub unsafe fn sift_cm_fold_state(p0: *mut SiftSrcFold) -> *mut SiftSrcFoldState 
 pub unsafe fn sift_cm_fold_update_stats(p0: *mut SiftSrcFold, p1: *const u64) {
     unsafe {
         let s = &mut *(*p0.cast::<SiftSrcFoldData>()).a.stats;
-        s.grans = *p1;
-        s.grans_pruned_zone = *p1.add(1);
-        s.grans_pruned_skip = *p1.add(2);
-        s.grans_pruned_search = *p1.add(3);
-        s.bridge_rows = *p1.add(4);
-        s.rows = *p1.add(5);
-        s.heap_vet_rows = *p1.add(6);
-        s.log_vet_rows = *p1.add(7);
-        s.heap_reread_rows = *p1.add(8);
-        s.point_rows = *p1.add(9);
+        let v = opt_slice(p1, 10);
+        (
+            s.grans,
+            s.grans_pruned_zone,
+            s.grans_pruned_skip,
+            s.grans_pruned_search,
+            s.bridge_rows,
+            s.rows,
+            s.heap_vet_rows,
+            s.log_vet_rows,
+            s.heap_reread_rows,
+            s.point_rows,
+        ) = (v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9]);
     }
 }
 
@@ -182,7 +183,8 @@ sift_pg_base::pg_try_status_fns! {
         open_fn: SiftSrcOpen,
         open_arg: *mut SiftSrcOpenArg,
     ) => {
-        let arm = &*arms.cast::<CSiftAggScanArm>().add(i0 as usize);
+        let idx = i0 as usize;
+        let arm = &opt_slice(arms.cast::<CSiftAggScanArm>(), idx + 1)[idx];
         let cm = &*common.cast::<CSiftSrcFoldArgs>();
         let mut a = *cm;
         a.spec = arm.spec;
@@ -209,15 +211,9 @@ sift_pg_base::pg_try_status_fns! {
     };
     pub sift_cm_fold_union_rows(f: *mut SiftSrcFold, rows: u64) => {
         let f = &mut *f.cast::<SiftSrcFoldData>();
-        sift_clause_union_rows(
-            f.gate_clause,
-            f.argvec.add(spec_fvec(&*f.a.spec) as usize).cast(),
-            u32::from(f.bs.n_raw),
-            f.bs.mask.as_ptr(),
-            rows,
-            0,
-            f.gated_scratch.as_mut_ptr(),
-        );
+        let fv = spec_fvec(&*f.a.spec) as usize;
+        let av = opt_slice(f.argvec, fv + 1)[fv..].as_ptr();
+        sift_clause_union_rows(f.gate_clause, av.cast(), u32::from(f.bs.n_raw), f.bs.mask.as_ptr(), rows, 0, f.gated_scratch.as_mut_ptr());
     };
     pub sift_cm_fold_refuse_nan(f: *mut SiftSrcFold, column: u64) => {
         let f = &mut *f.cast::<SiftSrcFoldData>();
@@ -277,10 +273,8 @@ sift_pg_base::pg_try_status_fns! {
                 g.reread,
                 g.point_rows,
             ];
-            for i in 0..10 {
-                *p2.add(i) = st[i];
-                *cur.add(i) = cu[i];
-            }
+            opt_slice_mut(p2, 10).copy_from_slice(&st);
+            opt_slice_mut(cur, 10).copy_from_slice(&cu);
         }
     };
     pub sift_cm_fold_create(
@@ -370,8 +364,7 @@ sift_pg_base::pg_try_status_fns! {
     };
     pub sift_cm_fold_emit(p0: *mut SiftSrcFold, b_n: u64) => {
         let f = &mut *p0.cast::<SiftSrcFoldData>();
-        for i in 0..f.nbins.max(0) as usize {
-            let bn = &mut *f.bins.add(i);
+        for bn in opt_slice_mut(f.bins, f.nbins.max(0) as usize) {
             let mut er = 0u32;
             let st = sift_datebin_batch(&bn.bin, &f.bs, &*bn.src, bn.out, &mut er);
             sift_datebin_raise(st);
@@ -398,10 +391,7 @@ sift_pg_base::pg_try_status_fns! {
         } else if !f.pipe.is_null() {
             if !f.a.rows.is_null() {
                 let n = b_n as usize;
-                let dst = f.tidvec.data_mut_ptr().cast::<u64>();
-                for i in 0..n {
-                    *dst.add(i) = *f.tag.add(i);
-                }
+                opt_slice_mut(f.tidvec.data_mut_ptr().cast::<u64>(), n).copy_from_slice(opt_slice(f.tag, n));
                 f.tidvec.truncate(b_n as u16);
             }
             sift_agg_pipe_run(f.pipe, f.fact.cast_const().cast(), &mut f.bs);
@@ -428,13 +418,9 @@ sift_pg_base::pg_try_status_fns! {
     };
     pub sift_cm_fold_gate(p0: *mut SiftSrcFold, allowed: *mut u64) => {
         let f = &*p0.cast::<SiftSrcFoldData>();
-        sift_clause_eval(
-            f.a.gate,
-            f.argvec.add(spec_fvec(&*f.a.spec) as usize).cast(),
-            u32::from(f.bs.n_raw),
-            ptr::null(),
-            allowed,
-        );
+        let fv = spec_fvec(&*f.a.spec) as usize;
+        let av = opt_slice(f.argvec, fv + 1)[fv..].as_ptr();
+        sift_clause_eval(f.a.gate, av.cast(), u32::from(f.bs.n_raw), ptr::null(), allowed);
     };
     pub sift_cm_fold_gates(fold: *mut SiftSrcFold) => {
         let f = &mut *fold.cast::<SiftSrcFoldData>();
@@ -442,9 +428,10 @@ sift_pg_base::pg_try_status_fns! {
         let nf = spec.nfilters.max(0) as usize;
         f.gate_clause = pg_server::MemoryContextAlloc(f.cx, nf.max(1) * size_of::<CSiftClause>()).cast();
         let flts = PgListRef::<pg::Node>::from_raw(spec.filter.cast());
+        let gates = opt_slice_mut(f.gate_clause, nf);
         for (g, cl) in flts.iter().take(nf).enumerate() {
             let cl_ptr = cl.map_or(ptr::null_mut(), |n| n.as_ptr().cast());
-            if !sift_agg_clause_bind(f.cx.cast(), cl_ptr, (spec as *const CSiftAggSpec).cast(), f.gate_clause.add(g).cast()) {
+            if !sift_agg_clause_bind(f.cx.cast(), cl_ptr, (spec as *const CSiftAggSpec).cast(), (&raw mut gates[g]).cast()) {
                 let lbl = rel_label(spec.relid);
                 raise_pg_err(
                     pg::ERRCODE_INTERNAL_ERROR,
@@ -485,8 +472,7 @@ sift_pg_base::pg_try_status_fns! {
     };
     pub sift_cm_fold_scan_quals(nkeys: i64, keys: *mut pg::ScanKeyData, p0: *mut HostRel, out: *mut *mut PgList) => {
         let mut q: *mut PgList = ptr::null_mut();
-        for i in 0..nkeys.max(0) as usize {
-            let k = &*keys.add(i);
+        for k in opt_slice(keys, nkeys.max(0) as usize) {
             if k.sk_strategy != COL_STRAT_JSONB_EXISTS && k.sk_strategy != COL_STRAT_JSONB_TYPE {
                 q = pg_server::lappend(q, fold_key_clause(&*p0.cast::<pg::RelationData>(), k).cast());
             }
