@@ -243,7 +243,7 @@ pub(crate) fn column_index(u: &mut CUnRun, col: &CSiftAggCol, month: bool) -> Re
     // SAFETY: the run owns its source and its `ncols` columns.
     {
         let source = &mut *u.format1;
-        let cols = opt_slice(u.cols, u.ncols as usize);
+        let cols = u.slices().cols;
         let same =
             |(c, uc): (&SiftAggInColC, &CUnCol)| (c.attno, c.scale, uc.month) == (input.attno, input.scale, month);
         if let Some(at) = source.columns().iter().zip(cols).position(same) {

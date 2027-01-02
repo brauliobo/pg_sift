@@ -250,7 +250,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
         setup_bq(u, &r)?;
         {
             let mut un_cols: Vec<CSiftUnColumn> = Vec::with_capacity(u.ncols.max(1) as usize);
-            for (i, &c) in sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize).iter().enumerate() {
+            for (i, &c) in u.slices().cols.iter().enumerate() {
                 un_cols.push(CSiftUnColumn {
                     r#type: match format1.as_ref() {
                         Some(source) => source.columns()[i].r#type as u32,
@@ -304,7 +304,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
         let pcol = crate::guard::opt_slice_mut(u.pcol, nc);
         let jdata = crate::guard::opt_slice_mut(u.jdata, nc);
         let jvalid = crate::guard::opt_slice_mut(u.jvalid, nc);
-        for (i, c) in crate::guard::opt_slice(u.cols, u.ncols as usize).iter().enumerate() {
+        for (i, c) in u.slices().cols.iter().enumerate() {
             pcol[i] = i as c_int;
             if c.json || c.mask > 0 {
                 jdata[i] = pg_alloc_rs(
@@ -340,7 +340,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
             if tot_g > 0 {
                 ps.group = pg_alloc_slice::<CSiftF2PullGroup>(ptr::null_mut(), tot_g, true)?;
             }
-            for (i, &c) in sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize).iter().enumerate() {
+            for (i, &c) in u.slices().cols.iter().enumerate() {
                 let input = format1.as_ref().map(|source| source.columns()[i]);
                 let vt = if let Some(input) = input {
                     input.r#type as u32
@@ -394,7 +394,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 }
                 crate::guard::opt_slice_mut(ps.group, tot_g)[s] = grp;
             }
-            for &mp in sift_pg_base::guard::opt_slice(u.map, u.nmaps as usize) {
+            for &mp in u.slices().map {
                 let mut grp: CSiftF2PullGroup = FromZeros::new_zeroed();
                 grp.leaf = mp.group;
                 grp.nchild = 2;

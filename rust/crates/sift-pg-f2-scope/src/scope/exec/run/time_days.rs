@@ -387,6 +387,11 @@ where
     }
 }
 
+#[inline]
+fn cube_leaf(c: &SiftScopeCubeAccC, m: usize) -> Option<&crate::shared::SiftScopeLeafAggC> {
+    unsafe { crate::guard::opt_slice(c.leaf, usize::from(c.shape.nmeas)).get(m) }
+}
+
 pub fn dist_check(
     sc: Option<&ScopeHandle>,
     sp: &CScopeSpec,
@@ -431,10 +436,10 @@ pub fn dist_check(
         }
         if sp.by_member {
             if a.fclause == SCOPE_FCLAUSE_DIST_NOTNULL {
-                if (m as u32) >= u32::from(c.shape.nmeas) || ((*c.leaf.add(m as usize)).zflags & SIFT_SLA_SKIP) != 0 {
+                let Some(lf) = cube_leaf(c, m as usize).filter(|lf| (lf.zflags & SIFT_SLA_SKIP) == 0) else {
                     return Ok(false);
-                }
-                *val_out = u64::from(c.row_count > (*c.leaf.add(m as usize)).nnull);
+                };
+                *val_out = u64::from(c.row_count > lf.nnull);
                 return Ok(true);
             }
             *val_out = 1;
@@ -447,9 +452,9 @@ pub fn dist_check(
             *val_out = u64::from(scube_distinct(c, 0));
             return Ok(true);
         }
-        if (m as u32) >= u32::from(c.shape.nmeas) || ((*c.leaf.add(m as usize)).zflags & SIFT_SLA_SKIP) != 0 {
+        let Some(lf) = cube_leaf(c, m as usize).filter(|lf| (lf.zflags & SIFT_SLA_SKIP) == 0) else {
             return Ok(false);
-        }
+        };
         if c.shape.ndsets >= 2 && m == dset1_meas {
             if !c.dset[1].is_null() && (*c.dset[1]).overflow {
                 return Ok(false);
@@ -457,7 +462,7 @@ pub fn dist_check(
             *val_out = u64::from(scube_distinct(c, 1));
             return Ok(true);
         }
-        if (*c.leaf.add(m as usize)).nnull == 0 {
+        if lf.nnull == 0 {
             if c.shape.ndsets == 0 || (!c.dset[0].is_null() && (*c.dset[0]).overflow) {
                 return Ok(false);
             }
@@ -499,11 +504,10 @@ pub fn dist_check(
                     c.shape,
                     &mut ec,
                 )? {
-                    let lf = &*ec.leaf.add(m as usize);
-                    if (lf.zflags & SIFT_SLA_SKIP) != 0 {
+                    let Some(lf) = cube_leaf(&ec, m as usize).filter(|lf| (lf.zflags & SIFT_SLA_SKIP) == 0) else {
                         scube_free(&mut ec);
                         return Ok(false);
-                    }
+                    };
                     if ec.row_count > lf.nnull {
                         cnt += 1;
                         hit = true;
@@ -531,13 +535,13 @@ pub fn dist_check(
                     for k in 0..nb {
                         let mut hit = false;
                         if has[k] {
-                            if (m as u32) >= u32::from(cubes[k].shape.nmeas)
-                                || ((*cubes[k].leaf.add(m as usize)).zflags & SIFT_SLA_SKIP) != 0
-                            {
-                                ok = false;
-                            } else if cubes[k].row_count > (*cubes[k].leaf.add(m as usize)).nnull {
-                                cnt += 1;
-                                hit = true;
+                            match cube_leaf(&cubes[k], m as usize).filter(|lf| (lf.zflags & SIFT_SLA_SKIP) == 0) {
+                                None => ok = false,
+                                Some(lf) if cubes[k].row_count > lf.nnull => {
+                                    cnt += 1;
+                                    hit = true;
+                                }
+                                Some(_) => {}
                             }
                             scube_free(&mut cubes[k]);
                         }

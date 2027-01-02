@@ -86,7 +86,7 @@ pub(crate) fn dict_elem_keep(
             dm.dict_keep = pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, kw * size_of::<u64>(), 0, true)?.cast::<u64>();
             let sv_s = opt_slice_mut(sv, nent);
             let sv_valid_s = opt_slice_mut(sv_valid, kw);
-            let dict_sv_s = opt_slice(dm.dict_sv, dref.n as usize);
+            let dict_sv_s = dm.dict_sv_sl(dref.n as usize);
             for (c, &dsv) in dict_sv_s.iter().enumerate() {
                 sv_s[c] = dsv;
                 sv_valid_s[c >> 6] |= 1u64 << (c & 63);
@@ -130,7 +130,7 @@ fn gather_elem0_sv(u: &mut CUnRun, dm: &UnDictMapState, m: u32) -> Result<(), Si
         let valid_s = opt_slice_mut(valid, VEC_WORDS);
         valid_s.fill(0);
         let dst_s = opt_slice_mut(dst, m as usize);
-        let dict_sv_s = opt_slice(dm.dict_sv, n as usize);
+        let dict_sv_s = dm.dict_sv_sl(n as usize);
         let mut all_valid = true;
         for (i, dslot) in dst_s.iter_mut().enumerate() {
             let code = dm.codes_out[i];
@@ -188,6 +188,7 @@ fn resolve_2key_matches(
 ) -> Result<bool, SiftError> {
             let dim_p = (&*u.pipe).dim[d];
         let (dim, dn) = (&*dim_p, (&*dm.dict).n);
+        let dict_sv_s = dm.dict_sv_sl(dn as usize);
         let dd = &mut dm.dims[d];
         let av = &fact[dd.attr_slot as usize];
         let mut miss_row = [0u16; VEC_LEN];
@@ -225,7 +226,6 @@ fn resolve_2key_matches(
             let mut mmatch = [core::mem::MaybeUninit::new(0u32); VEC_LEN];
             fill_dense_mask(&mut active, nuniq as usize);
             ma[..nuniq as usize].copy_from_slice(&uniq_attr[..nuniq as usize]);
-            let dict_sv_s = opt_slice(dm.dict_sv, dn as usize);
             let ve =
                 super::build_dim_key_vec(dd, dict_sv_s, &[], &uniq_code[..nuniq as usize], &mut ms, &mut mk, None)?;
             let va = CSiftVec::from_parts(CSiftVecParts {

@@ -38,10 +38,10 @@ pub(crate) fn emit_pairs_inner(
             while pm != 0 {
                 let d = pm.trailing_zeros() as usize;
                 pm &= pm - 1;
-                let src = u.parent_match[d];
+                let src = crate::guard::opt_slice(u.parent_match[d], VEC_LEN);
                 let dst = crate::guard::opt_slice_mut(u.parent_match_out[d], m_u);
                 for (slot, &pi) in dst.iter_mut().zip(pidx.iter()) {
-                    *slot = *src.add(pi as usize);
+                    *slot = src[pi as usize];
                 }
                 pipe.pre_match[d] = u.parent_match_out[d];
             }
@@ -186,9 +186,11 @@ fn heap_chunks(
                 break;
             }
             if count {
+                let late_sl = crate::guard::opt_slice(late, nel as usize);
+                let keep_sl = crate::guard::opt_slice(keep, (nel as usize).div_ceil(64));
                 for k in 0..(nel as usize) {
-                    let has_l = !late.is_null() && !(*late.add(k)).is_null();
-                    let ok_k = keep.is_null() || ((*keep.add(k >> 6) >> (k & 63)) & 1) != 0;
+                    let has_l = late_sl.get(k).is_some_and(|p| !p.is_null());
+                    let ok_k = keep_sl.is_empty() || ((keep_sl[k >> 6] >> (k & 63)) & 1) != 0;
                     *kept_out += u32::from(has_l || ok_k);
                 }
             } else {
@@ -458,7 +460,7 @@ fn heap_flags(
                 } else {
                     ptr::null_mut()
                 };
-                let fv_sl = crate::guard::opt_slice(u.fv, u.ncols.max(0) as usize);
+                let fv_sl = u.slices().fv;
                 for k in 0..nt {
                     if !ferr.is_null() {
                         break;
@@ -554,7 +556,7 @@ pub(crate) fn emit_test_heap_row_inner(u: &mut CUnRun, tid: u64, row: u32) -> Re
             }
             if st.is_ok() {
                 let kind = if groups { UN_FN_GROUPS } else { UN_FN_EXISTS };
-                let fv_sl = crate::guard::opt_slice(u.fv, u.ncols.max(0) as usize);
+                let fv_sl = u.slices().fv;
                 let read_opt = (!read_p.is_null()).then_some(reads.as_slice());
                 st = u_pg_emit_late(u, fv_sl, Some(&none), row, read_opt, ferr.as_ref(), kind, estg);
             }
@@ -566,7 +568,7 @@ pub(crate) fn emit_test_heap_row_inner(u: &mut CUnRun, tid: u64, row: u32) -> Re
                 let kv = u64::from(!x.test[k].nullable || known[k]);
                 *u.flag_valid[k].add((row >> 6) as usize) |= kv << (row & 63);
             }
-            let fv_sl = crate::guard::opt_slice(u.fv, u.ncols.max(0) as usize);
+            let fv_sl = u.slices().fv;
             let read_sl = if read_p.is_null() { &[][..] } else { &reads };
             st = heap_pairs(u, fv_sl, row, read_sl, x.row_tests);
         }

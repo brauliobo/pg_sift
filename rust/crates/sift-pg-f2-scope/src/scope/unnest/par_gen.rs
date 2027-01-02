@@ -35,7 +35,7 @@ fn slot_to_src(u: &CUnRun, ps: c_int, typid: u32) -> Option<CUnParSrc> {
             return None;
         }
         if ps < u.ncols {
-            if opt_slice(u.cols, u.ncols as usize)[ps as usize].json {
+            if u.slices().cols[ps as usize].json {
                 return None;
             }
             return Some(CUnParSrc { kind: UPS_ATTR, slot: ps, pay: 0, typid, is_str: cls == UN_CLS_TEXT });
@@ -370,11 +370,11 @@ fn read_src_cell(
         }
         if v.ty() == SVEC_DICT32 {
             let d = &*v.dict_ptr().cast::<CSiftGranuleDict>();
-            let code = v.data_mut_ptr().cast::<u8>().byte_add(idx * 4).cast::<u32>().read_unaligned() as usize;
+            let code = opt_slice(v.data_mut_ptr().cast::<u32>(), idx + 1)[idx] as usize;
             let doff = opt_slice(d.off, code + 2);
             let off0 = doff[code] as usize;
             let off1 = doff[code + 1] as usize;
-            let ptr = d.bytes.cast::<u8>().byte_add(off0);
+            let ptr = opt_slice(d.bytes.cast::<u8>(), off1)[off0..].as_ptr();
             return (true, 0, 0.0, CSiftStrRef { p: ptr, len: (off1 - off0) as u32 });
         }
         read_typed_cell(v.data_mut_ptr(), v.ty(), idx)
@@ -430,19 +430,14 @@ fn build_probe_vec(
                         let ke_svs_p: *const CSiftStrView = ke.data.cast();
                         w.dkey_s[k][i] = opt_slice(ke_svs_p, ncodes)[code];
                     } else if ke.r#type == SVEC_I32 {
-                        w.dkey_i[k][i] =
-                            i64::from(ke.data.cast::<u8>().byte_add(code * 4).cast::<i32>().read_unaligned());
+                        w.dkey_i[k][i] = i64::from(opt_slice(ke.data.cast::<i32>(), ncodes)[code]);
                     } else if ke.r#type == SVEC_BOOL {
                         w.dkey_i[k][i] = i64::from(opt_slice(ke.data.cast::<u8>(), ncodes)[code]);
                     } else {
-                        let mut val = 0i64;
+                        let mut buf = [0u8; 8];
                         let cp = ke.width.min(8);
-                        sift_pg_base::guard::copy_opt(
-                            ke.data.cast::<u8>().byte_add(code * ke.width),
-                            (&raw mut val).cast::<u8>(),
-                            cp,
-                        );
-                        w.dkey_i[k][i] = val;
+                        buf[..cp].copy_from_slice(&opt_slice(ke.data.cast::<u8>(), ncodes * ke.width)[code * ke.width..][..cp]);
+                        w.dkey_i[k][i] = i64::from_ne_bytes(buf);
                     }
                 } else {
                     all_valid = false;
@@ -482,13 +477,15 @@ fn star_probe_check_multi(
     pr.n = out_match.len() as u16;
     pr.active = active.as_ptr();
     pr.key[..nkeys].copy_from_slice(&keys[..nkeys]);
-    let out_uninit = unsafe { &mut *(ptr::from_mut(out_match) as *mut [core::mem::MaybeUninit<u32>]) };
-    sift_rs_star_probe(dim, &pr, out_uninit);
-    if !dim.unique_keys {
-        let next_s = unsafe { opt_slice(dim.next, dim.nrows as usize) };
-        for (i, &m) in out_match.iter().enumerate() {
-            if ((active[i >> 6] >> (i & 63)) & 1) != 0 && m != 0 && next_s[(m - 1) as usize] != 0 {
-                return true;
+    unsafe {
+        let out_uninit = &mut *(ptr::from_mut(out_match) as *mut [core::mem::MaybeUninit<u32>]);
+        sift_rs_star_probe(dim, &pr, out_uninit);
+        if !dim.unique_keys {
+            let next_s = opt_slice(dim.next, dim.nrows as usize);
+            for (i, &m) in out_match.iter().enumerate() {
+                if ((active[i >> 6] >> (i & 63)) & 1) != 0 && m != 0 && next_s[(m - 1) as usize] != 0 {
+                    return true;
+                }
             }
         }
     }

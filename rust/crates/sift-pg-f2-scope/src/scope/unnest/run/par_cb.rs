@@ -53,25 +53,29 @@ pub(crate) fn par_next_batch(
                 (*u.stats).rows += u64::from(u.bs.n_active);
             }
             MemoryContextReset(u.bcx);
-            for (i, &c) in sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize).iter().enumerate() {
+            let ncols = u.ncols.max(0) as usize;
+            let bcols = u.batch_cols(b);
+            for i in 0..ncols {
+                let c = u.slices().cols[i];
                 if c.mask > 0 {
                     presence_column(u, i, b);
                 } else if c.month {
                     let mut mv = CSiftVec::default();
-                    u_pg_un_month_col(&mut u.em, i as i32, &*b.col.add(i), b.n, mask, &*u.bcx, &mut mv)?;
-                    *u.fv.add(i) = mv;
+                    u_pg_un_month_col(&mut u.em, i as i32, &bcols[i], b.n, mask, &*u.bcx, &mut mv)?;
+                    u.slices_mut().1[i] = mv;
                 } else {
-                    *u.fv.add(i) = *b.col.add(i);
+                    u.slices_mut().1[i] = bcols[i];
                 }
             }
             let es0 = &*b.elem.cast::<CSiftF2ElemStream>();
+            let poison = crate::guard::opt_slice(es0.poison, words);
             let mut hm = [0u64; VEC_WORDS];
             for w in 0..words {
-                hm[w] = mask[w] & *es0.poison.add(w);
+                hm[w] = mask[w] & poison[w];
                 mask[w] &= !hm[w];
             }
             if u.pulled > u.seen {
-                let fv_sl = crate::guard::opt_slice(u.fv, u.ncols.max(0) as usize);
+                let fv_sl = u.slices().fv;
                 fold_heap_fallback(u, b, fv_sl, &hm, words, true, false)?;
                 heap_flush_inner(u, fv_sl)?;
             }
@@ -105,7 +109,8 @@ pub(crate) fn par_elem_keep(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<*cons
         }
         let kw = (es0.n_elems as usize).div_ceil(64) + 1;
         let k = pg_alloc_slice::<u64>(u.bcx, kw, true)?;
-        let (lo, hi) = (*es0.layout.offsets, *es0.layout.offsets.add(b.n as usize));
+        let offs = crate::guard::opt_slice(es0.layout.offsets, b.n as usize + 1);
+        let (lo, hi) = (offs[0], offs[b.n as usize]);
         u_pg_elem_eval(&mut *u.eev, &ev[0], lo, hi, None, &mut *k)?;
         Ok(k)
     }

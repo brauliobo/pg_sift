@@ -21,7 +21,8 @@ pub unsafe fn sift_f2_unnest_bin_mask(
         if cut.is_null() || bp.is_null() || mask_out.is_null() {
             return false;
         }
-        let c = [*cut, *cut.add(1)];
+        let c = opt_slice(cut, 2);
+        let c = [c[0], c[1]];
         let pred = &*bp;
         let nc = pred.nclauses.clamp(0, 4) as usize;
         let Some(m) = compute_bin_mask(c, &pred.op[..nc], &pred.val[..nc], pred.is_or, keep) else {
@@ -175,7 +176,7 @@ fn eval_conj_base_ffi<'a>(
         let vvalid = if vvec.all_valid || vvec.valid_mut_ptr().is_null() {
             None
         } else {
-            Some(opt_slice(vvec.valid_mut_ptr().add(abs_at / 64), nwords))
+            Some(&opt_slice(vvec.valid_mut_ptr(), abs_at / 64 + nwords)[abs_at / 64..])
         };
         let dict = if cj.is_text && vvec.ty() == SVEC_DICT32 && !vvec.dict_ptr().is_null() {
             Some(&*vvec.dict_ptr().cast::<CSiftGranuleDict>())
@@ -183,16 +184,10 @@ fn eval_conj_base_ffi<'a>(
             None
         };
         if let Some(d) = dict {
-            let codes = {
-                let ptr = vvec.data_mut_ptr().cast::<u32>().add(abs_at);
-                opt_slice(ptr, cnt)
-            };
+            let codes = &opt_slice(vvec.data_mut_ptr().cast::<u32>(), abs_at + cnt)[abs_at..];
             cj.eval_dict_chunk(codes, d.n, vvalid, &mut bits[..nwords]);
         } else if cj.is_text {
-            let svs = {
-                let ptr = vvec.data_mut_ptr().cast::<CSiftStrView>().add(abs_at);
-                opt_slice(ptr, cnt)
-            };
+            let svs = &opt_slice(vvec.data_mut_ptr().cast::<CSiftStrView>(), abs_at + cnt)[abs_at..];
             let target = cj.str_val.as_slice();
             let want_eq = cj.op == (SCMP_EQ as u32);
             for w in 0..nwords {
@@ -214,10 +209,7 @@ fn eval_conj_base_ffi<'a>(
             }
             let _ = SCMP_NE;
         } else {
-            let vals = {
-                let ptr = vvec.data_mut_ptr().cast::<i64>().add(abs_at);
-                sift_pg_base::guard::opt_slice(ptr, cnt)
-            };
+            let vals = &opt_slice(vvec.data_mut_ptr().cast::<i64>(), abs_at + cnt)[abs_at..];
             cj.eval_i64_chunk(vals, vvalid, &mut bits[..nwords]);
         }
         vvalid
@@ -230,14 +222,11 @@ fn apply_kcol_jnull(kcol: Option<usize>, ev: &[CSiftVec], abs_at: usize, cnt: us
     {
         let nwords = cnt.div_ceil(64);
         let kvec = &ev[kcol];
-        let kinds = {
-            let ptr = kvec.data_mut_ptr().cast::<i64>().add(abs_at);
-            sift_pg_base::guard::opt_slice(ptr, cnt)
-        };
+        let kinds = &opt_slice(kvec.data_mut_ptr().cast::<i64>(), abs_at + cnt)[abs_at..];
         let kvalid = if kvec.all_valid || kvec.valid_mut_ptr().is_null() {
             None
         } else {
-            Some(opt_slice(kvec.valid_mut_ptr().add(abs_at / 64), nwords))
+            Some(&opt_slice(kvec.valid_mut_ptr(), abs_at / 64 + nwords)[abs_at / 64..])
         };
         or_jnull_chunk(kinds, kvalid, &mut bits[..nwords]);
     }

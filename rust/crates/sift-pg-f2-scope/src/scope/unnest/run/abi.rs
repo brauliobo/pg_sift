@@ -243,6 +243,39 @@ pub struct CUnRun {
     pub _pad_tail: [u8; 40],
 }
 sift_pg_base::from_zeros!(CUnRun, CUnElemMat, CUNodeInfo);
+pub(crate) struct RunSlices<'a> {
+    pub cols: &'a [CUnCol],
+    pub fv: &'a [CSiftVec],
+    pub jdata: &'a [*mut u8],
+    pub jvalid: &'a [*mut u64],
+    pub pcol: &'a [c_int],
+    pub map: &'a [CUnMap],
+}
+impl CUnRun {
+    #[inline]
+    pub(crate) fn slices<'a>(&self) -> RunSlices<'a> {
+        let (nc, nm) = (self.ncols.max(0) as usize, self.nmaps.max(0) as usize);
+        unsafe {
+            RunSlices {
+                cols: sift_pg_base::guard::opt_slice(self.cols, nc),
+                fv: sift_pg_base::guard::opt_slice(self.fv, nc),
+                jdata: sift_pg_base::guard::opt_slice(self.jdata.cast(), nc),
+                jvalid: sift_pg_base::guard::opt_slice(self.jvalid, nc),
+                pcol: sift_pg_base::guard::opt_slice(self.pcol, nc),
+                map: sift_pg_base::guard::opt_slice(self.map, nm),
+            }
+        }
+    }
+    #[inline]
+    pub(crate) fn slices_mut(&mut self) -> (&mut [CUnCol], &mut [CSiftVec]) {
+        let nc = self.ncols.max(0) as usize;
+        unsafe { (opt_slice_mut(self.cols, nc), opt_slice_mut(self.fv, nc)) }
+    }
+    #[inline]
+    pub(crate) fn batch_cols<'a>(&self, b: &'a crate::shared::CSiftF2ExtBatch) -> &'a [CSiftVec] {
+        unsafe { sift_pg_base::guard::opt_slice(b.col, self.ncols.max(0) as usize) }
+    }
+}
 const _: () = {
     assert!(size_of::<CUnCol>() == 104);
     assert!(size_of::<CUnMap>() == 12);

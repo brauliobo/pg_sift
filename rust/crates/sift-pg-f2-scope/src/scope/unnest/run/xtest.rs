@@ -261,7 +261,9 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) -> Result<(), SiftError> {
                                 for pc in 0..(st.nchild.max(0) as usize) {
                                     if st.child_slot[pc] == cj.vcol && st.ctype[pc] == SVEC_STRVIEW && col_leaf >= 0 {
                                         st.ctype[pc] = SVEC_DICT32;
-                                        (*u.ps.group.add(s_idx)).child[pc].vec_type = SVEC_DICT32;
+                                        sift_pg_base::guard::opt_slice_mut(u.ps.group, u.nst.max(0) as usize)[s_idx]
+                                            .child[pc]
+                                            .vec_type = SVEC_DICT32;
                                     }
                                 }
                             }
@@ -320,8 +322,8 @@ pub(crate) fn xtest_eval_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch, in_arr: &[CS
                 XTestExecPlan::EvalPair(k2) => {
                     let st = &in_arr[xt.stream[k]];
                     let offs = (*st.lay).offsets;
-                    let yes_ptr = u.yes.as_mut_ptr();
-                    let known_ptr = u.known.as_mut_ptr();
+                    let (y1, y2) = (u.yes[k].as_mut_ptr(), u.yes[k2].as_mut_ptr());
+                    let (k1, k2p) = (u.known[k].as_mut_ptr(), u.known[k2].as_mut_ptr());
                     let ok = sift_rs_xtest_eval_pair(
                         xt.rs.cast(),
                         k as i32,
@@ -332,10 +334,10 @@ pub(crate) fn xtest_eval_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch, in_arr: &[CS
                         u32::from(b.n),
                         u.held.as_ptr(),
                         st.doc_valid,
-                        (*yes_ptr.add(k)).as_mut_ptr(),
-                        (*known_ptr.add(k)).as_mut_ptr(),
-                        (*yes_ptr.add(k2)).as_mut_ptr(),
-                        (*known_ptr.add(k2)).as_mut_ptr(),
+                        y1,
+                        k1,
+                        y2,
+                        k2p,
                         &raw mut (*u.stats).xtest_elems_tested,
                     );
                     if ok {
@@ -374,7 +376,8 @@ pub(crate) fn xtest_materialize_rem(
     rem: u32,
 ) -> Result<(), SiftError> {
             let x = &*u.x;
-        for s in 0..(u.nst.max(0) as usize) {
+        let elems = opt_slice(b.elem.cast::<CSiftF2ElemStream>(), u.nst.max(0) as usize);
+        for (s, es) in elems.iter().enumerate() {
             let mut need = false;
             for k in 0..(u.ntests.max(0) as usize) {
                 if ((rem >> k) & 1) != 0 && x.test[k].stream == s as i32 {
@@ -384,7 +387,6 @@ pub(crate) fn xtest_materialize_rem(
             if !need {
                 continue;
             }
-            let es = &*b.elem.cast::<CSiftF2ElemStream>().add(s);
             if es.layout.offsets.is_null() {
                 continue;
             }
@@ -409,18 +411,18 @@ pub(crate) fn decide_tests(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<(), Si
         MemoryContextReset(u.bcx);
         u.held.fill(0);
         u.failed.fill(0);
-        let es0 = &*b.elem.cast::<CSiftF2ElemStream>();
+        let elems = opt_slice(b.elem.cast::<CSiftF2ElemStream>(), u.nst.max(1) as usize);
+        let poison = opt_slice(elems[0].poison, words);
         let mut any_held = 0u64;
         for w in 0..words {
-            u.held[w] = u.bs.mask[w] & !*es0.poison.add(w);
+            u.held[w] = u.bs.mask[w] & !poison[w];
             any_held |= u.held[w];
         }
         let nt = u.ntests.max(0) as usize;
         if any_held != 0 {
             let mut ev: [[CSiftVec; UN_XELEM_COLS]; UN_XSTREAMS] = FromZeros::new_zeroed();
             let mut in_arr: [CSiftAggStreamIn; UN_XSTREAMS] = FromZeros::new_zeroed();
-            for s in 0..(u.nst.max(0) as usize) {
-                let es = &*b.elem.cast::<CSiftF2ElemStream>().add(s);
+            for (s, es) in elems[..(u.nst.max(0) as usize)].iter().enumerate() {
                 elem_vecs(u, s, es, &mut ev[s])?;
                 in_arr[s] = CSiftAggStreamIn { lay: &es.layout, doc_valid: es.doc_valid, ev: ev[s].as_ptr() };
             }
@@ -432,12 +434,14 @@ pub(crate) fn decide_tests(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<(), Si
                 u_pg_row_tests_eval(u, &in_arr, rem)?;
             }
             let x = &*u.x;
+            let bcols = u.batch_cols(b);
             for k in 0..nt {
                 let xt = &x.test[k];
                 if u.doc_slot[k] >= 0 {
-                    let doc = &*b.col.add(u.doc_slot[k] as usize);
+                    let doc = &bcols[u.doc_slot[k] as usize];
+                    let dv_sl = opt_slice(doc.valid_mut_ptr(), words);
                     for w in 0..words {
-                        let dv = if doc.all_valid { !0u64 } else { *doc.valid_mut_ptr().add(w) };
+                        let dv = if doc.all_valid { !0u64 } else { dv_sl[w] };
                         u.known[k][w] = u.held[w] & dv;
                     }
                 }
@@ -461,16 +465,18 @@ pub(crate) fn decide_tests(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<(), Si
                 let nullable = x.test[k].nullable;
                 let fd = u.flag_data[k];
                 let fv_ptr = u.flag_valid[k];
+                let fd_sl = sift_pg_base::guard::opt_slice_mut(fd, usize::from(b.n));
+                let fv_sl = sift_pg_base::guard::opt_slice_mut(fv_ptr, words);
                 for w in 0..words {
                     let kv = if nullable { u.known[k][w] } else { !0u64 };
                     let vm = u.held[w] & kv;
-                    *fv_ptr.add(w) = vm;
+                    fv_sl[w] = vm;
                     let mut bits = vm;
                     let yw = u.yes[k][w];
                     while bits != 0 {
                         let bit = bits.trailing_zeros() as usize;
                         bits &= bits - 1;
-                        *fd.add(w * 64 + bit) = ((yw >> bit) & 1) as i64;
+                        fd_sl[w * 64 + bit] = ((yw >> bit) & 1) as i64;
                     }
                 }
                 u.flagv[k] = CSiftVec::from_parts(CSiftVecParts {

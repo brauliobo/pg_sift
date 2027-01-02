@@ -38,7 +38,7 @@ pub unsafe fn sift_f2_unnest_in_dim_keys(in_pred: Option<&SiftColPred>, dim: *co
             return false;
         }
         let psl = crate::guard::opt_slice(push.keys, push.nkeys as usize);
-        (0..(ip.nvals as usize)).all(|i| sorted_has_i64(psl, (*ip.vals.add(i)).v.i))
+        crate::guard::opt_slice(ip.vals, ip.nvals as usize).iter().all(|v| sorted_has_i64(psl, v.v.i))
     }
 }
 
@@ -119,7 +119,7 @@ pub(crate) fn parse_quals_ctx(
                 let lf = vi.i2 - UN_VATT_JTEXT;
                 if vi.kind == UN_NODE_VAR && lf >= 0 && lf < sch.ncols_raw() && vi.oid == UN_OID_TEXT {
                     let rhs = u_pg_eval_rhs(es, qi.p2.as_ref())?;
-                    let d = &*sch.cols_ptr().add(lf as usize);
+                    let d = &sch.cols()[lf as usize];
                     let is_wide = d.r#type == UN_COLT_NUMERIC && d.scale > 18;
                     if let Some((UN_OID_TEXT, rv, false)) = rhs
                         && d.parent < 0
@@ -229,7 +229,7 @@ pub(crate) fn parse_quals_ctx(
             }
         }
         let kept = if n > 0 { sift_col_preds_keep(preds, n as c_int) as usize } else { 0 };
-        crate::guard::write_slice(preds.add(kept), &jpreds);
+        crate::guard::opt_slice_mut(preds, (n + nj).max(1))[kept..kept + nj].copy_from_slice(&jpreds);
         let accepted = !ck.recheck && kept == n;
         Ok(ParsedQuals {
             preds,
@@ -295,15 +295,19 @@ pub(crate) fn elem_preds_inner(
         u_pg_elem_pushes(&*u.x, star.as_deref_mut(), &mut eqs, &mut elem, &mut dim, &mut key, &mut push, &mut npush)?;
         let neqs = if eqs.is_null() { 0 } else { sift_r3_pg_list_len(eqs.cast::<PgList>().as_ref()).max(0) as usize };
         let n = npush.max(0) as usize;
-        let preds = pg_alloc_slice::<SiftColPred>(ptr::null_mut(), (neqs + 2 * n).max(1), false)?;
+        let preds_cap = (neqs + 2 * n).max(1);
+        let preds = pg_alloc_slice::<SiftColPred>(ptr::null_mut(), preds_cap, false)?;
+        let preds_sl = crate::guard::opt_slice_mut(preds, preds_cap);
         let eqv = if neqs > 0 { pg_alloc_slice::<SiftColValue>(ptr::null_mut(), neqs, true)? } else { ptr::null_mut() };
+        let eqv_sl = crate::guard::opt_slice_mut(eqv, neqs);
         let mut m = 0usize;
         for o in list_iter_ptr::<c_void>(eqs.cast()) {
             let mut add = 0i32;
-            u_pg_elem_leaf_pred(&*u.st[0].el, &*o, &mut *preds.add(m), &mut *eqv.add(m), &mut add)?;
+            u_pg_elem_leaf_pred(&*u.st[0].el, &*o, &mut preds_sl[m], &mut eqv_sl[m], &mut add)?;
             m += add.max(0) as usize;
         }
         let (x, sch) = (&*u.x, &*r.schema);
+        let sch_cols = sch.cols();
         let pv_lim = crate::c::sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES) as u32;
         let mut leaves: Vec<c_int> = Vec::new();
         for i in 0..n {
@@ -316,7 +320,7 @@ pub(crate) fn elem_preds_inner(
             if lf < 0 || x.elem.col_kind[ei] || push[i].empty {
                 continue;
             }
-            let def = &*sch.cols_ptr().add(lf as usize);
+            let def = &sch_cols[lf as usize];
             let type_ok = if cls == SSC_INT {
                 def.r#type == UN_COLT_INT2 || def.r#type == UN_COLT_INT4 || def.r#type == UN_COLT_INT8
             } else {
@@ -325,23 +329,22 @@ pub(crate) fn elem_preds_inner(
             if !type_ok {
                 continue;
             }
-            let vcnt = push[i].nkeys.max(2) as usize;
+            let nkeys = push[i].nkeys as usize;
+            let vcnt = nkeys.max(2);
             let vals = pg_alloc_slice::<SiftColValue>(ptr::null_mut(), vcnt, true)?;
+            let vals_sl = crate::guard::opt_slice_mut(vals, vcnt);
             if is_in {
-                for v in 0..(push[i].nkeys as usize) {
-                    let dst = &mut *vals.add(v);
+                let pkeys = crate::guard::opt_slice(push[i].keys, nkeys);
+                let prows = crate::guard::opt_slice(push[i].rows, nkeys);
+                let dcol = crate::guard::opt_slice(dp.col[ki], dp.nrows as usize);
+                let dlen = crate::guard::opt_slice(dp.len[ki], dp.nrows as usize);
+                for (v, dst) in vals_sl[..nkeys].iter_mut().enumerate() {
                     if cls == SSC_INT {
-                        dst.v.i = if !push[i].keys.is_null() {
-                            *push[i].keys.add(v)
-                        } else {
-                            let r_idx = *push[i].rows.add(v) as usize;
-                            *dp.col[ki].add(r_idx) as i64
-                        };
+                        dst.v.i = if !pkeys.is_empty() { pkeys[v] } else { dcol[prows[v] as usize] as i64 };
                     } else {
-                        let r_idx = *push[i].rows.add(v) as usize;
-                        let off = *dp.col[ki].add(r_idx) as usize;
-                        dst.v.s = dp.arena.add(off);
-                        dst.len = *dp.len[ki].add(r_idx);
+                        let r_idx = prows[v] as usize;
+                        dst.v.s = dp.arena.add(dcol[r_idx] as usize);
+                        dst.len = dlen[r_idx];
                     }
                 }
                 let mut pr: SiftColPred = FromZeros::new_zeroed();
@@ -349,23 +352,23 @@ pub(crate) fn elem_preds_inner(
                 pr.op = SIFT_COL_CMP_IN;
                 pr.nvals = push[i].nkeys as c_int;
                 pr.vals = vals;
-                *preds.add(m) = pr;
+                preds_sl[m] = pr;
                 m += 1;
             } else {
-                (*vals).v.i = push[i].lo;
-                (*vals.add(1)).v.i = push[i].hi;
+                vals_sl[0].v.i = push[i].lo;
+                vals_sl[1].v.i = push[i].hi;
                 let mut p1: SiftColPred = FromZeros::new_zeroed();
                 p1.col = lf;
                 p1.op = SIFT_COL_CMP_GE;
                 p1.nvals = 1;
-                p1.vals = vals;
+                p1.vals = &raw mut vals_sl[0];
                 let mut p2: SiftColPred = FromZeros::new_zeroed();
                 p2.col = lf;
                 p2.op = SIFT_COL_CMP_LE;
                 p2.nvals = 1;
-                p2.vals = vals.add(1);
-                *preds.add(m) = p1;
-                *preds.add(m + 1) = p2;
+                p2.vals = &raw mut vals_sl[1];
+                preds_sl[m] = p1;
+                preds_sl[m + 1] = p2;
                 m += 2;
             }
             if !leaves.contains(&lf) {
@@ -395,50 +398,6 @@ pub struct SiftRsAggOrZoneTestArgs<'a0, 'a1> {
     pub err: &'a1 mut SiftErrBuf,
 }
 
-unsafe fn agg_or_zone_test_impl(
-    host: *mut c_void,
-    store: *const sift_pg_table::types::CSiftF2Store,
-    schema: *const CSiftColSchema,
-    first: *const i32,
-    estate: Option<&sift_abi::PgExecutorState>,
-    or_expr: *const c_void,
-) -> Result<Option<CSiftColPrune>, SiftError> {
-    unsafe {
-        let sch = &*schema.cast::<CSiftColSchema>();
-        let mut keys: [ScanKeyData; INDEX_MAX_KEYS] = FromZeros::new_zeroed();
-        let OrKeys { count: n, empty, .. } = where_or_keys(
-            &*host.cast(),
-            store.as_ref(),
-            estate,
-            or_expr.cast::<PgNode>().as_ref(),
-            true,
-            &mut keys,
-            None,
-        )?;
-        if empty {
-            return or_empty_zone(sch.cols());
-        }
-        if n == 0 {
-            return Ok(None);
-        }
-        let preds = pg_alloc_slice::<SiftColPred>(ptr::null_mut(), n, false)?;
-        let (_store_io, td, hdrless, _natts) = pg_rel_meta_query(&*host.cast(), store.as_ref(), false)?;
-        let mut ck = make_col_keys(sch, first, td, !store.is_null(), !store.is_null() && hdrless);
-        let mut kp_ok = false;
-        sift_pg_base::guard::call_host(|err| {
-            sift_rs_col_key_preds(keys.as_ptr().cast(), n as c_int, &mut ck, preds, &mut kp_ok, err)
-        })?;
-        if !kp_ok {
-            return or_empty_zone(sch.cols());
-        }
-        let kept = sift_col_preds_keep(preds, n as c_int);
-        if kept == 0 {
-            return Ok(None);
-        }
-        Ok(Some(CSiftColPrune { preds: preds.cast(), npreds: kept, ..FromZeros::new_zeroed() }))
-    }
-}
-
 pub fn sift_rs_agg_or_zone_test(
     SiftRsAggOrZoneTestArgs { host, store, schema, first, estate, or_expr, out, ok_out, err }: SiftRsAggOrZoneTestArgs<
         '_,
@@ -446,10 +405,41 @@ pub fn sift_rs_agg_or_zone_test(
     >,
 ) -> SiftStatus {
     sift_pg_base::ffi_guard!(err, {
-        let zone = unsafe { agg_or_zone_test_impl(host, store, schema, first, estate, or_expr) }?;
-        *ok_out = zone.is_some();
-        if let Some(zone) = zone {
-            unsafe { *out = zone };
+        unsafe {
+            let sch = &*schema.cast::<CSiftColSchema>();
+            let mut keys: [ScanKeyData; INDEX_MAX_KEYS] = FromZeros::new_zeroed();
+            let OrKeys { count: n, empty, .. } = where_or_keys(
+                &*host.cast(),
+                store.as_ref(),
+                estate,
+                or_expr.cast::<PgNode>().as_ref(),
+                true,
+                &mut keys,
+                None,
+            )?;
+            let zone = if empty {
+                or_empty_zone(sch.cols())?
+            } else if n == 0 {
+                None
+            } else {
+                let preds = pg_alloc_slice::<SiftColPred>(ptr::null_mut(), n, false)?;
+                let (_store_io, td, hdrless, _natts) = pg_rel_meta_query(&*host.cast(), store.as_ref(), false)?;
+                let mut ck = make_col_keys(sch, first, td, !store.is_null(), !store.is_null() && hdrless);
+                let mut kp_ok = false;
+                sift_pg_base::guard::call_host(|err| {
+                    sift_rs_col_key_preds(keys.as_ptr().cast(), n as c_int, &mut ck, preds, &mut kp_ok, err)
+                })?;
+                if !kp_ok {
+                    or_empty_zone(sch.cols())?
+                } else {
+                    let kept = sift_col_preds_keep(preds, n as c_int);
+                    (kept != 0).then(|| CSiftColPrune { preds: preds.cast(), npreds: kept, ..FromZeros::new_zeroed() })
+                }
+            };
+            *ok_out = zone.is_some();
+            if let Some(zone) = zone {
+                *out = zone;
+            }
         }
         Ok(())
     })

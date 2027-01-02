@@ -148,37 +148,34 @@ impl Sink<'_> {
         args: *const *mut CSiftVec,
     ) -> Result<(), Halt> {
         let (nkeys, naggs, len) = (self.shape.nkeys, self.shape.folding.count, usize::from(rows.n_raw));
-        let (keys, args_of) = unsafe {
-            let keys = self.codes.apply(rows, opt_slice(keys, nkeys), self.code_bytes)?.ok_or(Halt::Rejected)?;
-            let keys = keys.iter().map(|&key| column(&*key, len)).collect::<Result<Vec<_>, _>>()?;
-            (keys, opt_slice(args, naggs))
-        };
         let mut active = [0; VEC_WORDS];
         active[..len.div_ceil(64)].copy_from_slice(&rows.mask[..len.div_ceil(64)]);
         let (mut takes, mut scores) = ([[0; VEC_WORDS]; MAX_AGGS], vec![[].as_slice(); naggs]);
-        for (agg, (takes, arg)) in takes.iter_mut().zip(args_of).enumerate() {
-            let filter = &self.plan.filter[agg];
-            let arg = unsafe {
+        let keys = unsafe {
+            let keys = self.codes.apply(rows, opt_slice(keys, nkeys), self.code_bytes)?.ok_or(Halt::Rejected)?;
+            let keys = keys.iter().map(|&key| column(&*key, len)).collect::<Result<Vec<_>, _>>()?;
+            for (agg, (takes, arg)) in takes.iter_mut().zip(opt_slice(args, naggs)).enumerate() {
+                let filter = &self.plan.filter[agg];
                 if filter.npred > 0 {
                     sift_clause_eval(filter, args.add(2 * naggs), len as u32, active.as_ptr(), takes.as_mut_ptr());
                 } else {
                     *takes = active;
                 }
-                arg.as_ref()
-            };
-            let Some(arg) = arg else {
-                continue;
-            };
-            if let Validity::Bitmap(valid) = validity(arg, len) {
-                takes.iter_mut().zip(valid).for_each(|(takes, valid)| *takes &= valid);
-            }
-            if self.shape.folding.is_average(agg) {
-                let ColData::F64(values) = *column(arg, len)?.data() else {
-                    return Err(SiftError::invariant("a stream averages only float8").into());
+                let Some(arg) = arg.as_ref() else {
+                    continue;
                 };
-                scores[agg] = values;
+                if let Validity::Bitmap(valid) = validity(arg, len) {
+                    takes.iter_mut().zip(valid).for_each(|(takes, valid)| *takes &= valid);
+                }
+                if self.shape.folding.is_average(agg) {
+                    let ColData::F64(values) = *column(arg, len)?.data() else {
+                        return Err(SiftError::invariant("a stream averages only float8").into());
+                    };
+                    scores[agg] = values;
+                }
             }
-        }
+            keys
+        };
         self.fold.push(&StreamSlice::new(&self.shape, &active, keys, scores, takes))
     }
 }

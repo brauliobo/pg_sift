@@ -48,7 +48,7 @@ pub(crate) fn vet_rows(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<u16, SiftE
 
 }
 fn pre_vet_plain_col(u: &CUnRun, leaf: c_int) -> c_int {
-    for (i, c) in { sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize) }.iter().enumerate() {
+    for (i, c) in u.slices().cols.iter().enumerate() {
         if c.leaf == leaf && !c.member && c.mask == 0 && !c.month && !c.json && !c.jtype {
             return i as i32;
         }
@@ -128,7 +128,7 @@ pub(crate) fn pre_vet_add(
             return Ok(());
         }
         let d = &sch.cols()[pred.col as usize];
-        let uc_cls = opt_slice(u.cols, u.ncols.max(0) as usize)[ci as usize].cls;
+        let uc_cls = u.slices().cols[ci as usize].cls;
         let kind = if d.store == UN_COLS_INT
             && d.r#type != UN_COLT_NUMERIC
             && (uc_cls == UN_CLS_I32 || uc_cls == UN_CLS_I64 || uc_cls == UN_CLS_BOOL)
@@ -209,7 +209,7 @@ pub(crate) fn pre_vet_add(
 }
 pub(crate) fn restrict_pre_vet(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> bool {
             let mut vecs: [*mut CSiftVec; UN_CLAUSE_MAX_PREDS] = [ptr::null_mut(); UN_CLAUSE_MAX_PREDS];
-        let bcols = opt_slice(b.col, u.ncols.max(0) as usize);
+        let bcols = u.batch_cols(b);
         for i in 0..(u.npv_cols as usize) {
             vecs[i] = core::ptr::from_ref(&bcols[u.pv_col[i] as usize]).cast_mut();
         }
@@ -256,8 +256,8 @@ fn fact_keys(
         if x.quals_first || !p.found[d].is_null() || p.nparts[d] > 1 || xd.first_row || xd.probed || xd.nkeys == 0 {
             return false;
         }
-        let ucols = opt_slice(u.cols, u.ncols.max(0) as usize);
-        let bcols = opt_slice(b.col, u.ncols.max(0) as usize);
+        let ucols = u.slices().cols;
+        let bcols = u.batch_cols(b);
         for k in 0..(xd.nkeys as usize) {
             let i = p.fslot[d][k];
             if !xdim_key_is_col(xd, k) || xd.fsrc[k] != UN_SRC_ATTR || i < 0 || i >= u.ncols {
@@ -359,7 +359,7 @@ pub(crate) fn restrict_quals(u: &mut CUnRun, b: &CSiftF2ExtBatch, active_out: &m
         u.bs.has_sel = false;
         if active > 0 {
             let es0 = &*b.elem.cast::<CSiftF2ElemStream>();
-            let fvs = opt_slice(u.fv, u.ncols.max(0) as usize);
+            let fvs = u.slices().fv;
             for i in 0..(u.nbq.max(0) as usize) {
                 if u.bqcol[i] < 0 {
                     let valid = (!es0.doc_valid.is_null())
@@ -438,7 +438,7 @@ pub(crate) fn setup_bq(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), SiftError> {
 }
 pub(crate) fn scope_filter(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<bool, SiftError> {
             let weights = &*(*u.spec).scope_weights;
-        let member = &opt_slice(b.col, u.scope_col as usize + 1)[u.scope_col as usize];
+        let member = &u.batch_cols(b)[u.scope_col as usize];
         let member = sift_pg_agg_exec::views::VecView::with_len(member, b.n as usize);
         let weights = MemberWeights::bind(weights, member);
         let mut any = 0;
@@ -460,7 +460,7 @@ pub(crate) fn restrict_where(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
             let nf = (&*u.spec).nfcols.max(0) as usize;
         let wcols = opt_slice(u.wcol, nf);
         let wvecs = opt_slice_mut(u.wvecs, nf);
-        let bcols = opt_slice(b.col, u.ncols.max(0) as usize);
+        let bcols = u.batch_cols(b);
         for (wv, &wc) in wvecs.iter_mut().zip(wcols) {
             if wc >= 0 {
                 *wv = core::ptr::from_ref(&bcols[wc as usize]).cast_mut();

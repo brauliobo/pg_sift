@@ -228,9 +228,7 @@ pub unsafe fn sift_rs_scope_spec_unpack_prim_hdr(
         sp.summary_gen = h.summary_gen;
         sp.offset = h.offset;
         if !counts_out.is_null() {
-            *counts_out = h.ncols;
-            *counts_out.add(1) = h.nlo + h.nhi;
-            *counts_out.add(2) = h.naggs;
+            opt_slice_mut(counts_out, 3).copy_from_slice(&[h.ncols, h.nlo + h.nhi, h.naggs]);
         }
         ptr::null()
     }
@@ -253,17 +251,14 @@ pub unsafe fn sift_rs_scope_spec_unpack_prim_body(
         if !bound_buf.is_null() && !bounds.is_empty() {
             opt_slice_mut(bound_buf, bounds.len()).copy_from_slice(&bounds);
         }
-        if !agg_buf.is_null() {
-            for (j, a) in aggs.iter().enumerate() {
-                let dst = &mut *agg_buf.add(j);
-                *dst = FromZeros::new_zeroed();
-                dst.kind = a.kind as u32;
-                dst.arg.attno = a.attno;
-                dst.arg.typid = a.typid;
-                dst.arg.scale = a.scale;
-                dst.restype = a.restype;
-                dst.fclause = a.fclause;
-            }
+        for (dst, a) in opt_slice_mut(agg_buf, aggs.len()).iter_mut().zip(&aggs) {
+            *dst = FromZeros::new_zeroed();
+            dst.kind = a.kind as u32;
+            dst.arg.attno = a.attno;
+            dst.arg.typid = a.typid;
+            dst.arg.scale = a.scale;
+            dst.restype = a.restype;
+            dst.fclause = a.fclause;
         }
     }
 }
@@ -281,11 +276,13 @@ pub unsafe fn sift_rs_scope_spec_unpack_extra_counts(
             Err(e) => return codec_err_cstr(e),
         };
         if !counts_out.is_null() {
-            *counts_out = ex.key_rel_groups.len() as i32;
-            *counts_out.add(1) = ex.topk_dims.len() as i32;
-            *counts_out.add(2) = ex.period_shifts.len() as i32;
-            *counts_out.add(3) = ex.lookups.len() as i32;
-            *counts_out.add(4) = ex.lookup_groups.len() as i32;
+            opt_slice_mut(counts_out, 5).copy_from_slice(&[
+                ex.key_rel_groups.len() as i32,
+                ex.topk_dims.len() as i32,
+                ex.period_shifts.len() as i32,
+                ex.lookups.len() as i32,
+                ex.lookup_groups.len() as i32,
+            ]);
         }
         ptr::null()
     }
@@ -310,11 +307,11 @@ pub unsafe fn sift_rs_scope_spec_unpack_extra_body(
         sp.nkey_rel_groups = ex.key_rel_groups.len() as i32;
         sp.nkey_rel_key_groups = ex.nkey_rel_key_groups;
         sp.ntopk_dims = ex.topk_dims.len() as i32;
-        for (i, g) in ex.key_rel_groups.iter().enumerate() {
-            *kr_buf.add(i) = CScopeKeyGroup { r#type: g.typid, coll: g.coll };
+        for (dst, g) in opt_slice_mut(kr_buf, ex.key_rel_groups.len()).iter_mut().zip(&ex.key_rel_groups) {
+            *dst = CScopeKeyGroup { r#type: g.typid, coll: g.coll };
         }
-        for (k, d) in ex.topk_dims.iter().enumerate() {
-            *td_buf.add(k) = CScopeTopkDim {
+        for (dst, d) in opt_slice_mut(td_buf, ex.topk_dims.len()).iter_mut().zip(&ex.topk_dims) {
+            *dst = CScopeTopkDim {
                 left: d.left,
                 pk_index: d.pk_index,
                 fk_col: d.fk_col,
@@ -339,8 +336,8 @@ pub unsafe fn sift_rs_scope_spec_unpack_extra_body(
             sp.map_slots[i] = slot;
         }
         sp.has_period_shift = ex.has_period_shift;
-        for (i, iv) in ex.period_shifts.iter().enumerate() {
-            *ps_buf.add(i) = PgInterval { time: iv.time, day: iv.day, month: iv.month };
+        for (dst, iv) in opt_slice_mut(ps_buf, ex.period_shifts.len()).iter_mut().zip(&ex.period_shifts) {
+            *dst = PgInterval { time: iv.time, day: iv.day, month: iv.month };
         }
         sp.has_member_cover = ex.has_member_cover;
         sp.has_member_rel = ex.has_member_rel;
@@ -350,8 +347,7 @@ pub unsafe fn sift_rs_scope_spec_unpack_extra_body(
         sp.nlookups = ex.lookups.len() as i32;
         sp.nlookup_groups = ex.lookup_groups.len() as i32;
         sp.nlookup_key_groups = ex.nlookup_key_groups;
-        for (k, j) in ex.lookups.iter().enumerate() {
-            let dst = &mut *lk_buf.add(k);
+        for (dst, j) in opt_slice_mut(lk_buf, ex.lookups.len()).iter_mut().zip(&ex.lookups) {
             *dst = FromZeros::new_zeroed();
             dst.left = j.left;
             dst.nkeys = j.keys.len() as i32;
@@ -363,8 +359,8 @@ pub unsafe fn sift_rs_scope_spec_unpack_extra_body(
                 dst.keys[ki].coll = key.coll;
             }
         }
-        for (i, g) in ex.lookup_groups.iter().enumerate() {
-            *lg_buf.add(i) = CScopeLookupGroup {
+        for (dst, g) in opt_slice_mut(lg_buf, ex.lookup_groups.len()).iter_mut().zip(&ex.lookup_groups) {
+            *dst = CScopeLookupGroup {
                 expr: ptr::null_mut(),
                 r#type: g.typid,
                 coll: g.coll,

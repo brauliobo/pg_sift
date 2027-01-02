@@ -56,7 +56,7 @@ pub unsafe extern "C" fn sift_f2_unnest_scope_sink(
         let u = &*arg.cast::<CUnRun>();
         sift_pg_agg_plan::plan::scope::scan_weights::sift_agg_scope_fold(
             (*u.spec).scope_weights.cast(),
-            (*u.em.out.add(u.scope_col as usize)).cast(),
+            crate::guard::opt_slice(u.em.out, u.scope_col as usize + 1)[u.scope_col as usize].cast(),
             (*u.pipe).group.cast(),
             bs.cast(),
             keys.cast(),
@@ -295,14 +295,14 @@ pub(super) fn fold_heap_fallback(
     allow_tests: bool,
 ) -> Result<(), SiftError> {
             let mut rows: Vec<(u64, u32)> = Vec::new();
+        let tids = crate::guard::opt_slice(b.tid, b.n as usize);
         for (w, &mw) in heap_mask.iter().enumerate().take(words) {
             let mut bits = mw;
             while bits != 0 {
                 let bit = bits.trailing_zeros();
                 bits &= bits - 1;
                 let r = (w as u32) * 64 + bit;
-                let tid = *b.tid.add(r as usize);
-                rows.push((tid, r));
+                rows.push((tids[r as usize], r));
             }
         }
         if rows.is_empty() {
@@ -370,14 +370,20 @@ pub(crate) fn unnest_batch_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<
         if !u.where_flags && vet_rows(u, b)? == 0 {
             return Ok(());
         }
+        let ncols = u.ncols.max(0) as usize;
+        let bcols = u.batch_cols(b);
         if u.ntests > 0 {
-            for (i, &c) in sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize).iter().enumerate() {
+            for i in 0..ncols {
+                let c = u.slices().cols[i];
                 if c.mask > 0 {
                     presence_column(u, i, b);
-                } else if !c.member && !c.month && !(c.json && c.read && (c.jint || c.cls != UN_CLS_I64)) {
-                    *u.fv.add(i) = *b.col.add(i);
                 } else {
-                    *u.fv.add(i) = FromZeros::new_zeroed();
+                    u.slices_mut().1[i] =
+                        if !c.member && !c.month && !(c.json && c.read && (c.jint || c.cls != UN_CLS_I64)) {
+                            bcols[i]
+                        } else {
+                            FromZeros::new_zeroed()
+                        };
                 }
             }
             decide_tests(u, b)?;
@@ -396,9 +402,9 @@ pub(crate) fn unnest_batch_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<
         u.doc_cache_n = 0;
         u.doc_cache_cap = 0;
         u.doc_cache_has_tid = false;
-        for i in 0..(u.ncols as usize) {
-            *u.fv.add(i) = *b.col.add(i);
-            let c = *u.cols.add(i);
+        for i in 0..ncols {
+            u.slices_mut().1[i] = bcols[i];
+            let c = u.slices().cols[i];
             if c.mask > 0 {
                 presence_column(u, i, b);
             } else if c.member {
@@ -410,13 +416,14 @@ pub(crate) fn unnest_batch_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<
             }
             if c.month {
                 let mut mv = CSiftVec::default();
-                u_pg_un_month_col(&mut u.em, i as c_int, &*b.col.add(i), n, &u.bs.mask, &*u.bcx, &mut mv)?;
-                *u.fv.add(i) = mv;
+                u_pg_un_month_col(&mut u.em, i as c_int, &bcols[i], n, &u.bs.mask, &*u.bcx, &mut mv)?;
+                u.slices_mut().1[i] = mv;
             }
         }
         let es0 = &*b.elem.cast::<CSiftF2ElemStream>();
+        let poison = crate::guard::opt_slice(es0.poison, words);
         for w in 0..words {
-            u.heap[w] = (*es0.poison.add(w)) | u.raised[w];
+            u.heap[w] = poison[w] | u.raised[w];
         }
         if !u.bq.is_null() {
             let mut q_act = 0u16;
@@ -435,17 +442,19 @@ pub(crate) fn unnest_batch_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<
         dict_begin_batch(u, b, &mut ev)?;
         let mut fallback = [0u64; VEC_WORDS];
         let row_tests = (*u.x).row_tests;
-        let fv_sl = crate::guard::opt_slice(u.fv, u.ncols.max(0) as usize);
+        let fv_sl = u.slices().fv;
         if row_tests {
             let mut m = 0u32;
+            let pidx = crate::guard::opt_slice_mut(u.pidx, UN_BATCH_LIMIT as usize);
+            let eidx = crate::guard::opt_slice_mut(u.eidx, UN_BATCH_LIMIT as usize);
             for w in 0..words {
                 fallback[w] = u.bs.mask[w] & !u.held[w];
                 let mut bits = u.bs.mask[w] & u.held[w];
                 while bits != 0 {
                     let bit = bits.trailing_zeros();
                     bits &= bits - 1;
-                    *u.pidx.add(m as usize) = (w as u32) * 64 + bit;
-                    *u.eidx.add(m as usize) = UN_GATHER_NONE;
+                    pidx[m as usize] = (w as u32) * 64 + bit;
+                    eidx[m as usize] = UN_GATHER_NONE;
                     m += 1;
                     if m == UN_BATCH_LIMIT {
                         emit_pairs_inner(u, fv_sl, None, m)?;

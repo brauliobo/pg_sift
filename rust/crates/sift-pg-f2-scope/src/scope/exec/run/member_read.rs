@@ -25,13 +25,18 @@ use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 
 #[inline]
-fn row_in_window(w: &ScopeMonthWindowC, r: &SiftScopeRowsC, i: usize) -> bool {
+fn row_time(r: &SiftScopeRowsC, i: usize) -> Option<i64> {
+    let n = r.n as usize;
     unsafe {
-        !w.ranged
-            || (!r.time.is_null()
-                && (r.time_null.is_null() || *r.time_null.add(i) == 0)
-                && window_has_month(w, scope_month_of(*r.time.add(i))))
+        let times = crate::guard::opt_slice(r.time, n);
+        let nulls = crate::guard::opt_slice(r.time_null, n);
+        (nulls.get(i).copied().unwrap_or(0) == 0).then(|| times.get(i).copied()).flatten()
     }
+}
+
+#[inline]
+fn row_in_window(w: &ScopeMonthWindowC, r: &SiftScopeRowsC, i: usize) -> bool {
+    !w.ranged || row_time(r, i).is_some_and(|t| window_has_month(w, scope_month_of(t)))
 }
 
 struct MemberDeltaBuf {
@@ -100,41 +105,37 @@ fn fold_member_row(
     months_dst: Option<&mut SiftScopeMonthTableC>,
     null_time_flag: Option<&mut bool>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        if !by_month {
-            if row_in_window(w, rows, i) {
-                scube_add_row_checked(all_dst, rows, i as u32, cut)?;
-            }
-            return Ok(());
-        }
-        let has_time = !rows.time.is_null() && (rows.time_null.is_null() || *rows.time_null.add(i) == 0);
-        if !is_added {
+    if !by_month {
+        if row_in_window(w, rows, i) {
             scube_add_row_checked(all_dst, rows, i as u32, cut)?;
-            if has_time {
-                let mo = scope_month_of(*rows.time.add(i));
-                if window_has_month(w, mo) {
-                    if let Some(mt) = months_dst {
-                        smonth_add_row(mt, mo, em_sh, rows, i as u32, cut)?;
-                    }
-                }
-            }
-        } else if !has_time {
-            if !w.ranged {
-                if let Some(f) = null_time_flag {
-                    *f = true;
-                }
-            }
-        } else {
-            let mo = scope_month_of(*rows.time.add(i));
+        }
+        return Ok(());
+    }
+    let time = row_time(rows, i);
+    if !is_added {
+        scube_add_row_checked(all_dst, rows, i as u32, cut)?;
+        if let Some(t) = time {
+            let mo = scope_month_of(t);
             if window_has_month(w, mo) {
                 if let Some(mt) = months_dst {
                     smonth_add_row(mt, mo, em_sh, rows, i as u32, cut)?;
                 }
-                scube_add_row_checked(all_dst, rows, i as u32, cut)?;
             }
         }
-        Ok(())
+    } else if let Some(t) = time {
+        let mo = scope_month_of(t);
+        if window_has_month(w, mo) {
+            if let Some(mt) = months_dst {
+                smonth_add_row(mt, mo, em_sh, rows, i as u32, cut)?;
+            }
+            scube_add_row_checked(all_dst, rows, i as u32, cut)?;
+        }
+    } else if !w.ranged {
+        if let Some(f) = null_time_flag {
+            *f = true;
+        }
     }
+    Ok(())
 }
 
 fn load_member_cube_with_delta(
@@ -389,13 +390,15 @@ where
                     }
                     let mut drows = *sc.entity().dead_rows(gidx)?.as_rows();
                     drows.dset_filter_meas_p1 = 0;
-                    for i in 0..(drows.n as usize) {
-                        if (!drows.excluded.is_null() && *drows.excluded.add(i) != 0)
-                            || (!drows.member_null.is_null() && *drows.member_null.add(i) != 0)
-                        {
+                    let dn = drows.n as usize;
+                    let excl_sl = crate::guard::opt_slice(drows.excluded, dn);
+                    let mnull_sl = crate::guard::opt_slice(drows.member_null, dn);
+                    let mem_sl = crate::guard::opt_slice(drows.member, dn);
+                    for (i, &mem) in mem_sl.iter().enumerate() {
+                        if excl_sl.get(i).copied().unwrap_or(0) != 0 || mnull_sl.get(i).copied().unwrap_or(0) != 0 {
                             continue;
                         }
-                        let Ok(mi) = members.binary_search(&*drows.member.add(i)) else {
+                        let Ok(mi) = members.binary_search(&mem) else {
                             continue;
                         };
                         fold_member_row(
@@ -518,9 +521,7 @@ where
                     let mut months = scope_entity_months_vec(meta, eid, incl_excl)?;
                     if !delta.added_months.is_empty() {
                         let am = &delta.added_months[mi];
-                        for ai in 0..(am.n as usize) {
-                            months.push((*am.e.add(ai)).month_id);
-                        }
+                        months.extend(crate::guard::opt_slice(am.e, am.n as usize).iter().map(|e| e.month_id));
                     }
                     let u = sift_abi::sorted::sort_dedup(&mut months);
                     months.truncate(u);

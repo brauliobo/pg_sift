@@ -118,6 +118,12 @@ pub struct UnDictMapState {
     pub batch_keep: *mut u64,
     pub batch_keep_cap: u32,
 }
+impl UnDictMapState {
+    #[inline]
+    pub(crate) fn dict_sv_sl<'a>(&self, n: usize) -> &'a [CSiftStrView] {
+        unsafe { opt_slice(self.dict_sv, n) }
+    }
+}
 #[inline]
 pub(crate) fn dict_cache_valid(dict: Option<&CSiftGranuleDict>, cached_gen: u64) -> bool {
     cached_gen != 0 && dict.is_some_and(|d| d.gcx_gen == cached_gen)
@@ -249,7 +255,9 @@ pub(crate) fn dict_open_inner(u: &mut CUnRun) -> Result<(), SiftError> {
             batch_keep: ptr::null_mut(),
             batch_keep_cap: 0,
         });
-        for k in 0..(spec.nderive.max(0) as usize) {
+        let nd = spec.nderive.max(0) as usize;
+        let em_pg = opt_slice(u.em.pg, nd);
+        for k in 0..nd {
             let d = &spec.derive[k];
             if d.kind != UN_SVD_PG_EXPR {
                 continue;
@@ -267,7 +275,7 @@ pub(crate) fn dict_open_inner(u: &mut CUnRun) -> Result<(), SiftError> {
                     width: sift_gather_width(vt),
                     typlen: tl,
                     typbyval: tbv,
-                    pg: *u.em.pg.add(k),
+                    pg: em_pg[k],
                     slot: u.ncols as usize + u.nel as usize + k,
                     data: ptr::null_mut(),
                     valid: ptr::null_mut(),
@@ -316,26 +324,20 @@ pub(crate) fn dict_open_inner(u: &mut CUnRun) -> Result<(), SiftError> {
             }
         }
         let nvec = spec.vectors();
-        let mut direct: Vec<i32> = Vec::with_capacity(spec.keys.len() + nvec + (spec.nderive as usize) * 4 + 1);
-        for i in 0..spec.keys.len() {
-            direct.push(*p.key_slot.add(i));
-        }
-        for v in 0..nvec {
-            direct.push(*p.arg_slot.add(v));
-        }
-        for k in 0..(spec.nderive.max(0) as usize) {
+        let mut direct: Vec<i32> = Vec::with_capacity(spec.keys.len() + nvec + nd * 4 + 1);
+        direct.extend_from_slice(opt_slice(p.key_slot, spec.keys.len()));
+        direct.extend_from_slice(opt_slice(p.arg_slot, nvec));
+        let pgslots = opt_slice(u.em.pgslot, nd);
+        let ariths = opt_slice(u.em.arith.cast::<CSiftUnArith>(), nd);
+        for k in 0..nd {
             if !dm.drv[k].active {
                 if spec.derive[k].kind == UN_SVD_PG_EXPR {
                     let mut it: Box<CSiftAggPgItem> = Box::new(FromZeros::new_zeroed());
                     sift_agg_pgexpr_item(u.spec, &spec.derive[k], &mut *it);
-                    for c in 0..(it.nin.max(0) as usize) {
-                        direct.push(*(*u.em.pgslot.add(k)).add(c));
-                    }
+                    direct.extend_from_slice(opt_slice(pgslots[k], it.nin.max(0) as usize));
                 } else {
-                    let ar = &*u.em.arith.cast::<CSiftUnArith>().add(k);
-                    for c in 0..(ar.nin.max(0) as usize) {
-                        direct.push(ar.r#in[c]);
-                    }
+                    let ar = &ariths[k];
+                    direct.extend_from_slice(&ar.r#in[..ar.nin.max(0) as usize]);
                 }
             }
         }
@@ -474,10 +476,11 @@ pub(crate) fn use_dict_inner(
         dm.dict_sv = pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, dsv_sz, UN_VEC_ALIGN, false)?.cast();
         let dn = dref.n as usize;
         let doff = opt_slice(dref.off, dn + 1);
+        let dbytes = opt_slice(dref.bytes.cast::<u8>(), doff[dn] as usize);
         let dict_sv = opt_slice_mut(dm.dict_sv, dn);
         for (c, slot) in dict_sv.iter_mut().enumerate() {
             let (o0, o1) = (doff[c], doff[c + 1]);
-            *slot = make_str_view(dref.bytes.cast::<u8>().byte_add(o0 as usize), o1 - o0);
+            *slot = make_str_view(dbytes[o0 as usize..].as_ptr(), o1 - o0);
         }
         dm.seen = pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, cap, 0, true)?.cast();
         for k in 0..nd {
@@ -619,9 +622,14 @@ pub(super) fn build_dim_key_vec(
     key_buf: &mut [u8; VEC_LEN * 32 + UN_VEC_PAD],
     mut key_valid: Option<&mut [u64; VEC_WORDS]>,
 ) -> Result<CSiftVec, SiftError> {
-            let dense = key_valid.is_none();
+        let dense = key_valid.is_none();
         let dn = dict_sv_s.len() as u32;
-        let dst = if dd.dim_ktype == SVEC_STRVIEW { key_sv.as_mut_ptr().cast::<u8>() } else { key_buf.as_mut_ptr() };
+        let kw = dd.dim_kwidth;
+        let kexpr_bytes = opt_slice(dd.kexpr_data.cast::<u8>(), (dn as usize + 1) * kw);
+        let dst_bytes = opt_slice_mut(
+            if dd.dim_ktype == SVEC_STRVIEW { key_sv.as_mut_ptr().cast::<u8>() } else { key_buf.as_mut_ptr() },
+            codes.len() * kw,
+        );
         for (i, &code_u32) in codes.iter().enumerate() {
             let code = code_u32 as usize;
             let ok = dense
@@ -636,11 +644,7 @@ pub(super) fn build_dim_key_vec(
             if dd.dim_kexpr.is_null() {
                 key_sv[i] = dict_sv_s[code];
             } else {
-                sift_pg_base::guard::copy_opt(
-                    dd.kexpr_data.cast::<u8>().byte_add(code * dd.dim_kwidth),
-                    dst.byte_add(i * dd.dim_kwidth),
-                    dd.dim_kwidth,
-                );
+                dst_bytes[i * kw..(i + 1) * kw].copy_from_slice(&kexpr_bytes[code * kw..(code + 1) * kw]);
             }
             if let Some(kv) = key_valid.as_deref_mut() {
                 kv[i >> 6] |= 1u64 << (i & 63);
@@ -659,10 +663,10 @@ pub(super) fn build_dim_key_vec(
 pub(crate) fn probe_1key_todo(u: &mut CUnRun, dm: &mut UnDictMapState, d: usize, todo_sl: &[u32]) {
             let dim_p = (&*u.pipe).dim[d];
         let (dim, dref) = (&*dim_p, &*dm.dict);
-        let dd = &mut dm.dims[d];
         let dn = dref.n as usize;
         let cap = dn + 1;
-        let dict_sv_s = opt_slice(dm.dict_sv, dn);
+        let dict_sv_s = dm.dict_sv_sl(dn);
+        let dd = &mut dm.dims[d];
         let kexpr_valid_s = opt_slice(dd.kexpr_valid, cap.div_ceil(64) + 1);
         let dim_row_s = opt_slice_mut(dd.dim_row, cap);
         let dim_multi_s = opt_slice_mut(dd.dim_multi, cap);
@@ -702,7 +706,7 @@ pub(crate) fn resolve_todo_all(u: &mut CUnRun, dm: &mut UnDictMapState, ntodo: u
             let (nd, dn) = ((&*u.spec).nderive.max(0) as usize, (&*dm.dict).n);
         let dlen = dn as usize + 1;
         let vwords = dlen.div_ceil(64) + 1;
-        let dict_sv_s = opt_slice(dm.dict_sv, dn as usize);
+        let dict_sv_s = dm.dict_sv_sl(dn as usize);
         let todo_buf: Vec<u32> = dm.todo[..ntodo as usize].to_vec();
         let gcx = dm.gcx;
         let run_eval =

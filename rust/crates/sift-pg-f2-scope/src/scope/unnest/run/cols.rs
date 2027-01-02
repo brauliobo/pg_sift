@@ -27,7 +27,7 @@ pub(crate) fn path_recheck(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
             for pb_ptr in list_iter_ptr::<CSiftAggPathBound>(u.path_bounds.cast()) {
             let pb = &*pb_ptr;
             let si = pb.stream as usize;
-            let es = &*b.elem.cast::<CSiftF2ElemStream>().add(si);
+            let es = &opt_slice(b.elem.cast::<CSiftF2ElemStream>(), u.nst.max(0) as usize)[si];
             let st = &u.st[si];
             let Some(child) = (0..st.nchild.max(0) as usize).find(|&c| st.child_slot[c] == pb.slot) else { continue };
             let offsets = opt_slice(es.layout.offsets, usize::from(b.n) + 1);
@@ -42,29 +42,26 @@ pub(crate) fn path_recheck(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
 
 }
 pub(crate) fn presence_column(u: &mut CUnRun, i: usize, b: &CSiftF2ExtBatch) {
-            let nc = u.ncols as usize;
-        let mask_idx = (opt_slice(u.cols, nc)[i].mask - 1) as usize;
-        let mask = &opt_slice(b.masks, u.nmasks as usize)[mask_idx];
-        let dst = opt_slice(u.jdata, nc)[i];
-        let n = b.n as usize;
-        let bits = opt_slice(mask.bits, n.div_ceil(64));
-        let uninit = dst.cast::<core::mem::MaybeUninit<i64>>();
-        let data = opt_slice_mut(uninit, n);
-        for (r, value) in data.iter_mut().enumerate() {
-            value.write(((bits[r >> 6] >> (r & 63)) & 1) as i64);
-        }
-        {
-            let fv = &mut opt_slice_mut(u.fv, nc)[i];
-            *fv = sift_pg_base::pg::error::callback_result(CSiftVec::from_parts(CSiftVecParts {
-                data: dst.cast(),
-                len: b.n,
-                all_valid: true,
-                dense: true,
-                r#type: SVEC_I64,
-                ..Default::default()
-            }));
-        }
-
+    let (mask_idx, dst) = {
+        let sl = u.slices();
+        ((sl.cols[i].mask - 1) as usize, sl.jdata[i])
+    };
+    let mask = &opt_slice(b.masks, u.nmasks as usize)[mask_idx];
+    let n = b.n as usize;
+    let bits = opt_slice(mask.bits, n.div_ceil(64));
+    let uninit = dst.cast::<core::mem::MaybeUninit<i64>>();
+    let data = opt_slice_mut(uninit, n);
+    for (r, value) in data.iter_mut().enumerate() {
+        value.write(((bits[r >> 6] >> (r & 63)) & 1) as i64);
+    }
+    u.slices_mut().1[i] = sift_pg_base::pg::error::callback_result(CSiftVec::from_parts(CSiftVecParts {
+        data: dst.cast(),
+        len: b.n,
+        all_valid: true,
+        dense: true,
+        r#type: SVEC_I64,
+        ..Default::default()
+    }));
 }
 }
 pub(crate) use super::member::{
@@ -84,7 +81,7 @@ fn leaf_of(r: &CUnLeaves, c: &CSiftAggCol) -> c_int {
         if c.jleaf > 0 {
             return c.jleaf - 1;
         }
-        let first = *r.first.add(c.attno as usize);
+        let first = opt_slice(r.first, c.attno as usize + 1)[c.attno as usize];
         if c.typid == UN_OID_JSONB {
             let sch = &*r.schema;
             for i in first..sch.ncols_raw() {
@@ -116,7 +113,7 @@ pub(crate) fn col_index(u: &mut CUnRun, r: &CUnLeaves, c: &CSiftAggCol, month: b
         let jint = c.jint || vatt_is_int_cast(c.attno);
         let sch = &*r.schema;
         if vatt_is_presence(c.attno) || (c.jtype && c.typid == UN_OID_BOOL) {
-            for (i, uc) in opt_slice(u.cols, u.ncols as usize).iter().enumerate() {
+            for (i, uc) in u.slices().cols.iter().enumerate() {
                 if uc.mask > 0 && uc.leaf == leaf {
                     return Ok(i as i32);
                 }
@@ -133,11 +130,11 @@ pub(crate) fn col_index(u: &mut CUnRun, r: &CUnLeaves, c: &CSiftAggCol, month: b
             } else {
                 UN_CLS_I64
             };
-            *u.cols.add(idx as usize) =
+            u.slices_mut().0[idx as usize] =
                 CUnCol { leaf, cls, typid: UN_OID_BOOL, read: true, mask: u.nmasks, ..Default::default() };
             return Ok(idx);
         }
-        for (i, uc) in opt_slice(u.cols, u.ncols as usize).iter().enumerate() {
+        for (i, uc) in u.slices().cols.iter().enumerate() {
             if uc.leaf == leaf
                 && !uc.member
                 && uc.mask == 0
@@ -153,7 +150,7 @@ pub(crate) fn col_index(u: &mut CUnRun, r: &CUnLeaves, c: &CSiftAggCol, month: b
         u.ncols += 1;
         let d = &sch.cols()[leaf as usize];
         if jtype {
-            *u.cols.add(idx as usize) = CUnCol {
+            u.slices_mut().0[idx as usize] = CUnCol {
                 leaf,
                 cls: UN_CLS_TEXT,
                 jtype: true,
@@ -189,7 +186,7 @@ pub(crate) fn col_index(u: &mut CUnRun, r: &CUnLeaves, c: &CSiftAggCol, month: b
             uc.keylen = klen;
             uc.heap_att = u_pg_heap_attno(u.host.cast::<c_void>().as_ref(), u.table, c_int::from(d.attno));
         }
-        *u.cols.add(idx as usize) = uc;
+        u.slices_mut().0[idx as usize] = uc;
         Ok(idx)
 
 }
@@ -207,7 +204,7 @@ unsafe extern "C" fn test_col_cb(arg: *mut c_void, c: *const CSiftAggCol) -> c_i
         }
         match col_index(&mut *ca.u, ca.r, &*c, false) {
             Ok(idx) => {
-                (*(*ca.u).cols.add(idx as usize)).nan_refused = true;
+                (&mut *ca.u).slices_mut().0[idx as usize].nan_refused = true;
                 idx
             }
             Err(e) => {
@@ -219,10 +216,9 @@ unsafe extern "C" fn test_col_cb(arg: *mut c_void, c: *const CSiftAggCol) -> c_i
 }
 crate::scope::leaf::pg_safe_fns! {
 fn add_col(u: &mut CUnRun, r: &CUnLeaves, c: &CSiftAggCol, month: bool, takes_nan: bool) -> Result<(), SiftError> {
-            let idx = col_index(u, r, c, month)?;
-        (*u.cols.add(idx as usize)).nan_refused |= !takes_nan;
-        Ok(())
-
+    let idx = col_index(u, r, c, month)?;
+    u.slices_mut().0[idx as usize].nan_refused |= !takes_nan;
+    Ok(())
 }
 pub(crate) fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), SiftError> {
             let (spec, x) = (&*u.spec, &*u.x);

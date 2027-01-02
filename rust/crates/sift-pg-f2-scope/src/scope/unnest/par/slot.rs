@@ -202,11 +202,8 @@ pub(super) fn fill_slot_elem_vec(
     Ok(())
 }
 #[inline]
-pub(super) fn bit_ptr(m: *const u64, i: u32) -> bool {
-    if m.is_null() {
-        return true;
-    }
-    (unsafe { *m.add((i >> 6) as usize) } >> (i & 63)) & 1 != 0
+pub(super) unsafe fn bit_ptr(m: *const u64, i: u32) -> bool {
+    m.is_null() || ((unsafe { *m.add((i >> 6) as usize) } >> (i & 63)) & 1) != 0
 }
 crate::scope::leaf::pg_safe_fns! {
 #[inline]
