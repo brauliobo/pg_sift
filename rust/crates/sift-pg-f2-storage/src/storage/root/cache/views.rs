@@ -130,7 +130,8 @@ pub unsafe fn sift_plan_scope_map_put(
         }
         let i = scope_position(sr, ord);
         if i >= 0 {
-            let dst = crate::guard::opt_slice_mut(sr.scope_maps_ptr().cast::<u8>().add((i as usize) * elem_sz), elem_sz);
+            let dst =
+                crate::guard::opt_slice_mut(sr.scope_maps_ptr().cast::<u8>().add((i as usize) * elem_sz), elem_sz);
             sift_f2s3_cache_scope_map_write(
                 dst,
                 ord,

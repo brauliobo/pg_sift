@@ -566,7 +566,7 @@ pub struct CSiftF2PartPin {
     pub dv_old: core::cell::Cell<*mut HostMemCtx>,
     pub entry: core::cell::Cell<usize>,
     pub gidx: *mut c_void,
-    pub xact_node: [*mut c_void; 2],
+    xact_node: [*mut c_void; 2],
     pub subid: u32,
     pub on_xact_list: bool,
     pub _pad2: [u8; 3],

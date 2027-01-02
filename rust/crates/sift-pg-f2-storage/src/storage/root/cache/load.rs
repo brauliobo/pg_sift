@@ -162,7 +162,8 @@ fn load_snap(
                     let mut old_ords = vec![0u16; nsm];
                     let mut old_gens = vec![0u64; nsm];
                     for k in 0..nsm {
-                        let c = cache_scope_map_key(opt_slice(sr.scope_maps_ptr().cast::<u8>().add(k * elem_sz), elem_sz));
+                        let c =
+                            cache_scope_map_key(opt_slice(sr.scope_maps_ptr().cast::<u8>().add(k * elem_sz), elem_sz));
                         old_loaded[k] = c.loaded;
                         old_ords[k] = c.ord;
                         old_gens[k] = c.meta_gen;
